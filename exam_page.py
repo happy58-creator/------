@@ -6,7 +6,9 @@ Python は「スプレッドシートの記録を画面に渡す」「1回分の
 - {"type": "ask", ...}：AIの解説（follow があれば 前の答えに 続けて 質問）
 - {"type": "ask", "mode": "similar", ...}：似た問題
 - {"type": "coach", ...}：まちがえた理由・苦手分野から 勉強のアドバイス
-- {"type": "report", ...}：「この問題おかしい？」の 報告（「問題の報告」タブに 残す）"""
+- {"type": "report", ...}：「この問題おかしい？」の 報告（「問題の報告」タブに 残す）
+- {"type": "memo", "data": {...}}：端末を こえて 引きつぐ 学習メモ（用語カードの復習・まちがえた理由・★・試験日・トレース練習）。
+  「学習メモ」タブに 1人1試験 1行（キー＝名前|試験）。画面は ひらいたときに 読み、変わったら 少し まとめて 書く"""
 import json
 import time
 
@@ -18,6 +20,8 @@ import datastore
 import history
 
 REPORT_TAB, REPORT_COLS = "問題の報告", ["日時", "名前", "試験", "問題ID", "内容", "メモ"]
+MEMO_TAB, MEMO_COLS = "学習メモ", ["キー", "名前", "試験", "データ", "日時"]
+MEMO_MAX = 45000            # スプレッドシートの 1マスは 5万字まで
 
 
 def _epoch_ms(s):
@@ -148,9 +152,19 @@ def run(cfg):
             ss[f"{K}_rows"] = []
         ss[f"{K}_rows_for"] = me
     rows = ss[f"{K}_rows"]
+    memo_key = f"{me}|{K}"
+    if me and ss.get(f"{K}_memo_for") != me:  # 学習メモ（別の 端末で 付けた 記録）も ひらいたときに 1回だけ 読む
+        memo = {}
+        try:
+            row = next((r for r in datastore.read(MEMO_TAB, MEMO_COLS, fresh=True) if r.get("キー") == memo_key), None)
+            memo = json.loads(row.get("データ") or "{}") if row else {}
+        except Exception as e:
+            print(f"[学習メモ] 読みこみ: {type(e).__name__}: {e}", flush=True)
+        ss[f"{K}_memo"] = {"at": time.time(), "data": memo if isinstance(memo, dict) else {}}
+        ss[f"{K}_memo_for"] = me
     stats, sessions, days = stats_from(rows, cfg["modes"])
     done = ss.setdefault(f"{K}_done", set())
-    val = cfg["component"](key=K, user=me, stats=stats, sessions=sessions, days=days, ai=ss.get(f"{K}_ai"))
+    val = cfg["component"](key=K, user=me, stats=stats, sessions=sessions, days=days, ai=ss.get(f"{K}_ai"), memo=ss.get(f"{K}_memo"))
     if not (isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done):
         return
     done.add(val["nonce"])
@@ -165,6 +179,14 @@ def run(cfg):
         history.log_once(cfg["sheet"], val.get("key") or val["nonce"], **fields)
         # 読みなおさずに、手元の記録にも足しておく（スプレッドシートへの問い合わせをへらす）
         ss[f"{K}_rows"] = rows + [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, **fields}]
+    elif kind == "memo":
+        data = val.get("data")
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if isinstance(data, dict) else ""
+        if me and text and len(text) <= MEMO_MAX:
+            datastore.put(MEMO_TAB, MEMO_COLS, "キー", {"キー": memo_key, "名前": me, "試験": cfg["exam"], "データ": text, "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
+            ss[f"{K}_memo"] = {"at": (ss.get(f"{K}_memo") or {}).get("at"), "data": data}     # at は そのまま（画面で もう一度 まぜない）
+        elif me and text:
+            print(f"[学習メモ] 大きすぎるので 書かない（{len(text)}字）", flush=True)
     elif kind == "report":
         datastore.append(REPORT_TAB, REPORT_COLS, [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, "試験": cfg["exam"],
                                                     "問題ID": str(val.get("id") or ""), "内容": str(val.get("what") or "")[:60], "メモ": str(val.get("note") or "")[:500]}])

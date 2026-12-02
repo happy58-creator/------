@@ -54,7 +54,7 @@ const nfOf = q => NF_OF_Q[q.id] || NF_OF_CAT[q.cat] || 4;
 const LS_KEY = "itp_v1";
 function loadLocal() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (e) { return {}; } }
 const local = Object.assign({ stats: {}, flags: {}, known: {}, sessions: [], exam: null, examDate: "", unsent: [],
-  days: [], cardSrs: {}, why: {}, whyN: {}, reported: {}, today: null }, loadLocal());   // days：勉強した日・cardSrs：用語の復習・why：まちがえた理由・today：今日の10問
+  days: [], cardSrs: {}, why: {}, whyN: {}, reported: {}, today: null, syncT: {} }, loadLocal());   // days：勉強した日・cardSrs：用語の復習・why：まちがえた理由・today：今日の10問
 function persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(local)); } catch (e) { } }
 
 // ---- 小道具 ----
@@ -83,6 +83,7 @@ const app = createApp({
       reviewFilter: "all",
       examDate: local.examDate || "",
       tick: 0, toast: "", confirm: null,
+      memoAt: null, memoReady: false,
       serverDays: [], chat: {}, chatIn: {}, report: null, coach: "", coachWait: false, lastAi: "",
     });
     const L = reactive(local);
@@ -143,7 +144,7 @@ const app = createApp({
       const d = Math.ceil((new Date(S.examDate + "T00:00:00") - new Date(today() + "T00:00:00")) / 86400000);
       return d;
     });
-    watch(() => S.examDate, v => { L.examDate = v; persist(); });
+    watch(() => S.examDate, v => { if (L.examDate !== v) { L.examDate = v; L.syncT = { ...(L.syncT || {}), examDate: Date.now() }; persist(); } });
     watch(() => S.confirm, v => { if (v) place("--mt", 0.25); });
     watch(() => S.report, v => { if (v) place("--mt", 0.12); });
 
@@ -342,7 +343,7 @@ const app = createApp({
     }
     function go(i) { const r = S.run; if (!r) return; tickTime(); r.i = Math.max(0, Math.min(r.ids.length - 1, i)); if (isExam.value) saveExam(); S.navOpen = false; top(); }
     function next() { const r = S.run; if (r.i < r.ids.length - 1) go(r.i + 1); else finishAsk(); }
-    function toggleFlag(id) { if (L.flags[id]) delete L.flags[id]; else L.flags[id] = 1; persist(); }
+    function toggleFlag(id) { if (L.flags[id]) delete L.flags[id]; else L.flags[id] = 1; L.syncT = { ...(L.syncT || {}), flags: Date.now() }; persist(); }
     function toggleMark(id) { const r = S.run; r.flags[id] = !r.flags[id]; saveExam(); }
     function finishAsk() {
       const r = S.run; if (!r) return;
@@ -377,6 +378,7 @@ const app = createApp({
       L.sessions = [sess, ...L.sessions].slice(0, 60);
       persist(); S.tick++;
       if (n) send({ type: "log", key: r.key, mode: r.mode, title: r.title, c, n, total, pass, per, secs, rows, why });
+      setTimeout(flushMemo, 1500);
       S.view = "result"; top();
     }
     function quitRun() {
@@ -443,9 +445,43 @@ const app = createApp({
       const old = L.cardSrs[t.term] || { k: 0 };
       L.cardSrs[t.term] = { k: know ? old.k + 1 : 0, t: Date.now() };     // 覚えた → 3日・7日・14日… 後に もう一度
       persist();
-      if (c.i < c.list.length - 1) { c.i++; c.flip = false; } else { toast(`おわり！ 覚えた ${c.know}・もう一度 ${c.again}`); S.view = "cardsHome"; }
+      if (c.i < c.list.length - 1) { c.i++; c.flip = false; } else { toast(`おわり！ 覚えた ${c.know}・もう一度 ${c.again}`); S.view = "cardsHome"; setTimeout(flushMemo, 300); }
     }
     const knownCount = computed(() => { void S.tick; return Object.keys(L.known).length; });
+
+    // ---- 学習メモを 端末を こえて 引きつぐ（スプレッドシートの「学習メモ」タブ）----
+    // 用語カードの復習・まちがえた理由・★見直し・試験日・トレース練習。問題ごとの成績は もともと スプレッドシート。
+    const memoOf = () => ({ v: 1, cardSrs: L.cardSrs, why: L.why, whyN: L.whyN, trace: L.trace || {}, flags: L.flags, examDate: L.examDate, syncT: L.syncT || {} });
+    function mergeMemo(m) {
+      if (!m || typeof m !== "object") return;
+      for (const [t, x] of Object.entries(m.cardSrs || {})) {         // 用語：新しく 付けたほうを 使う
+        const a = L.cardSrs[t];
+        if (x && (!a || (x.t || 0) > (a.t || 0))) { L.cardSrs[t] = x; if (x.k > 0) L.known[t] = 1; else delete L.known[t]; }
+      }
+      for (const [id, k] of Object.entries(m.why || {})) if (!L.why[id]) L.why[id] = k;
+      for (const [k, n] of Object.entries(m.whyN || {})) L.whyN[k] = Math.max(L.whyN[k] || 0, n || 0);
+      L.trace = L.trace || {};
+      for (const [id, x] of Object.entries(m.trace || {})) {
+        const a = L.trace[id];
+        if (x && (!a || (x.t || 0) > (a.t || 0))) L.trace[id] = { ...x, ok: !!(x.ok || (a && a.ok)) };
+      }
+      const st = m.syncT || {}, mine = L.syncT || {};
+      if ((st.flags || 0) > (mine.flags || 0)) { L.flags = { ...(m.flags || {}) }; mine.flags = st.flags; }
+      if ((st.examDate || 0) > (mine.examDate || 0)) { L.examDate = m.examDate || ""; S.examDate = L.examDate; mine.examDate = st.examDate; }
+      L.syncT = { ...mine };
+      persist(); S.tick++;
+    }
+    let memoTimer = null, memoSent = "";
+    function flushMemo() {
+      clearTimeout(memoTimer); memoTimer = null;
+      if (!S.user || !S.memoReady) return;
+      const text = JSON.stringify(memoOf());
+      if (text === memoSent) return;
+      memoSent = text; send({ type: "memo", data: JSON.parse(text) });
+    }
+    const queueMemo = () => { if (!memoTimer) memoTimer = setTimeout(flushMemo, 15000); };     // 変わったら 15秒 まとめて 送る
+    watch(() => [L.cardSrs, L.why, L.trace, L.flags, L.syncT], queueMemo, { deep: true });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushMemo(); });
 
     // ---- Streamlit から ----
     Streamlit.ready(args => {
@@ -461,6 +497,11 @@ const app = createApp({
         else if (args.ai.id && args.ai.text) { S.chat[args.ai.id] = [...(S.chat[args.ai.id] || []), { who: "ai", text: args.ai.text }]; S.aiWait = ""; }
       }
       if (args.days) S.serverDays = args.days;
+      if (args.memo && args.memo.at && args.memo.at !== S.memoAt) {         // ひらいたときに 1回：別の 端末の 記録を まぜる
+        S.memoAt = args.memo.at; mergeMemo(args.memo.data);
+        memoSent = JSON.stringify(memoOf()) === JSON.stringify({ ...args.memo.data }) ? JSON.stringify(memoOf()) : "";
+        S.memoReady = true; if (!memoSent) queueMemo();
+      }
       S.tick++;
     });
 
