@@ -10,6 +10,51 @@ import datastore
 import history
 
 TAB, COLS = "週レポート", ["キー", "名前", "週", "レポート", "日時"]
+# ITパスポート・基本情報の 分野の 名前（問題IDの 頭 → 分野）
+EXAM_CATS = {
+    "ITパスポート": dict(S01="企業活動", S02="法務", S03="経営戦略マネジメント", S04="技術戦略マネジメント", S05="ビジネスインダストリ", S06="システム戦略",
+                       S07="システム企画", M08="システム開発技術", M09="ソフトウェア開発管理技術", M10="プロジェクトマネジメント", M11="サービスマネジメント",
+                       M12="システム監査", T13="基礎理論", T14="アルゴリズムとプログラミング", T15="コンピュータ構成要素", T16="システム構成要素",
+                       T17="ソフトウェア", T18="ハードウェア", T19="情報デザイン", T20="情報メディア", T21="データベース", T22="ネットワーク", T23="セキュリティ"),
+    "基本情報": dict(T01="基礎理論", T02="アルゴリズムとプログラミング", T03="コンピュータ構成要素", T04="システム構成要素", T05="ソフトウェア", T06="ハードウェア",
+                   T07="ユーザーインタフェース", T08="情報メディア", T09="データベース", T10="ネットワーク", T11="セキュリティ", M12="システム開発技術",
+                   M13="ソフトウェア開発管理技術", M14="プロジェクトマネジメント", M15="サービスマネジメント", M16="システム監査", S17="システム戦略",
+                   S18="システム企画", S19="経営戦略マネジメント", S20="技術戦略マネジメント", S21="ビジネスインダストリ", S22="企業活動", S23="法務",
+                   B1="科目B アルゴリズム", B2="科目B セキュリティ", TR="科目B トレース練習", RD="科目B 読み方ドリル"),
+}
+WHY = {"term": "用語・知識が あいまい", "read": "問題文を 読みちがえた", "calc": "計算・トレースの ミス", "two": "2つで 迷った", "guess": "勘で 答えた"}
+
+
+def exam_detail(sheet, rows):
+    """ITパスポート・基本情報：分野ごとの 正答率（苦手・得意）と、まちがえた理由の 回数"""
+    names, per, why = EXAM_CATS[sheet], {}, {}
+    for r in rows:
+        try:
+            rec = json.loads(r.get("正誤") or "{}")
+        except ValueError:
+            continue
+        if not isinstance(rec, dict):
+            continue
+        for x in rec.get("r") or []:
+            if isinstance(x, list) and len(x) >= 2:
+                cat = str(x[0]).split("-")[0]
+                cat = cat if cat in names else str(x[0])[:2]
+                if cat in names:
+                    a = per.setdefault(cat, [0, 0])
+                    a[1] += 1
+                    a[0] += 1 if x[1] else 0
+        for k, n in (rec.get("why") or {}).items():
+            why[WHY.get(k, k)] = why.get(WHY.get(k, k), 0) + int(n or 0)
+    out = {}
+    rated = sorted(((c, n, t) for c, (n, t) in per.items() if t >= 3), key=lambda x: x[1] / x[2])
+    if rated:
+        out["苦手な分野"] = [f"{names[c]} {round(n * 100 / t)}%（{n}/{t}問）" for c, n, t in rated[:3] if n / t < 0.7]
+        out["よくできた分野"] = [f"{names[c]} {round(n * 100 / t)}%（{n}/{t}問）" for c, n, t in rated[::-1][:3] if n / t >= 0.7]
+    if why:
+        out["まちがえた理由（本人が えらんだ 回数）"] = why
+    return {k: v for k, v in out.items() if v}
+
+
 SUBJECTS = ["計算", "国語", "漢字", "英語", "スピーキング", "タイピング", "プログラミング", "ITパスポート", "基本情報", "学習"]
 
 
@@ -59,6 +104,10 @@ def facts_of(name, start, end):
             c, n = sum(int(_num(r.get("正解数")) or 0) for r in rows), sum(int(_num(r.get("問題数")) or 0) for r in rows)
             if n:
                 f["正答率"] = f"{round(c * 100 / n)}%（{c}/{n}問）"
+            f.update(exam_detail(sheet, rows))
+            mock = [f"{r.get('内容')} {r.get('点数')}点（{r.get('合否')}）" for r in rows if str(r.get("点数") or "").strip()]
+            if mock:
+                f["模試"] = mock[-4:]
         if sheet == "学習":
             f["まなんだ単元"] = list(dict.fromkeys(str(r.get("単元名") or r.get("単元")) for r in rows))[:6]
         if sheet in ("英語", "スピーキング", "国語", "プログラミング"):
@@ -103,7 +152,7 @@ def _ai(name, label, facts, days):
 次の JSON だけで 答えてください：
 {{"summary": "1週間の ようすを 2〜3文で（何を どれくらい がんばったか、のびた所）",
   "good": ["よかった点（具体的に。教科名と 数字を 入れる）", "…（2〜3個）"],
-  "next": ["来週の おすすめ（苦手や まちがえた問題から。アプリの どの練習を するか まで）", "…（1〜3個）"],
+  "next": ["来週の おすすめ（苦手や まちがえた問題から。アプリの どの練習を するか まで。ITパスポート・基本情報は 苦手な分野と まちがえた理由に 合わせて）", "…（1〜3個）"],
   "praise": "{name}さん本人への ひとこと（ひらがな多め、1文）"}}"""
     res = common.get_gemini_client().models.generate_content(
         model=getattr(common, "GEMINI_CHEAP", common.GEMINI_MODEL), contents=prompt,

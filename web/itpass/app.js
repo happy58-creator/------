@@ -32,10 +32,22 @@ const EXAMS = {
 };
 const PASS_TOTAL = 600, PASS_FIELD = 300;
 
+// ---- 毎日の学習・合格までの目安（共通の道具は exam_kit.js）----
+const K = window.ExamKit;
+const TARGET = q => 72;                 // 1問の 本番の目安（秒）：120分 ÷ 100問
+const DAILY = q => true;                // 今日の10問に 出す 問題
+const GOALS = [                          // 合格までの 目安（n：本番の 問題数）
+  { k: "all", name: "総合", color: "#2c49b8", pass: 600, n: 100, of: q => true, from: ["S", "M", "T"] },   // 総合は 3分野の 予想を 本番の 問題数で 合わせる
+  { k: "S", name: "ストラテジ", color: "#e07a2f", pass: 300, n: 35, of: q => q.cat[0] === "S" },
+  { k: "M", name: "マネジメント", color: "#23966a", pass: 300, n: 20, of: q => q.cat[0] === "M" },
+  { k: "T", name: "テクノロジ", color: "#3466d6", pass: 300, n: 45, of: q => q.cat[0] === "T" },
+];
+
 // ---- 保存（この端末） ----
 const LS_KEY = "itp_v1";
 function loadLocal() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (e) { return {}; } }
-const local = Object.assign({ stats: {}, flags: {}, known: {}, sessions: [], exam: null, examDate: "", unsent: [] }, loadLocal());
+const local = Object.assign({ stats: {}, flags: {}, known: {}, sessions: [], exam: null, examDate: "", unsent: [],
+  days: [], cardSrs: {}, why: {}, whyN: {}, reported: {}, today: null }, loadLocal());   // days：勉強した日・cardSrs：用語の復習・why：まちがえた理由・today：今日の10問
 function persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(local)); } catch (e) { } }
 
 // ---- 小道具 ----
@@ -64,6 +76,7 @@ const app = createApp({
       reviewFilter: "all",
       examDate: local.examDate || "",
       tick: 0, toast: "", confirm: null,
+      serverDays: [], chat: {}, chatIn: {}, report: null, coach: "", coachWait: false, lastAi: "",
     });
     const L = reactive(local);
     // この画面は、教材のページの中の背の高い枠（iframe）。画面の真ん中に出すと見えないところに出てしまうので、
@@ -86,8 +99,11 @@ const app = createApp({
       return a || b || null;
     };
     function record(id, ok) {
-      const s = L.stats[id] = { ...(stat(id) || { n: 0, c: 0 }) };
+      const prev = stat(id) || { n: 0, c: 0, k: 0 };
+      const s = L.stats[id] = { ...prev };
+      s.k = ok ? (prev.n ? (prev.last ? Math.max(1, prev.k || 1) : 0) : 0) + 1 : 0;     // 続けて 正解した 回数（復習の 間かくに 使う）
       s.n++; if (ok) s.c++; s.last = ok ? 1 : 0; s.t = Date.now();
+      const d = K.todayNo(); if (!L.days.includes(d)) L.days = [...L.days, d].slice(-200);
     }
     const catStat = computed(() => {
       void S.tick;
@@ -122,6 +138,109 @@ const app = createApp({
     });
     watch(() => S.examDate, v => { L.examDate = v; persist(); });
     watch(() => S.confirm, v => { if (v) place("--mt", 0.25); });
+    watch(() => S.report, v => { if (v) place("--mt", 0.12); });
+
+    // ---- 今日の10問（間隔を あけた 復習 ＋ 新しい問題）----
+    const dueIds = computed(() => { void S.tick; return K.dueList(Q.filter(DAILY).map(q => q.id), stat); });
+    const todayInfo = computed(() => { void S.tick; const t = L.today; return t && t.d === K.todayNo() ? t : { d: K.todayNo(), runs: 0, n: 0, c: 0 }; });
+    const todayCount = computed(() => { void S.tick; const t = K.todayNo(); return Q.filter(q => { const s = L.stats[q.id]; return s && s.t && K.dayNo(s.t) === t; }).length; });
+    const todayPlan = computed(() => { const rev = Math.min(dueIds.value.length, 6); return { rev, fresh: 10 - rev }; });
+    // 新しい問題：まだ 解いていない 問題が 多くて、解いた割合が 低い 分野から（本番の 出題数の 比に 近く）
+    function freshIds(n, skip) {
+      const out = [], pool = {};
+      for (const q of Q) if (DAILY(q) && !stat(q.id) && !skip.has(q.id)) (pool[q.cat] = pool[q.cat] || []).push(q.id);
+      for (const c in pool) pool[c] = shuffle(pool[c]);
+      while (out.length < n) {
+        const cats = Object.keys(pool).filter(c => pool[c].length); if (!cats.length) break;
+        const wt = c => (1 - catStat.value[c].seen / Math.max(1, catStat.value[c].total)) * catStat.value[c].total + 0.5;
+        let r = Math.random() * cats.reduce((a, c) => a + wt(c), 0), pickC = cats[0];
+        for (const c of cats) { r -= wt(c); if (r <= 0) { pickC = c; break; } }
+        out.push(pool[pickC].shift());
+      }
+      return out;
+    }
+    function startToday() {
+      const rev = dueIds.value.slice(0, 6), skip = new Set(rev);
+      let ids = [...rev, ...freshIds(10 - rev.length, skip)];
+      if (ids.length < 10) ids.push(...pickIds(Q.filter(DAILY).map(q => q.id).filter(id => !ids.includes(id)), 10 - ids.length, "smart"));
+      startDrill(shuffle(ids), "今日の10問", "today");
+    }
+    const streakDays = computed(() => { void S.tick; return K.streak([...L.days, ...S.serverDays.map(K.strNo)]); });
+    const paceText = computed(() => {
+      const d = daysLeft.value;
+      if (d === null) return "";
+      if (d < 0) return "試験日を 過ぎています。次の 試験日を 入れなおしてください。";
+      const unseen = Q.filter(q => DAILY(q) && !stat(q.id)).length;
+      if (!unseen) return `試験まで ${d}日。全部の問題を 1回は 解きました。あとは 復習と 模試で 仕上げましょう。`;
+      return `試験まで ${d}日：まだ解いていない ${unseen}問 → 1日 ${Math.ceil(unseen / Math.max(1, d))}問 で ぜんぶに 届きます（復習は 別に）。`;
+    });
+
+    // ---- 合格までの 目安（解いた問題の 出来から 予想。難しい問題ほど 重く）----
+    const goalEst = computed(() => {
+      void S.tick;
+      const out = GOALS.map(g => ({ ...g, ...K.estimate(Q.filter(g.of), stat) }));
+      for (const g of out) if (g.from) {          // 合わせた 予想（まだ 解いていない 分野が あれば 出さない）
+        const parts = g.from.map(k => out.find(x => x.k === k));
+        g.score = parts.every(x => x.score != null) ? Math.round(parts.reduce((a, x) => a + x.score * x.n, 0) / parts.reduce((a, x) => a + x.n, 0)) : null;
+        g.sure = parts.every(x => x.sure);
+      }
+      for (const g of out) g.need = g.score != null && g.score < g.pass ? Math.max(1, Math.ceil((g.pass - g.score) / 1000 * g.n)) : 0;
+      return out;
+    });
+    const goalNote = computed(() => goalEst.value.some(g => !g.sure) ? "まだ 解いた問題が 少ない分野が あるので、ざっくりの 目安です（各 15問 以上で 安定します）。" : "最近の 出来を 重く、難しい問題ほど 重く 計算した 目安です。");
+
+    // ---- 用語カードの 復習 ----
+    const cardStat = t => { const c = L.cardSrs[t.term]; return c ? { t: c.t, last: c.k > 0 ? 1 : 0, k: c.k } : null; };
+    const dueCards = computed(() => { void S.tick; const today = K.todayNo(); return TERMS.filter(t => { const d = K.dueDay(cardStat(t)); return d != null && d <= today; }); });
+
+    // ---- 1問に かかった 時間 ----
+    function tickTime() {
+      const r = S.run; if (!r || r.done || !r.qt) return;
+      const id = r.ids[r.i], now = Date.now();
+      if (!r.checked[id]) r.qt[id] = Math.min(1800, (r.qt[id] || 0) + (now - (r.at || now)) / 1000);
+      r.at = now;
+    }
+    const qNow = computed(() => { void S.tick; const r = S.run; if (!r || !r.qt || !cur.value) return 0; const id = cur.value.id; return (r.qt[id] || 0) + (r.checked[id] || r.done ? 0 : (Date.now() - r.at) / 1000); });
+    const examPace = computed(() => {
+      void S.tick; const r = S.run; if (!r || !r.limit) return "";
+      const done = r.ids.filter(id => r.answers[id] != null), used = r.limit - remain.value;
+      if (done.length < 3) return "";
+      const want = done.reduce((a, id) => a + TARGET(QID[id]), 0), diff = Math.round((used - want) / 60);
+      return `ペース：${done.length}問 で ${fmtTime(used)}（目安 ${fmtTime(want)}）` + (diff > 1 ? `…${diff}分 おくれ気味` : diff < -1 ? `…${-diff}分 よゆう` : "…ちょうど よい");
+    });
+    const timeInfo = computed(() => {
+      const r = S.run; if (!r || !r.result || !r.qt) return null;
+      const xs = r.ids.filter(id => r.qt[id] > 0).map(id => ({ id, s: r.qt[id] }));
+      if (xs.length < 2) return null;
+      const avg = xs.reduce((a, x) => a + x.s, 0) / xs.length, target = xs.reduce((a, x) => a + TARGET(QID[x.id]), 0) / xs.length;
+      return { avg, target, slow: [...xs].sort((a, b) => b.s / TARGET(QID[b.id]) - a.s / TARGET(QID[a.id])).slice(0, 5) };
+    });
+
+    // ---- まちがえた 理由 ----
+    function setWhy(id, k) {
+      const r = S.run; if (!r || !r.why) return;
+      const prev = r.why[id]; if (prev === k) return;
+      if (prev && L.whyN[prev]) L.whyN[prev]--;
+      r.why[id] = k; L.why[id] = k; L.whyN[k] = (L.whyN[k] || 0) + 1; persist(); S.tick++;
+    }
+    const whyList = counts => { const tot = Object.values(counts).reduce((a, b) => a + b, 0); return K.REASONS.map(([k, name, tip]) => ({ k, name, tip, n: counts[k] || 0, p: tot ? (counts[k] || 0) / tot * 100 : 0 })).filter(x => x.n).sort((a, b) => b.n - a.n); };
+    const runWhy = computed(() => { const r = S.run; if (!r || !r.why) return []; const c = {}; for (const id in r.why) c[r.why[id]] = (c[r.why[id]] || 0) + 1; return whyList(c); });
+    const allWhy = computed(() => { void S.tick; return whyList(L.whyN); });
+    function askCoach() {
+      S.coachWait = true;
+      const weak = weakCats.value.map(c => `${c.name} ${pct(c.s.c, c.s.n)}%`);
+      Streamlit.setValue({ type: "coach", nonce: uid(), reasons: Object.fromEntries(allWhy.value.map(w => [w.name, w.n])), weak,
+        estimate: goalEst.value.map(g => `${g.name}：予想 ${g.score ?? "—"}点（合格ライン ${g.pass}点・${g.seen}/${g.total}問 解いた）`),
+        days_left: daysLeft.value, today: `今日 ${todayCount.value}問・${streakDays.value}日 連続`, pace: paceText.value });
+    }
+
+    // ---- 「この問題 おかしい？」 ----
+    function openReport(q) { S.report = { id: q.id, what: "", note: "" }; }
+    function sendReport() {
+      const x = S.report; if (!x || !x.what) return;
+      send({ type: "report", id: x.id, what: x.what, note: x.note });
+      L.reported[x.id] = 1; persist(); S.report = null; toast("送りました。見直して 直します");
+    }
 
     // ---- 問題を選ぶ ----
     // smart：まだ解いていない → まちがえた → 正答率が低い の順に多めに（同じくらいならランダム）
@@ -156,7 +275,7 @@ const app = createApp({
     // ---- 演習（1問ずつ答え合わせ） ----
     function startDrill(ids, title, mode) {
       if (!ids.length) { toast("出せる問題がありません"); return; }
-      S.run = { mode: mode || "drill", title, ids, i: 0, answers: {}, checked: {}, flags: {}, start: Date.now(), limit: 0, done: false, result: null, key: uid() };
+      S.run = { mode: mode || "drill", title, ids, i: 0, answers: {}, checked: {}, flags: {}, start: Date.now(), limit: 0, done: false, result: null, key: uid(), qt: {}, at: Date.now(), why: {} };
       S.view = "run"; top();
     }
     function startFromSetup() {
@@ -176,13 +295,13 @@ const app = createApp({
         return;
       }
       const ids = examIds(kind);
-      S.run = { mode: kind, title: EXAMS[kind].name, ids, i: 0, answers: {}, checked: {}, flags: {}, start: Date.now(), limit: EXAMS[kind].min * 60, done: false, result: null, key: uid(), kind };
+      S.run = { mode: kind, title: EXAMS[kind].name, ids, i: 0, answers: {}, checked: {}, flags: {}, start: Date.now(), limit: EXAMS[kind].min * 60, done: false, result: null, key: uid(), kind, qt: {}, at: Date.now(), why: {} };
       saveExam(); S.view = "run"; top();
     }
-    function saveExam() { const r = S.run; if (!r || !r.limit || r.done) return; L.exam = { kind: r.kind, ids: r.ids, i: r.i, answers: r.answers, flags: r.flags, start: r.start, limit: r.limit, key: r.key, title: r.title }; persist(); }
+    function saveExam() { const r = S.run; if (!r || !r.limit || r.done) return; L.exam = { kind: r.kind, ids: r.ids, i: r.i, answers: r.answers, flags: r.flags, start: r.start, limit: r.limit, key: r.key, title: r.title, qt: r.qt }; persist(); }
     function resumeExam() {
       const e = L.exam; if (!e) return;
-      S.run = { mode: e.kind, title: e.title, ids: e.ids, i: e.i || 0, answers: e.answers || {}, checked: {}, flags: e.flags || {}, start: e.start, limit: e.limit, done: false, result: null, key: e.key, kind: e.kind };
+      S.run = { mode: e.kind, title: e.title, ids: e.ids, i: e.i || 0, answers: e.answers || {}, checked: {}, flags: e.flags || {}, start: e.start, limit: e.limit, done: false, result: null, key: e.key, kind: e.kind, qt: e.qt || {}, at: Date.now(), why: {} };
       S.view = "run"; top();
       if (remain.value <= 0) finishRun(true);
     }
@@ -197,13 +316,14 @@ const app = createApp({
     function choose(k) {
       const r = S.run, q = cur.value; if (!r || !q || r.done) return;
       if (!isExam.value && r.checked[q.id]) return;
+      tickTime();
       r.answers[q.id] = k;
       if (!isExam.value) {                    // 演習：すぐ答え合わせ
         r.checked[q.id] = true; record(q.id, k === q.answer); persist(); S.tick++;
         nextTick(() => { const el = document.querySelector(".fb"); if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
       } else saveExam();
     }
-    function go(i) { const r = S.run; if (!r) return; r.i = Math.max(0, Math.min(r.ids.length - 1, i)); if (isExam.value) saveExam(); S.navOpen = false; top(); }
+    function go(i) { const r = S.run; if (!r) return; tickTime(); r.i = Math.max(0, Math.min(r.ids.length - 1, i)); if (isExam.value) saveExam(); S.navOpen = false; top(); }
     function next() { const r = S.run; if (r.i < r.ids.length - 1) go(r.i + 1); else finishAsk(); }
     function toggleFlag(id) { if (L.flags[id]) delete L.flags[id]; else L.flags[id] = 1; persist(); }
     function toggleMark(id) { const r = S.run; r.flags[id] = !r.flags[id]; saveExam(); }
@@ -216,26 +336,30 @@ const app = createApp({
     }
     function finishRun(timeUp) {
       const r = S.run; if (!r || r.done) return;
+      tickTime();
       const ids = isExam.value ? r.ids : r.ids.filter(id => r.answers[id] != null);
-      const per = { S: [0, 0], M: [0, 0], T: [0, 0] }, rows = [];
+      const per = { S: [0, 0], M: [0, 0], T: [0, 0] }, rows = [], gq = {};
       for (const id of ids) {
         const q = QID[id], ok = r.answers[id] === q.answer, f = q.cat[0];
-        per[f][1]++; if (ok) per[f][0]++;
-        rows.push([id, ok ? 1 : 0]);
+        per[f][1]++; if (ok) per[f][0]++; (gq[f] = gq[f] || []).push(q);
+        rows.push([id, ok ? 1 : 0, Math.round(r.qt[id] || 0)]);
         if (isExam.value) record(id, ok);
       }
       const c = rows.filter(x => x[1]).length, n = rows.length;
-      const fieldScore = Object.fromEntries(Object.entries(per).map(([f, [cc, nn]]) => [f, nn ? Math.round(cc / nn * 1000) : null]));
-      const total = n ? Math.round(c / n * 1000) : 0;
+      const okOf = q => r.answers[q.id] === q.answer;
+      const fieldScore = Object.fromEntries(Object.keys(per).map(f => [f, K.weighted(gq[f] || [], okOf)]));
+      const total = n ? K.weighted(ids.map(id => QID[id]), okOf) : 0;
       const pass = isExam.value ? total >= PASS_TOTAL && Object.values(fieldScore).every(v => v == null || v >= PASS_FIELD) : null;
       const secs = Math.round((Date.now() - r.start) / 1000);
+      const why = {}; for (const id in r.why) why[r.why[id]] = (why[r.why[id]] || 0) + 1;
+      if (r.mode === "today") { const t = todayInfo.value; L.today = { d: t.d, runs: t.runs + 1, n: t.n + n, c: t.c + c }; }
       r.result = { c, n, total, fieldScore, per, pass, secs, timeUp };
       r.done = true; S.reviewFilter = isExam.value ? "wrong" : "all";
       if (isExam.value) { L.exam = null; }
       const sess = { key: r.key, date: new Date().toISOString().slice(0, 16).replace("T", " "), mode: r.mode, title: r.title, c, n, total, pass, f: per, secs };
       L.sessions = [sess, ...L.sessions].slice(0, 60);
       persist(); S.tick++;
-      if (n) send({ type: "log", key: r.key, mode: r.mode, title: r.title, c, n, total, pass, per, secs, rows });
+      if (n) send({ type: "log", key: r.key, mode: r.mode, title: r.title, c, n, total, pass, per, secs, rows, why });
       S.view = "result"; top();
     }
     function quitRun() {
@@ -260,14 +384,17 @@ const app = createApp({
     }
 
     // ---- AIに質問 ----
-    function askAI(q, extra) {
+    function askAI(q, extra, follow) {
       const r = S.run, mine = r ? r.answers[q.id] : null;
       const nonce = uid(); S.aiWait = q.id;
-      Streamlit.setValue({ type: "ask", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp), extra: extra || "" });
+      const chat = S.chat[q.id] || [];
+      if (follow) { S.chat[q.id] = [...chat, { who: "me", text: extra }]; S.chatIn[q.id] = ""; }
+      Streamlit.setValue({ type: "ask", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp), extra: extra || "", follow: follow ? chat : null });
       S.aiQ = { id: q.id, nonce };
     }
+    function askMore(q) { const t = String(S.chatIn[q.id] || "").trim(); if (t) askAI(q, t, true); }
     const strip = h => String(h || "").replace(/<br\s*\/?>/g, "\n").replace(/<\/(tr|p|li|pre|div)>/g, "\n").replace(/<\/t[dh]>/g, " | ").replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-    const aiFor = id => S.ai && S.ai.id === id && !S.ai.sim && !S.ai.simErr ? S.ai : null;
+    const aiFor = id => (S.chat[id] || []).length ? S.chat[id] : null;
     // ---- AIに 似た問題を 作ってもらう（記録には 入れない、確かめ用） ----
     function askSimilar(q) {
       const r = S.run, mine = r ? r.answers[q.id] : null;
@@ -282,6 +409,12 @@ const app = createApp({
     // ---- 用語カード ----
     function startCards(scope) {
       S.cardScope = scope;
+      if (scope === "due") {
+        const due = shuffle(dueCards.value), fresh = shuffle(TERMS.filter(t => !L.cardSrs[t.term] && !L.known[t.term]));
+        const list = [...due.slice(0, 20), ...fresh.slice(0, Math.max(5, 15 - due.length))];
+        if (!list.length) { toast("今日の 用語は ありません"); return; }
+        S.cards = { list, i: 0, flip: false, know: 0, again: 0 }; S.view = "cards"; top(); return;
+      }
       let list = scope === "all" ? TERMS : scope === "unknown" ? TERMS.filter(t => !L.known[t.term]) : TERMS.filter(t => (t.cat || "")[0] === scope || t.cat === scope);
       if (!list.length) { toast("カードがありません"); return; }
       S.cards = { list: shuffle(list), i: 0, flip: false, know: 0, again: 0 };
@@ -290,6 +423,8 @@ const app = createApp({
     function cardMark(know) {
       const c = S.cards, t = c.list[c.i];
       if (know) { L.known[t.term] = 1; c.know++; } else { delete L.known[t.term]; c.again++; }
+      const old = L.cardSrs[t.term] || { k: 0 };
+      L.cardSrs[t.term] = { k: know ? old.k + 1 : 0, t: Date.now() };     // 覚えた → 3日・7日・14日… 後に もう一度
       persist();
       if (c.i < c.list.length - 1) { c.i++; c.flip = false; } else { toast(`おわり！ 覚えた ${c.know}・もう一度 ${c.again}`); S.view = "cardsHome"; }
     }
@@ -303,7 +438,12 @@ const app = createApp({
       if (args.ai && args.ai.nonce && S.simQ && args.ai.nonce === S.simQ.nonce) {
         S.sims = { ...(S.sims || {}), [args.ai.id]: args.ai.sim ? { ...args.ai.sim, pick: null } : { err: args.ai.simErr || "うまく作れませんでした" } };
         S.simWait = ""; S.simQ = null;
-      } else if (args.ai && args.ai.nonce && (!S.aiQ || args.ai.nonce === S.aiQ.nonce)) { S.ai = args.ai; S.aiWait = ""; }
+      } else if (args.ai && args.ai.nonce && args.ai.nonce !== S.lastAi && (!S.aiQ || args.ai.nonce === S.aiQ.nonce)) {
+        S.lastAi = args.ai.nonce; S.ai = args.ai;
+        if (args.ai.id === "__coach__") { S.coach = args.ai.text; S.coachWait = false; }
+        else if (args.ai.id && args.ai.text) { S.chat[args.ai.id] = [...(S.chat[args.ai.id] || []), { who: "ai", text: args.ai.text }]; S.aiWait = ""; }
+      }
+      if (args.days) S.serverDays = args.days;
       S.tick++;
     });
 
@@ -316,6 +456,8 @@ const app = createApp({
     const lessonIdx = computed(() => CATS.findIndex(c => c.id === S.lessonCat));
 
     return { S, L, FIELDS, CATS, CAT, KANA, Q, QID, EXAMS, PASS_TOTAL, PASS_FIELD, TERMS, pct, fmtTime, stat, catStat, fieldStat, allStat, weakIds, flagIds, sessions, examSessions, weakCats, daysLeft,
+      K, TARGET, GOALS, dueIds, todayInfo, todayCount, todayPlan, startToday, streakDays, paceText, goalEst, goalNote, dueCards, qNow, examPace, timeInfo,
+      setWhy, runWhy, allWhy, askCoach, askMore, openReport, sendReport,
       startDrill, startFromSetup, drillCat, startExam, resumeExam, isExam, remain, cur, choose, go, next, toggleFlag, toggleMark, finishAsk, finishRun, quitRun, reviewIds, retryWrong, openReview,
       askAI, aiFor, askSimilar, simFor, simPick, aiHtml, startCards, cardMark, knownCount, goView, fieldOf, lessonOf, termsOf, qCount, openLesson, lessonIdx };
   },
@@ -327,10 +469,31 @@ const app = createApp({
   <template v-if="S.view === 'home'">
     <div class="hero">
       <div class="hero-t"><span class="logo">IP</span><div><b>ITパスポート</b><small>シラバス Ver.6.5 対応・オリジナル問題 {{ Q.length }}問</small></div></div>
-      <div class="dday" v-if="daysLeft !== null"><small>試験まで</small><b>{{ daysLeft >= 0 ? daysLeft : '—' }}</b><small>日</small></div>
+      <div class="dday" @click="goView('date')"><small>試験まで</small><b :class="{ tbd: daysLeft === null }">{{ daysLeft === null ? '未定' : daysLeft >= 0 ? daysLeft : '—' }}</b><small v-if="daysLeft !== null">日</small></div>
     </div>
     <div v-if="L.exam" class="card resume" @click="resumeExam">
       <div><b>とちゅうの{{ L.exam.title }}</b><small>{{ Object.keys(L.exam.answers || {}).length }} / {{ L.exam.ids.length }}問 回答ずみ・のこり {{ fmtTime(L.exam.limit - (Date.now() - L.exam.start) / 1000) }}</small></div><span class="go">続ける ›</span>
+    </div>
+    <div class="card today">
+      <div class="today-h"><b>今日のメニュー</b><span v-if="streakDays" class="streak"><ic n="spark"></ic>{{ streakDays }}日 連続</span></div>
+      <button class="row tdo" @click="startToday"><span class="ico"><ic n="target"></ic></span>
+        <span class="grow"><b>{{ todayInfo.runs ? 'もう10問' : '今日の10問' }}</b><small>復習 {{ todayPlan.rev }}問 ＋ 新しい問題 {{ todayPlan.fresh }}問{{ todayInfo.runs ? '（今日のぶんは 終わり！）' : '' }}</small></span>
+        <span v-if="todayInfo.runs" class="done-mark">✓</span><span class="go">›</span></button>
+      <button class="row tdo" @click="startCards('due')"><span class="ico"><ic n="layers"></ic></span>
+        <span class="grow"><b>今日の用語</b><small>復習 {{ dueCards.length }}語 ＋ 新しい用語</small></span><span class="go">›</span></button>
+      <div class="small muted tline">今日 解いた問題 {{ todayCount }}問{{ dueIds.length > todayPlan.rev ? '・復習を待っている問題 ' + dueIds.length + '問' : '' }}</div>
+      <div class="small tline" v-if="paceText">{{ paceText }}</div>
+      <div class="small muted tline" v-else>試験日が 決まったら <a href="#" @click.prevent="goView('date')">入れる</a> と、1日の 目安を 出します（未定のままでも 使えます）。</div>
+    </div>
+    <div class="card goal">
+      <div class="h3">合格までの 目安<small class="muted">（解いた問題の 出来から 予想）</small></div>
+      <div v-for="g in goalEst" :key="g.k" class="fscore">
+        <span :style="{ color: g.color }">{{ g.name }}</span>
+        <div class="bar"><i :style="{ width: (g.score || 0) / 10 + '%', background: g.color }"></i><em :style="{ left: g.pass / 10 + '%' }"></em></div>
+        <b :class="{ ng: g.score != null && g.score < g.pass }">{{ g.score ?? '—' }}</b>
+        <small>{{ g.score == null ? 'まだ' : g.score >= g.pass ? '合格圏' : 'あと約' + g.need + '問' }}</small>
+      </div>
+      <small class="muted">{{ goalNote }}線＝合格ライン。</small>
     </div>
     <div class="card prog">
       <div class="prog-top"><div><small>正答率</small><b>{{ allStat.n ? pct(allStat.c, allStat.n) + '%' : '—' }}</b></div><div><small>解いた問題</small><b>{{ allStat.seen }}<i>/{{ allStat.total }}</i></b></div><div><small>苦手</small><b>{{ weakIds.length }}<i>問</i></b></div></div>
@@ -357,13 +520,22 @@ const app = createApp({
     </div>
     <div class="card small">
       <div class="h3">試験日</div>
-      <input type="date" v-model="S.examDate" class="date"> <span class="muted">（入れると、ホームに「試験まで◯日」が出ます）</span>
+      <input type="date" v-model="S.examDate" class="date"> <button v-if="S.examDate" class="btn ghost small" @click="S.examDate = ''">未定に もどす</button>
+      <div class="muted">未定のままでも 使えます。入れると「試験まで◯日」と、1日に 解く問題数の 目安が 出ます。</div>
     </div>
     <div class="card small muted">
       <b>本番の形式</b>：CBT・四肢択一 100問／120分。ストラテジ系 約35問・マネジメント系 約20問・テクノロジ系 約45問。<br>
       <b>合格基準</b>：総合評価点 600点以上（1000点満点）かつ 3分野それぞれ 300点以上。<br>
-      本番はIRT（問題の難しさで重みが変わる）で採点されます。このアプリの点数は「正答率×1000」の目安です。
+      本番はIRT（問題の難しさで重みが変わる）で採点されます。このアプリの点数は、難しい問題（●の多い問題）ほど 配点を 重くした 目安です（本番の IRT に 近づけたもの）。
     </div>
+  </template>
+
+  <template v-else-if="S.view === 'date'">
+    <div class="bar-top"><button class="back" @click="goView('home')">‹ ホーム</button><b>試験日</b><span></span></div>
+    <div class="card"><input type="date" v-model="S.examDate" class="date"> <button v-if="S.examDate" class="btn ghost small" @click="S.examDate = ''">未定に もどす</button>
+      <p class="muted small">予約したら 入れてください。「試験まで◯日」と、1日に 解く問題数の 目安が 出ます。</p>
+      <p class="small" v-if="paceText">{{ paceText }}</p></div>
+    <button class="btn pri wide" @click="goView('home')">ホームへ</button>
   </template>
 
   <!-- ===== 学ぶ ===== -->
@@ -430,7 +602,8 @@ const app = createApp({
     <div class="pbar"><i :style="{ width: ((S.run.i + 1) / S.run.ids.length * 100) + '%' }"></i></div>
     <div class="card qcard">
       <div class="qmeta"><span class="tag" :style="{ background: fieldOf(cur.cat).color }">{{ fieldOf(cur.cat).short }}</span><span>{{ CAT[cur.cat].name }}</span><span class="muted">{{ cur.topic }}</span>
-        <span class="lv">{{ '●'.repeat(cur.level || 2) }}{{ '○'.repeat(3 - (cur.level || 2)) }}</span></div>
+        <span class="lv">{{ '●'.repeat(cur.level || 2) }}{{ '○'.repeat(3 - (cur.level || 2)) }}</span>
+        <span v-if="S.view === 'run' && !isExam" class="qtime" :class="{ over: qNow > TARGET(cur) }" title="この問題に かかっている 時間／本番の 目安"><ic n="timer"></ic>{{ fmtTime(qNow) }}<i>／{{ fmtTime(TARGET(cur)) }}</i></span></div>
       <div class="qtext rich" v-html="cur.q"></div>
     </div>
     <div class="choices">
@@ -445,10 +618,19 @@ const app = createApp({
       <div class="rich exp" v-html="cur.exp"></div>
       <div class="why"><div v-for="(w, k) in cur.why || []" :key="k" class="w" :class="{ right: k === cur.answer }"><span class="kana">{{ KANA[k] }}</span><span class="rich" v-html="w"></span></div></div>
       <div class="tlist" v-if="(cur.terms || []).length"><span v-for="t in cur.terms" :key="t" class="tchip">{{ t }}</span></div>
+      <div v-if="S.run.answers[cur.id] != null && S.run.answers[cur.id] !== cur.answer && S.run.why" class="reason">
+        <div class="rh">まちがえた理由は？<small>（えらぶと、くせと 直し方が わかります）</small></div>
+        <div class="chips"><button v-for="x in K.REASONS" :key="x[0]" class="chip" :class="{ on: S.run.why[cur.id] === x[0] }" @click="setWhy(cur.id, x[0])">{{ x[1] }}</button></div>
+        <div v-if="S.run.why[cur.id]" class="tipbox">{{ K.REASON[S.run.why[cur.id]].tip }}</div>
+      </div>
       <div class="ai">
         <button v-if="!aiFor(cur.id)" class="btn ghost" :disabled="S.aiWait === cur.id" @click="askAI(cur)"><ic v-if="iL(S.aiWait === cur.id ? 'AIが考えています…' : '🤖 AIにもっとくわしく聞く')[0]" :n="iL(S.aiWait === cur.id ? 'AIが考えています…' : '🤖 AIにもっとくわしく聞く')[0]"></ic>{{ iX(iL(S.aiWait === cur.id ? 'AIが考えています…' : '🤖 AIにもっとくわしく聞く')[1]) }}</button>
-        <div v-else class="aians"><div class="ai-h"><ic n="spark"></ic>AIの解説</div><div v-html="aiHtml(aiFor(cur.id).text)"></div>
-          <button class="btn ghost small" :disabled="S.aiWait === cur.id" @click="askAI(cur, '別の例えや覚え方でもう一度')">{{ S.aiWait === cur.id ? '考えています…' : '別の説明を聞く' }}</button></div>
+        <div v-else class="aians"><div class="ai-h"><ic n="spark"></ic>AIの解説</div>
+          <div v-for="(m, j) in aiFor(cur.id)" :key="j" :class="m.who === 'me' ? 'me-q' : 'ai-a'" v-html="aiHtml(m.text)"></div>
+          <div v-if="S.aiWait === cur.id" class="muted small">AIが 考えています…</div>
+          <div class="askmore"><input v-model="S.chatIn[cur.id]" placeholder="続けて 質問（例：なぜ ウ は ちがうの？）" @keydown.enter.prevent="askMore(cur)" :disabled="S.aiWait === cur.id">
+            <button class="btn pri small" :disabled="S.aiWait === cur.id || !String(S.chatIn[cur.id] || '').trim()" @click="askMore(cur)">聞く</button></div>
+          <button class="btn ghost small" :disabled="S.aiWait === cur.id" @click="askAI(cur, '別の例えや覚え方でもう一度')">別の説明を聞く</button></div>
       </div>
       <div class="ai sim">
         <button v-if="!simFor(cur.id) || simFor(cur.id).err" class="btn ghost" :disabled="S.simWait === cur.id" @click="askSimilar(cur)"><ic :n="S.simWait === cur.id ? 'hourglass' : 'puzzle'"></ic>{{ S.simWait === cur.id ? 'AIが 似た問題を 作っています…' : 'AIに 似た問題を 作ってもらう（理解の 確かめ）' }}</button>
@@ -461,6 +643,7 @@ const app = createApp({
             <button class="btn ghost small" :disabled="S.simWait === cur.id" @click="askSimilar(cur)">もう1問 作ってもらう</button></div>
         </div>
       </div>
+      <div class="rep"><button class="link" @click="openReport(cur)" :disabled="!!L.reported[cur.id]">{{ L.reported[cur.id] ? '報告ずみ（ありがとうございます）' : 'この問題 おかしい？' }}</button></div>
       <div class="btns"><button class="btn" @click="go(S.run.i - 1)" :disabled="S.run.i === 0">‹ 前</button>
         <button v-if="S.view === 'run'" class="btn pri" @click="next">{{ S.run.i < S.run.ids.length - 1 ? '次の問題 ›' : '結果を見る' }}</button>
         <button v-else class="btn pri" @click="S.run.i < S.run.ids.length - 1 ? go(S.run.i + 1) : (S.view = 'result')">{{ S.run.i < S.run.ids.length - 1 ? '次 ›' : '結果へ' }}</button></div>
@@ -473,6 +656,7 @@ const app = createApp({
         <button class="btn pri" @click="S.run.i < S.run.ids.length - 1 ? go(S.run.i + 1) : finishAsk()">{{ S.run.i < S.run.ids.length - 1 ? '次 ›' : '採点へ' }}</button></div>
       <div class="card navgrid">
         <div class="h3">問題一覧<small class="muted">（押すとその問題へ）</small></div>
+        <div v-if="examPace" class="small pace">{{ examPace }}</div>
         <div class="grid"><button v-for="(id, i) in S.run.ids" :key="id" class="nb" :class="{ cur: i === S.run.i, done: S.run.answers[id] != null, mk: S.run.flags[id] }" @click="go(i)">{{ i + 1 }}</button></div>
         <button class="btn pri wide" style="margin-top:12px" @click="finishAsk">採点する</button>
       </div>
@@ -489,6 +673,7 @@ const app = createApp({
         <div class="total"><b>{{ S.run.result.total }}</b><i>/1000</i></div></template>
       <div v-else class="total"><b>{{ S.run.result.c }}</b><i>/{{ S.run.result.n }}問 正解</i></div>
       <div class="sub">{{ S.run.result.c }} / {{ S.run.result.n }}問 正解・{{ fmtTime(S.run.result.secs) }}</div>
+      <div class="sub" v-if="S.run.result.pass === false && S.run.result.total < PASS_TOTAL">合格ラインまで あと約 {{ Math.ceil((PASS_TOTAL - S.run.result.total) / 1000 * S.run.result.n) }}問</div>
     </div>
     <div class="card" v-if="S.run.result.pass !== null">
       <div v-for="(f, k) in FIELDS" :key="k" class="fscore">
@@ -499,6 +684,20 @@ const app = createApp({
       <small class="muted">合格の目安：総合600点以上・各分野300点以上（線の位置）</small>
     </div>
     <div class="btns"><button class="btn" @click="retryWrong">まちがいをもう一度</button><button class="btn pri" @click="S.run = null; goView('home')">ホームへ</button></div>
+    <div class="card" v-if="timeInfo">
+      <div class="h3">時間の使い方</div>
+      <div class="small">1問あたり 平均 <b>{{ fmtTime(timeInfo.avg) }}</b>（本番の目安 {{ fmtTime(timeInfo.target) }}）{{ timeInfo.avg > timeInfo.target * 1.1 ? '…少し ゆっくりです。わからない問題は 先に 進んで、あとで 戻りましょう' : '…ペースは 大丈夫です' }}</div>
+      <div class="rh" style="margin-top:8px">時間が かかった 問題</div>
+      <button v-for="x in timeInfo.slow" :key="x.id" class="rv" @click="openReview(x.id)">
+        <span class="mk" :class="S.run.answers[x.id] === QID[x.id].answer ? 'o' : 'x'">{{ S.run.answers[x.id] === QID[x.id].answer ? '○' : S.run.answers[x.id] == null ? '−' : '×' }}</span>
+        <span class="grow"><small>{{ S.run.ids.indexOf(x.id) + 1 }}. {{ CAT[QID[x.id].cat].name }}・{{ QID[x.id].topic }}</small></span><span class="tm" :class="{ over: x.s > TARGET(QID[x.id]) }">{{ fmtTime(x.s) }}</span><span class="go">›</span>
+      </button>
+    </div>
+    <div class="card" v-if="runWhy.length">
+      <div class="h3">まちがえ方の くせ（この回）</div>
+      <div v-for="w in runWhy" :key="w.k" class="wrow"><span class="grow">{{ w.name }}</span><div class="bar mini"><i :style="{ width: w.p + '%', background: 'var(--pri)' }"></i></div><b>{{ w.n }}</b></div>
+      <div class="tipbox">{{ runWhy[0].tip }}</div>
+    </div>
     <div class="card">
       <div class="h3">ふり返り</div>
       <div class="chips"><button v-for="o in [['wrong','まちがい'],['all','ぜんぶ'],['mark','見直しマーク']]" :key="o[0]" class="chip" :class="{ on: S.reviewFilter === o[0] }" @click="S.reviewFilter = o[0]">{{ o[1] }}</button></div>
@@ -514,6 +713,7 @@ const app = createApp({
   <template v-else-if="S.view === 'cardsHome'">
     <div class="bar-top"><button class="back" @click="goView('home')">‹ ホーム</button><b>用語カード</b><span></span></div>
     <div class="card"><div class="h3">どのカードで練習する？</div>
+      <button class="row" @click="startCards('due')"><span class="grow"><b>今日の用語</b><small class="muted">　覚えた用語を 間を あけて もう一度</small></span><b>{{ dueCards.length }}語</b><span class="go">›</span></button>
       <button class="row" @click="startCards('unknown')"><span class="grow"><b>まだ覚えていない用語</b></span><b>{{ TERMS.length - knownCount }}語</b><span class="go">›</span></button>
       <button class="row" @click="startCards('all')"><span class="grow"><b>ぜんぶ</b></span><b>{{ TERMS.length }}語</b><span class="go">›</span></button>
       <button v-for="(f, k) in FIELDS" :key="k" class="row" @click="startCards(k)"><span class="tag" :style="{ background: f.color }">{{ k }}</span><span class="grow">{{ f.name }}</span><b>{{ TERMS.filter(t => (t.cat || '')[0] === k).length }}語</b><span class="go">›</span></button>
@@ -539,6 +739,13 @@ const app = createApp({
         <span class="pill" :class="s.pass ? 'p' : 'f'">{{ s.pass ? '合格ライン' : '不合格ライン' }}</span><b class="big">{{ s.total }}</b>
       </div>
     </div>
+    <div class="card"><div class="h3">まちがえ方の くせ（これまで）</div>
+      <div v-if="!allWhy.length" class="muted small">まちがえたときに 理由を えらぶと、ここに たまります</div>
+      <div v-for="w in allWhy" :key="w.k" class="wrow"><span class="grow">{{ w.name }}</span><div class="bar mini"><i :style="{ width: w.p + '%', background: 'var(--pri)' }"></i></div><b>{{ w.n }}</b></div>
+      <div v-if="allWhy.length" class="tipbox">{{ allWhy[0].tip }}</div>
+      <button class="btn ghost wide" style="margin-top:10px" :disabled="S.coachWait" @click="askCoach"><ic n="spark"></ic>{{ S.coachWait ? 'AIが 考えています…' : 'AIに これからの 勉強の アドバイスを もらう' }}</button>
+      <div v-if="S.coach" class="aians" style="margin-top:10px"><div class="ai-h"><ic n="spark"></ic>AIコーチ</div><div v-html="aiHtml(S.coach)"></div></div>
+    </div>
     <div class="card"><div class="h3">分野ごとの正答率</div>
       <template v-for="(f, k) in FIELDS" :key="k"><div class="cg-h" :style="{ color: f.color }">{{ f.name }}</div>
         <button v-for="c in CATS.filter(c => c.f === k)" :key="c.id" class="srow cat" @click="drillCat(c.id)">
@@ -549,6 +756,12 @@ const app = createApp({
     </div>
   </template>
 
+  <div v-if="S.report" class="modal" @click.self="S.report = null"><div class="sheet">
+    <div class="msg">この問題の どこが おかしいですか？<small class="muted" style="display:block;font-weight:400;font-size:12px">{{ S.report.id }}・送ると あとで 見直して 直します</small></div>
+    <div class="chips"><button v-for="o in ['正解が おかしい', '解説が まちがい・わかりにくい', '問題文・選択肢の 誤字', '古い 情報', 'その他']" :key="o" class="chip" :class="{ on: S.report.what === o }" @click="S.report.what = o">{{ o }}</button></div>
+    <textarea v-model="S.report.note" class="note" rows="3" placeholder="気づいたこと（なくても 大丈夫）"></textarea>
+    <div class="btns"><button class="btn" @click="S.report = null">やめる</button><button class="btn pri" :disabled="!S.report.what" @click="sendReport">送る</button></div>
+  </div></div>
   <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet">
     <div class="msg" v-html="S.confirm.msg"></div>
     <div class="btns"><button class="btn" @click="S.confirm.no ? (S.confirm.no(), S.confirm = null) : (S.confirm = null)">{{ S.confirm.cancel || 'やめる' }}</button><button class="btn pri" @click="S.confirm.fn(); S.confirm = null">{{ S.confirm.ok }}</button></div>

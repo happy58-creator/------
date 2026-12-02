@@ -17,6 +17,7 @@ SHARED = {
     "streamlit.js": _APPS + ["home"],
     "kit.js": _KIT,
     "base.css": _KIT,
+    "exam_kit.js": ["fe", "itpass"],
 }
 
 
