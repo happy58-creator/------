@@ -14,9 +14,10 @@ const FIELDS = {
 };
 const CATS = [
   ["S01", "企業活動"], ["S02", "法務"], ["S03", "経営戦略マネジメント"], ["S04", "技術戦略マネジメント"], ["S05", "ビジネスインダストリ"], ["S06", "システム戦略"], ["S07", "システム企画"],
+  ["S08", "DX・デザイン・アジャイル"], ["S09", "データ・AIの利活用"],
   ["M08", "システム開発技術"], ["M09", "ソフトウェア開発管理技術"], ["M10", "プロジェクトマネジメント"], ["M11", "サービスマネジメント"], ["M12", "システム監査"],
   ["T13", "基礎理論"], ["T14", "アルゴリズムとプログラミング"], ["T15", "コンピュータ構成要素"], ["T16", "システム構成要素"], ["T17", "ソフトウェア"], ["T18", "ハードウェア"],
-  ["T19", "情報デザイン"], ["T20", "情報メディア"], ["T21", "データベース"], ["T22", "ネットワーク"], ["T23", "セキュリティ"],
+  ["T19", "情報デザイン"], ["T20", "情報メディア"], ["T21", "データベース"], ["T22", "ネットワーク"], ["T23", "セキュリティ"], ["T24", "AI技術"],
 ].map(([id, name]) => ({ id, name, f: id[0] }));
 const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
 const KANA = ["ア", "イ", "ウ", "エ"];
@@ -42,6 +43,12 @@ const GOALS = [                          // 合格までの 目安（n：本番�
   { k: "M", name: "マネジメント", color: "#23966a", pass: 300, n: 20, of: q => q.cat[0] === "M" },
   { k: "T", name: "テクノロジ", color: "#3466d6", pass: 300, n: 45, of: q => q.cat[0] === "T" },
 ];
+
+// ---- 2027年度からの 新しい分野（IPA の シラバス案 Ver.0.1 の 大分類。配分などは まだ 未公表）----
+const NF = { 1: "ビジネス変革", 2: "データ・AIの利活用", 3: "組織活動", 4: "デジタル技術", 5: "システムの開発・運用", 6: "セキュリティ", 7: "倫理・コンプライアンス" };
+const NF_OF_CAT = { S01: 3, S02: 7, S03: 1, S04: 1, S05: 1, S06: 1, S07: 1, S08: 1, S09: 2, M08: 5, M09: 5, M10: 1, M11: 1, M12: 3, T13: 4, T14: 5, T15: 4, T16: 4, T17: 4, T18: 4, T19: 4, T20: 4, T21: 4, T22: 4, T23: 6, T24: 4 };
+const NF_OF_Q = {};       // 分野と ちがう 大分類に 入る 問題
+const nfOf = q => NF_OF_Q[q.id] || NF_OF_CAT[q.cat] || 4;
 
 // ---- 保存（この端末） ----
 const LS_KEY = "itp_v1";
@@ -69,7 +76,7 @@ const app = createApp({
       lessonCat: "", learnField: "S",
       // 演習・模試の進行
       run: null,            // { mode, title, ids, i, answers:{id:choice}, flags:{}, checked:{}, start, limit, done, result }
-      setup: { scope: "cat", f: "S", cat: "S01", n: 10, order: "smart" },
+      setup: { nf: 1, scope: "cat", f: "S", cat: "S01", n: 10, order: "smart" },
       // 用語カード
       cards: null,          // { list:[...], i, flip }
       cardScope: "all",
@@ -193,6 +200,16 @@ const app = createApp({
     const cardStat = t => { const c = L.cardSrs[t.term]; return c ? { t: c.t, last: c.k > 0 ? 1 : 0, k: c.k } : null; };
     const dueCards = computed(() => { void S.tick; const today = K.todayNo(); return TERMS.filter(t => { const d = K.dueDay(cardStat(t)); return d != null && d <= today; }); });
 
+    // ---- 2027年度からの 分野で 見た 成績 ----
+    const nfStat = computed(() => {
+      void S.tick;
+      return Object.entries(NF).map(([k, name]) => {
+        const qs = Q.filter(q => nfOf(q) === +k); let n = 0, c = 0, seen = 0;
+        for (const q of qs) { const s = stat(q.id); if (s) { seen++; n += s.n; c += s.c; } }
+        return { k: +k, name, total: qs.length, seen, n, c };
+      });
+    });
+
     // ---- 1問に かかった 時間 ----
     function tickTime() {
       const r = S.run; if (!r || r.done || !r.qt) return;
@@ -281,9 +298,9 @@ const app = createApp({
     function startFromSetup() {
       const st = S.setup;
       let pool = st.scope === "cat" ? Q.filter(q => q.cat === st.cat) : st.scope === "field" ? Q.filter(q => q.cat[0] === st.f) : st.scope === "weak" ? weakIds.value.map(id => QID[id])
-        : st.scope === "flag" ? flagIds.value.map(id => QID[id]) : st.scope === "new" ? Q.filter(q => !stat(q.id)) : Q;
+        : st.scope === "flag" ? flagIds.value.map(id => QID[id]) : st.scope === "new" ? Q.filter(q => !stat(q.id)) : st.scope === "nf" ? Q.filter(q => nfOf(q) === st.nf) : Q;
       const ids = pickIds(pool.map(q => q.id), st.n === "all" ? pool.length : +st.n, st.order);
-      const title = st.scope === "cat" ? CAT[st.cat].name : st.scope === "field" ? FIELDS[st.f].name : { weak: "苦手な問題", flag: "見直し（★）", new: "まだ解いていない問題", all: "全分野" }[st.scope];
+      const title = st.scope === "cat" ? CAT[st.cat].name : st.scope === "field" ? FIELDS[st.f].name : st.scope === "nf" ? "2027年の分野：" + NF[st.nf] : { weak: "苦手な問題", flag: "見直し（★）", new: "まだ解いていない問題", all: "全分野" }[st.scope];
       startDrill(ids, title, "drill");
     }
     function drillCat(cat, n) { startDrill(pickIds(Q.filter(q => q.cat === cat).map(q => q.id), n || 10, "smart"), CAT[cat].name, "drill"); }
@@ -456,7 +473,7 @@ const app = createApp({
     const lessonIdx = computed(() => CATS.findIndex(c => c.id === S.lessonCat));
 
     return { S, L, FIELDS, CATS, CAT, KANA, Q, QID, EXAMS, PASS_TOTAL, PASS_FIELD, TERMS, pct, fmtTime, stat, catStat, fieldStat, allStat, weakIds, flagIds, sessions, examSessions, weakCats, daysLeft,
-      K, TARGET, GOALS, dueIds, todayInfo, todayCount, todayPlan, startToday, streakDays, paceText, goalEst, goalNote, dueCards, qNow, examPace, timeInfo,
+      K, NF, nfOf, nfStat, TARGET, GOALS, dueIds, todayInfo, todayCount, todayPlan, startToday, streakDays, paceText, goalEst, goalNote, dueCards, qNow, examPace, timeInfo,
       setWhy, runWhy, allWhy, askCoach, askMore, openReport, sendReport,
       startDrill, startFromSetup, drillCat, startExam, resumeExam, isExam, remain, cur, choose, go, next, toggleFlag, toggleMark, finishAsk, finishRun, quitRun, reviewIds, retryWrong, openReview,
       askAI, aiFor, askSimilar, simFor, simPick, aiHtml, startCards, cardMark, knownCount, goView, fieldOf, lessonOf, termsOf, qCount, openLesson, lessonIdx };
@@ -468,7 +485,7 @@ const app = createApp({
   <!-- ===== ホーム ===== -->
   <template v-if="S.view === 'home'">
     <div class="hero">
-      <div class="hero-t"><span class="logo">IP</span><div><b>ITパスポート</b><small>シラバス Ver.6.5 対応・オリジナル問題 {{ Q.length }}問</small></div></div>
+      <div class="hero-t"><span class="logo">IP</span><div><b>ITパスポート</b><small>シラバス Ver.6.5＋2027年度の 新範囲（案）・オリジナル問題 {{ Q.length }}問</small></div></div>
       <div class="dday" @click="goView('date')"><small>試験まで</small><b :class="{ tbd: daysLeft === null }">{{ daysLeft === null ? '未定' : daysLeft >= 0 ? daysLeft : '—' }}</b><small v-if="daysLeft !== null">日</small></div>
     </div>
     <div v-if="L.exam" class="card resume" @click="resumeExam">
@@ -573,9 +590,13 @@ const app = createApp({
     <div class="card">
       <div class="h3">範囲</div>
       <div class="chips">
-        <button v-for="o in [['cat','分野をえらぶ'],['field','大分類'],['all','全分野'],['new','まだ解いていない'],['weak','苦手'],['flag','★見直し']]" :key="o[0]" class="chip" :class="{ on: S.setup.scope === o[0] }" @click="S.setup.scope = o[0]">{{ o[1] }}</button>
+        <button v-for="o in [['cat','分野をえらぶ'],['nf','2027年の分野'],['field','大分類'],['all','全分野'],['new','まだ解いていない'],['weak','苦手'],['flag','★見直し']]" :key="o[0]" class="chip" :class="{ on: S.setup.scope === o[0] }" @click="S.setup.scope = o[0]">{{ o[1] }}</button>
       </div>
       <div v-if="S.setup.scope === 'field'" class="chips" style="margin-top:10px"><button v-for="(f, k) in FIELDS" :key="k" class="chip" :class="{ on: S.setup.f === k }" @click="S.setup.f = k">{{ f.name }}</button></div>
+      <div v-if="S.setup.scope === 'nf'" class="catgrid">
+        <div class="cg-h">2027年度からの 大分類（IPA の シラバス案。出題数の 配分は まだ 未公表）</div>
+        <button v-for="g in nfStat" :key="g.k" class="cg" :class="{ on: S.setup.nf === g.k }" @click="S.setup.nf = g.k">{{ g.name }}<small>{{ g.n ? pct(g.c, g.n) + '%' : g.total + '問' }}</small></button>
+      </div>
       <div v-if="S.setup.scope === 'cat'" class="catgrid">
         <template v-for="(f, k) in FIELDS" :key="k"><div class="cg-h" :style="{ color: f.color }">{{ f.name }}</div>
           <button v-for="c in CATS.filter(c => c.f === k)" :key="c.id" class="cg" :class="{ on: S.setup.cat === c.id }" :style="S.setup.cat === c.id ? { background: f.color, borderColor: f.color } : {}" @click="S.setup.cat = c.id">{{ c.name }}<small>{{ catStat[c.id].n ? pct(catStat[c.id].c, catStat[c.id].n) + '%' : qCount(c.id) + '問' }}</small></button>
@@ -745,6 +766,12 @@ const app = createApp({
       <div v-if="allWhy.length" class="tipbox">{{ allWhy[0].tip }}</div>
       <button class="btn ghost wide" style="margin-top:10px" :disabled="S.coachWait" @click="askCoach"><ic n="spark"></ic>{{ S.coachWait ? 'AIが 考えています…' : 'AIに これからの 勉強の アドバイスを もらう' }}</button>
       <div v-if="S.coach" class="aians" style="margin-top:10px"><div class="ai-h"><ic n="spark"></ic>AIコーチ</div><div v-html="aiHtml(S.coach)"></div></div>
+    </div>
+    <div class="card"><div class="h3">2027年度からの 分野で 見た 正答率<small class="muted">（シラバス案の 大分類）</small></div>
+      <button v-for="g in nfStat" :key="g.k" class="srow cat" @click="S.setup.scope = 'nf'; S.setup.nf = g.k; S.setup.n = 10; startFromSetup()">
+        <span class="grow">{{ g.name }}<small>{{ g.seen }}/{{ g.total }}問 解いた</small></span>
+        <div class="bar mini"><i :style="{ width: (g.n ? g.c / g.n * 100 : 0) + '%', background: 'var(--pri)' }"></i></div>
+        <b>{{ g.n ? pct(g.c, g.n) + '%' : '—' }}</b></button>
     </div>
     <div class="card"><div class="h3">分野ごとの正答率</div>
       <template v-for="(f, k) in FIELDS" :key="k"><div class="cg-h" :style="{ color: f.color }">{{ f.name }}</div>
