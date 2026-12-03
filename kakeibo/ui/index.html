@@ -962,7 +962,9 @@ document.addEventListener("click", e => {
       S.amount = ""; S.memo = ""; render(true);
       break;
     }
-    case "pick": S.calPick = v || null; render(true); break;
+    case "pick":                    // 前後の月の日（グレーの日）を押したら、その月に切り替えて その日の明細を出す
+      if (v && ymOf(v) !== S.month) S.month = ymOf(v);
+      S.calPick = v || null; render(true); break;
     case "delrec": {
       const r = D.records.find(x => x.ID === b.dataset.id); if (!r) return;
       confirmBox(`${dlabel(r["日付"])}の<br>${esc(r["カテゴリ"])} ${yen(int(r["金額"]))} を消しますか？`, "消す", () => { act({ type: "delete_record", rid: r.ID }); toast("消しました"); });
