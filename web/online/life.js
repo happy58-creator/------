@@ -358,7 +358,7 @@
         const map = ref(null);
         // ---- アニメーション（サーバーの 手が ふえたら じゅんばんに 見せる）----
         const disp = reactive({}), mood = reactive({}), hop = reactive({});
-        const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0 });
+        const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0, trans: false, who: "", out: false });
         let seen = -1, queue = [], running = false;
         const sleep = ms => new Promise(r => setTimeout(r, ms));
         function camera(id, smooth = true) {
@@ -366,20 +366,37 @@
           const p = posOf(id);
           el.scrollTo({ left: Math.max(0, p.x - el.clientWidth / 2), top: Math.max(0, p.y - el.clientHeight / 2), behavior: smooth ? "smooth" : "auto" });
         }
-        async function spinWheel(v) {
-          wheel.show = true; wheel.val = 0;
+        // ---- 真ん中の 大きな ルーレット ----
+        // 自分が おしたら すぐ 回りはじめる（結果が とどくまで 空回り）→ とどいたら ゆっくり 止まる
+        let raf = 0, freeTimer = 0;
+        function freeSpin(who) {
+          wheel.show = true; wheel.out = false; wheel.val = 0; wheel.trans = false; wheel.who = who;
+          cancelAnimationFrame(raf);
+          let last = performance.now();
+          const step = t => { wheel.deg += (t - last) * 0.9; last = t; raf = requestAnimationFrame(step); };
+          raf = requestAnimationFrame(step);
+          clearTimeout(freeTimer);
+          freeTimer = setTimeout(() => { if (!wheel.val) { cancelAnimationFrame(raf); wheel.show = false; } }, 8000);   // とどかなかった とき
+        }
+        async function spinWheel(v, who) {
+          if (!wheel.show || wheel.val) { freeSpin(who); await sleep(350); }   // ほかの 人の 番：ここで 回しはじめる
+          cancelAnimationFrame(raf); clearTimeout(freeTimer);
+          wheel.who = who;
+          await nextTick();
+          wheel.trans = true;
           const target = (360 - ((v - 1) * 60 + 30)) % 360;
-          wheel.deg = wheel.deg + 360 * 4 + ((target - (wheel.deg % 360)) + 360) % 360;
-          await sleep(1500); wheel.val = v; await sleep(500);
+          wheel.deg = wheel.deg + 360 * 2 + ((target - (wheel.deg % 360)) + 360) % 360;
+          await sleep(1900); wheel.val = v; await sleep(1000);
+          wheel.out = true; await sleep(250);
+          wheel.show = false; wheel.trans = false; wheel.deg = wheel.deg % 360;
         }
         async function run() {
           if (running) return; running = true; busy.value = true;
           while (queue.length) {
             const e = queue.shift();
             if (e.roll) {
-              await spinWheel(e.roll);
+              await spinWheel(e.roll, e.by);
               for (const id of e.path) { disp[e.by] = id; hop[e.by] = (hop[e.by] || 0) + 1; camera(id); await sleep(330); }
-              wheel.show = false;
             }
             const d = e.delta[e.by] || 0;
             mood[e.by] = d > 0 || e.ok ? "cheer" : d < 0 || e.ok === false ? "sad" : "";
@@ -402,7 +419,7 @@
         const myTurn = computed(() => !st.value.over && st.value.turn === props.me && !busy.value);
         const pendMine = computed(() => myTurn.value && st.value.pend && st.value.pend.p === props.me);
         const send = d => props.act("move", { ply: props.room.moves.length, d, save: roundSave(props.room, st.value.players.length * 2) });
-        const spin = () => { if (myTurn.value && !st.value.pend) send({ k: "spin" }); };
+        const spin = () => { if (myTurn.value && !st.value.pend && !wheel.show) { freeSpin(props.me); send({ k: "spin" }); } };
         const pick = i => { if (pendMine.value) send({ k: "pick", i }); };
 
         // ---- ロボ ----
@@ -475,16 +492,23 @@
             </div>
           </div>
         </div>
+        <div v-if="wheel.show" class="lf-wover" :class="{ out: wheel.out }">
+          <div class="lf-wbox">
+            <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[wheel.who] ? st.P[wheel.who].chr : 0)"></span>{{ wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
+            <div class="lf-wheel">
+              <div class="lf-ptr">▼</div>
+              <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg">
+                <circle r="99" fill="#fff"/>
+                <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]" stroke="#fff" stroke-width="2"/>
+                  <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 10" text-anchor="middle">{{ k }}</text></g>
+                <circle r="16" fill="#fff" stroke="#e8ddd2" stroke-width="3"/></svg>
+              <div v-if="wheel.val" class="lf-wval">{{ wheel.val }}</div>
+            </div>
+            <div class="lf-wmsg">{{ wheel.val ? wheel.val + ' マス すすむ！' : 'くるくる…' }}</div>
+          </div>
+        </div>
         <div class="lf-panel">
           <div class="lf-turn"><b>{{ turnText }}</b></div>
-          <div v-if="wheel.show" class="lf-wheel">
-            <div class="lf-ptr">▼</div>
-            <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)' }" class="lf-wsvg">
-              <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]"/>
-                <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 9" text-anchor="middle">{{ k }}</text></g>
-              <circle r="14" fill="#fff"/></svg>
-            <div v-if="wheel.val" class="lf-wval">{{ wheel.val }}</div>
-          </div>
           <div v-if="pop" class="lf-pop" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
             <div class="lf-pop-who"><span class="lf-av sm" v-html="chrSvg(st.P[pop.by].chr)"></span>{{ pop.by === me ? 'あなた' : pop.by }}</div>
             <div v-if="pop.q" class="lf-q">Q. {{ pop.q }}</div>
