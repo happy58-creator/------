@@ -13,30 +13,35 @@ _APPS = ["calc", "english", "fe", "itpass", "kanji", "kokugo", "programming", "s
 _KIT = ["english", "kanji", "kokugo", "programming", "seiseki", "speaking", "typing"]
 SHARED = {
     "icons.js": _APPS,
-    "vendor/vue.global.prod.js": _APPS,
-    "streamlit.js": _APPS + ["home"],
+    "vendor/vue.global.prod.js": _APPS + ["online"],
+    "streamlit.js": _APPS + ["home", "online"],
     "kit.js": _KIT,
     "base.css": _KIT,
     "exam_kit.js": ["fe", "itpass"],
 }
 
 
+# 共通ファイル以外で、ほかの 部品に コピーする もの（元の 場所 → コピー先）
+COPIES = {"chess/engine.js": ["online/chess_engine.js"]}   # オンライン対戦の チェスも 同じ ルール
+
+
 def _sync_shared():
     src = _WEB / "_shared"
-    for name, apps in SHARED.items():
+    items = [(src / name, [_WEB / app / name for app in apps], name) for name, apps in SHARED.items()]
+    items += [(_WEB / name, [_WEB / d for d in dsts], name) for name, dsts in COPIES.items()]
+    for path, dsts, name in items:
         try:
-            data = (src / name).read_bytes()
+            data = path.read_bytes()
         except OSError as e:
             print(f"[共通ファイル] {name} が 読めない: {e}", flush=True)
             continue
-        for app in apps:
-            dst = _WEB / app / name
+        for dst in dsts:
             try:
                 if not dst.exists() or dst.read_bytes() != data:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_bytes(data)
             except OSError as e:
-                print(f"[共通ファイル] {app}/{name} に コピーできない: {e}", flush=True)
+                print(f"[共通ファイル] {dst} に コピーできない: {e}", flush=True)
 
 
 _sync_shared()
@@ -56,6 +61,14 @@ _history = components.declare_component("history_view", path=str(_WEB / "seiseki
 # トップ画面の下のメニューとカレンダー（同じ JavaScript。iframe の名前を分けて、CSS で下のメニューだけ画面の下に固定する）
 _home_footer = components.declare_component("home_footer", path=str(_WEB / "home"))
 _home_calendar = components.declare_component("home_calendar", path=str(_WEB / "home"))
+
+
+_online = components.declare_component("online_game", path=str(_WEB / "online"))
+
+
+def online_game(key, **args):
+    """オンライン対戦（ロビー・部屋・ゲーム）。押した 操作を {op, ..., nonce} で 返す。中身は online.py"""
+    return _online(key=key, default=None, **args)
 
 
 def chess_game(key="chess"):

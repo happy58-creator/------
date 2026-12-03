@@ -1,0 +1,165 @@
+/* オンライン対戦の 画面（ロビー・部屋・結果）。ゲームの 中身は games.js。サーバーとの やりとりは online.py
+   Python から：me・room（入っている 部屋。なければ null）・lobby（ロビーの 中身）・online（いま いる 人）・games・stamps・err
+   Python へ：{ op, room, ... , nonce }（op：create・join・leave・open・lobby・start・rematch・move・secret・end・resign・offer・answer・invite・stamp） */
+(function () {
+  "use strict";
+  const { createApp, reactive, computed, watch } = Vue;
+  const GAMES = window.ONLINE_GAMES, SOON = window.ONLINE_SOON || [];
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  const app = createApp({
+    setup() {
+      const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
+                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {} });
+      function send(v) { S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000); }
+      // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
+      function act(op, body, ask) {
+        const go = () => {
+          if (op === "free") send({ op: "move", room: S.room.id, ply: S.room.moves.length, ...body });
+          else send({ op, room: S.room.id, ...body });
+        };
+        if (ask) S.confirm = { msg: ask, go }; else go();
+      }
+      Streamlit.ready(a => {
+        S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
+        S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
+      });
+
+      // ---- ロビー ----
+      function choose(k) {
+        S.pick = k; const g = GAMES[k];
+        S.opts = Object.fromEntries((g.options || []).map(o => [o.key, o.def]));
+        S.max = S.meta[k] ? S.meta[k].max : 2;
+      }
+      const create = () => send({ op: "create", game: S.pick, opts: S.opts, max: S.max });
+      const joinCode = () => { const c = String(S.code).normalize("NFKC").replace(/\D/g, ""); if (c.length === 4) send({ op: "join", room: c }); else S.err = "部屋番号は 4けたの 数字です"; };
+      const gname = k => (GAMES[k] ? GAMES[k].emoji + " " + GAMES[k].name : k);
+      const optText = r => (GAMES[r.game] && GAMES[r.game].options || []).map(o => { const c = o.choices.find(c => c[0] == (r.opts || {})[o.key]); return c ? c[1] : ""; }).filter(Boolean).join("・");
+
+      // ---- 部屋 ----
+      const G = computed(() => S.room && GAMES[S.room.game]);
+      const st = computed(() => {
+        if (!G.value) return null;
+        try { return G.value.state(S.room, S.me); } catch (e) { console.error(e); return null; }
+      });
+      // ルールが 決着を 見つけたら サーバーへ（同じ 部屋の 同じ 回は 1回だけ）
+      watch(() => [st.value && st.value.over, S.room && S.room.status], () => {
+        const r = S.room, s = st.value;
+        if (!r || !s || !s.over || r.status !== "play") return;
+        const key = r.id + "-" + r.no;
+        if (S.sentEnd[key]) return;
+        S.sentEnd[key] = 1;
+        send({ op: "end", room: r.id, result: s.over });
+      });
+      const isHost = computed(() => S.room && S.room.host === S.me);
+      const canStart = computed(() => S.room && S.room.players.length >= S.room.min);
+      const link = computed(() => {
+        if (!S.room) return "";
+        try { const u = new URL(window.parent.location.href); u.search = "?room=" + S.room.id; return u.toString(); } catch (e) { return ""; }
+      });
+      async function copyLink() {
+        const t = link.value || S.room.id;
+        try { await navigator.clipboard.writeText(t); toast("招待リンクを コピーしました"); }
+        catch (e) { toast("部屋番号は " + S.room.id + " です"); }
+      }
+      function toast(t) { S.toast = t; setTimeout(() => { if (S.toast === t) S.toast = ""; }, 2500); }
+      const invitable = computed(() => S.room ? S.online.filter(n => !S.room.players.some(p => p.name === n)) : []);
+      const resultText = computed(() => {
+        const r = S.room && S.room.result; if (!r) return "";
+        if (r.draw) return "引き分け";
+        return r.winners && r.winners.includes(S.me) ? "あなたの 勝ち！" : r.winners && r.winners.length ? r.winners.join("・") + " さんの 勝ち" : "おわり";
+      });
+      const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
+
+      return { S, GAMES, SOON, send, act, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+    },
+    template: `
+    <div class="wrap">
+      <div v-if="S.err" class="err" @click="S.err = ''">{{ S.err }}</div>
+
+      <!-- ===== ロビー ===== -->
+      <template v-if="!S.room">
+        <div class="hero"><div><b>オンライン対戦</b><small>{{ S.me }} さん。別の家の 人とも あそべるよ</small></div></div>
+        <div v-if="S.lobby && S.lobby.invites.length" class="card inv">
+          <div class="h3">あなたへの 招待</div>
+          <button v-for="r in S.lobby.invites" :key="r.id" class="row" @click="send({ op: 'join', room: r.id })">
+            <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.host }} さんの 部屋（{{ r.id }}）・{{ r.players.length }}/{{ r.max }}人</small></span><span class="go">入る ›</span></button>
+        </div>
+        <div v-if="S.lobby && S.lobby.mine.length" class="card">
+          <div class="h3">参加中の 部屋</div>
+          <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="send({ op: 'open', room: r.id })">
+            <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span></button>
+        </div>
+
+        <div class="card">
+          <div class="h3">部屋を 作る</div>
+          <div class="games">
+            <button v-for="(g, k) in GAMES" :key="k" class="gcard" :class="{ on: S.pick === k }" @click="choose(k)"><span>{{ g.emoji }}</span><b>{{ g.name }}</b><small>{{ g.desc }}</small></button>
+            <div v-for="g in SOON" :key="g.name" class="gcard soon"><span>{{ g.emoji }}</span><b>{{ g.name }}</b><small>じゅんび中</small></div>
+          </div>
+          <div v-if="S.pick" class="opts">
+            <div v-for="o in GAMES[S.pick].options" :key="o.key" class="opt"><span>{{ o.label }}</span>
+              <div class="chips"><button v-for="c in o.choices" :key="c[0]" class="chip" :class="{ on: S.opts[o.key] == c[0] }" @click="S.opts[o.key] = c[0]">{{ c[1] }}</button></div></div>
+            <div v-if="S.meta[S.pick] && S.meta[S.pick].max > S.meta[S.pick].min" class="opt"><span>何人まで？</span>
+              <div class="chips"><button v-for="n in S.meta[S.pick].max - S.meta[S.pick].min + 1" :key="n" class="chip" :class="{ on: S.max === n + S.meta[S.pick].min - 1 }" @click="S.max = n + S.meta[S.pick].min - 1">{{ n + S.meta[S.pick].min - 1 }}人</button></div></div>
+            <button class="btn pri wide" :disabled="S.busy" @click="create">部屋を 作る</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="h3">部屋番号で 入る</div>
+          <div class="codein"><input v-model="S.code" inputmode="numeric" maxlength="4" placeholder="4けたの 番号" @keydown.enter="joinCode"><button class="btn pri" :disabled="S.busy" @click="joinCode">入る</button></div>
+          <template v-if="S.lobby && S.lobby.open.length">
+            <div class="h3s">いま 入れる 部屋</div>
+            <button v-for="r in S.lobby.open" :key="r.id" class="row" @click="send({ op: 'join', room: r.id })">
+              <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.host }} さん（{{ r.id }}）・{{ r.players.length }}/{{ r.max }}人{{ optText(r) ? '・' + optText(r) : '' }}</small></span><span class="go">入る ›</span></button>
+          </template>
+          <div class="muted small" v-if="S.online.length">いま オンライン：{{ S.online.join('・') }}</div>
+        </div>
+      </template>
+
+      <!-- ===== 部屋 ===== -->
+      <template v-else>
+        <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button><b>{{ gname(S.room.game) }}</b>
+          <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button></div>
+        <div class="players">
+          <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me }"><i :class="p.on ? 'on' : 'off'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em></span>
+          <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
+        </div>
+
+        <div v-if="S.room.status === 'wait'" class="card waitbox">
+          <div class="big">{{ S.room.players.length }} / {{ S.room.max }} 人</div>
+          <div class="muted">{{ optText(S.room) }}</div>
+          <p class="small">相手に 部屋番号 <b>{{ S.room.id }}</b> を 伝えるか、招待リンクを 送ってね。</p>
+          <div class="btns"><button class="btn" @click="copyLink">招待リンクを コピー</button><button class="btn" @click="S.inviteOpen = !S.inviteOpen">オンラインの 人を 招待</button></div>
+          <div v-if="S.inviteOpen" class="chips">
+            <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
+            <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
+          <button v-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="act('start', {})">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
+          <div v-else class="note">{{ S.room.host }} さんが はじめるのを 待っています…</div>
+        </div>
+
+        <div v-else class="card game">
+          <component v-if="st" :is="'g-' + S.room.game" :room="S.room" :me="S.me" :st="st" :act="act"></component>
+          <div v-else class="note">読みこめませんでした</div>
+        </div>
+
+        <div v-if="S.room.status === 'end'" class="card result">
+          <div class="res-h">{{ resultText }}</div>
+          <div class="small">{{ S.room.result && S.room.result.text }}</div>
+          <div class="btns"><button class="btn pri" :disabled="S.busy" @click="act('rematch', {})">もう一回</button><button class="btn" @click="send({ op: 'lobby' })">ロビーへ</button></div>
+        </div>
+
+        <div class="stampbar"><button v-for="s in S.stamps" :key="s" @click="act('stamp', { s })">{{ s }}</button></div>
+        <div class="floats"><div v-for="x in stampsNow" :key="x.t + x.by" class="float"><span>{{ x.s }}</span><small>{{ x.by }}</small></div></div>
+        <button class="leave" @click="act('leave', {}, S.room.status === 'play' && S.room.players.length <= 2 ? 'たいせん中に 出ると 負けに なります。出ますか？' : '部屋を 出ますか？')">部屋を 出る</button>
+      </template>
+
+      <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet"><p>{{ S.confirm.msg }}</p>
+        <div class="btns"><button class="btn" @click="S.confirm = null">やめる</button><button class="btn pri" @click="S.confirm.go(); S.confirm = null">はい</button></div></div></div>
+      <div v-if="S.toast" class="toast">{{ S.toast }}</div>
+    </div>`,
+  });
+  for (const [k, g] of Object.entries(GAMES)) app.component("g-" + k, g.view);
+  app.mount("#app");
+})();

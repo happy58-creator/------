@@ -1,0 +1,341 @@
+"""オンライン対戦：別の家の 端末どうしで あそぶ ための「部屋」（Firebase などは 使わない）。
+
+しくみ
+- 部屋は この アプリの サーバーの 中（メモリ）に 置く。全員の 画面は 1秒ちょっと ごとに 部屋を 見に くる（st.fragment の run_every）
+- 部屋が 変わったら スプレッドシートの「オンライン対戦の部屋」タブにも 書く → アプリが 再起動しても 続きから
+- サーバーは ゲームの ルールを 知らない。決まった 形の「手」を 順番に 並べて 全員に 配るだけ（ゲームの ルールは web/online/games.js）
+  - move   ：順番に 指す ゲーム（チェスなど）。ply（何手目か）が 合わないと 受け付けない。turns="alternate" なら 指す人も 確かめる
+  - secret ：同時に 出す ゲーム（じゃんけんなど）。そろうまで サーバーが 預かって、だれにも 見せない。そろったら「reveal」の 手として 公開
+  - free   ：だれが いつ 出しても よい 手（くじの 場所えらびなど。重なりは 画面の ルールが ことわる）
+  - end / resign / offer（引き分けの 申し出）/ rematch（もう一回）/ stamp（スタンプ）
+- 新しい ゲームを 足すときは、GAMES に 1行 足して、web/online/games.js に ルールと 画面を 足す
+- ゲスト（お試しの 名前）は 参加できない。ログインした 人どうしだけ"""
+import json
+import random
+import threading
+import time
+
+import streamlit as st
+
+import datastore
+import history
+
+GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
+    "janken": {"name": "じゃんけん", "min": 2, "max": 6, "turns": "none"},
+    "amida": {"name": "くじ引き", "min": 2, "max": 8, "turns": "none"},
+    "chess": {"name": "チェス", "min": 2, "max": 2, "turns": "alternate"},
+}
+TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
+KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
+ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
+STAMPS = ["👍", "😆", "😮", "😭", "🔥", "🙏", "🎉", "🤔"]
+history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])
+
+
+@st.cache_resource(show_spinner=False)
+def _store():
+    """全員で 共有する 部屋の 置き場（アプリが 動いている あいだ）"""
+    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "logged": set(), "loaded": False}
+    return s
+
+
+def _load(s):
+    if s["loaded"]:
+        return
+    s["loaded"] = True
+    try:
+        for r in datastore.read(TAB, COLS, fresh=True):
+            try:
+                room = json.loads(r.get("データ") or "{}")
+            except ValueError:
+                continue
+            if room.get("id") and time.time() - room.get("updated", 0) < KEEP_SEC and room.get("status") != "closed":
+                s["rooms"][room["id"]] = room
+    except Exception as e:
+        print(f"[オンライン] 読みこみ: {type(e).__name__}: {e}", flush=True)
+
+
+def _save(room):
+    try:
+        datastore.put(TAB, COLS, "部屋", {"部屋": room["id"], "ゲーム": room["game"], "状態": room["status"],
+                                         "データ": json.dumps(room, ensure_ascii=False, separators=(",", ":")),
+                                         "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
+    except Exception as e:
+        print(f"[オンライン] 保存: {type(e).__name__}: {e}", flush=True)
+
+
+def _touch(room, save=True):
+    room["ver"] = room.get("ver", 0) + 1
+    room["updated"] = time.time()
+    if save:
+        _save(room)
+
+
+def _new_id(rooms):
+    for _ in range(200):
+        rid = f"{random.randint(1000, 9999)}"
+        if rid not in rooms:
+            return rid
+    raise RuntimeError("部屋が いっぱいです")
+
+
+def _public(room, me):
+    """画面に 渡す 形（預かっている 手は 中身を 見せない。出したか どうかだけ）"""
+    now = time.time()
+    s = _store()
+    sec = room.get("secret") or {}
+    return {
+        "id": room["id"], "game": room["game"], "opts": room.get("opts") or {}, "host": room["host"],
+        "players": [{"name": p, "on": now - s["seen"].get(p, 0) < ONLINE_SEC} for p in room["players"]],
+        "max": room["max"], "min": GAMES[room["game"]]["min"], "status": room["status"], "seed": room.get("seed"),
+        "moves": room.get("moves") or [], "secretIn": sorted((sec.get("in") or {}).keys()), "secretRound": sec.get("round"),
+        "result": room.get("result"), "offer": room.get("offer"), "invited": room.get("invited") or [],
+        "stamps": [x for x in (room.get("stamps") or []) if now - x["t"] < 6], "no": room.get("no", 1), "ver": room.get("ver", 0),
+        "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
+        "now": now, "started": room.get("started"),
+    }
+
+
+def lobby(me):
+    """ロビーに 出す もの：自分の 部屋・招待・あいている 部屋・いま いる 人"""
+    s = _store()
+    now = time.time()
+    with s["lock"]:
+        _load(s)
+        for rid in [k for k, r in s["rooms"].items() if now - r.get("updated", 0) > KEEP_SEC]:
+            s["rooms"].pop(rid, None)
+        rooms = list(s["rooms"].values())
+        short = lambda r: {"id": r["id"], "game": r["game"], "host": r["host"], "players": r["players"], "max": r["max"],
+                           "status": r["status"], "opts": r.get("opts") or {}}
+        return {
+            "mine": [short(r) for r in rooms if me in r["players"] and r["status"] in ("wait", "play", "end")],
+            "invites": [short(r) for r in rooms if me in (r.get("invited") or []) and me not in r["players"] and r["status"] == "wait"],
+            "open": [short(r) for r in rooms if r["status"] == "wait" and me not in r["players"] and len(r["players"]) < r["max"]],
+            "online": sorted(n for n, t in s["seen"].items() if now - t < ONLINE_SEC and n != me),
+        }
+
+
+def room_view(rid, me):
+    s = _store()
+    with s["lock"]:
+        _load(s)
+        room = s["rooms"].get(rid)
+        return _public(room, me) if room and me in room["players"] else None
+
+
+def heartbeat(me):
+    _store()["seen"][me] = time.time()
+
+
+def _log_result(room):
+    """ゲームが 終わったら、参加した 全員の 成績に 1回だけ 記録"""
+    s = _store()
+    key = f"{room['id']}-{room.get('no', 1)}-{room.get('created')}"
+    if key in s["logged"]:
+        return
+    s["logged"].add(key)
+    res = room.get("result") or {}
+    winners = res.get("winners") or []
+    for p in room["players"]:
+        others = "・".join(x for x in room["players"] if x != p)
+        mark = "引き分け" if res.get("draw") else ("勝ち" if p in winners else "負け")
+        try:
+            history.log_result("オンライン対戦", who=p, ゲーム=GAMES[room["game"]]["name"], 部屋=room["id"], 相手=others,
+                               結果=mark, 内容=str(res.get("text") or "")[:200])
+        except Exception as e:
+            print(f"[オンライン] 成績: {type(e).__name__}: {e}", flush=True)
+
+
+def act(me, a):
+    """画面からの たのみごと → (部屋ID か None, エラーの 文)"""
+    s = _store()
+    op, rid = a.get("op"), str(a.get("room") or "")
+    with s["lock"]:
+        _load(s)
+        rooms = s["rooms"]
+        if op == "create":
+            game = a.get("game")
+            if game not in GAMES:
+                return None, "そのゲームは まだ ありません"
+            g = GAMES[game]
+            mx = max(g["min"], min(g["max"], int(a.get("max") or g["max"])))
+            rid = _new_id(rooms)
+            rooms[rid] = {"id": rid, "game": game, "opts": a.get("opts") or {}, "host": me, "players": [me], "max": mx,
+                          "status": "wait", "moves": [], "secret": {}, "invited": [], "stamps": [], "no": 1,
+                          "created": time.time(), "seed": random.randint(1, 2 ** 31 - 1)}
+            _touch(rooms[rid])
+            return rid, ""
+        room = rooms.get(rid)
+        if not room:
+            return None, f"部屋 {rid} は 見つかりません（番号を たしかめてね）"
+        if op == "join":
+            if me in room["players"]:
+                return rid, ""
+            if room["status"] != "wait":
+                return None, "その部屋は もう はじまっています"
+            if len(room["players"]) >= room["max"]:
+                return None, "その部屋は いっぱいです"
+            room["players"].append(me)
+            room["invited"] = [x for x in room.get("invited") or [] if x != me]
+            _touch(room)
+            return rid, ""
+        if me not in room["players"]:
+            return None, "その部屋の メンバーでは ありません"
+        if op == "leave":
+            if room["status"] == "play" and len(room["players"]) <= 2:      # 2人の 対戦中に 抜けたら 負け
+                others = [p for p in room["players"] if p != me]
+                room["result"] = {"winners": others, "text": f"{me} さんが 部屋を 出たので、{'・'.join(others)} さんの 勝ち"}
+                room["status"] = "end"
+                _log_result(room)
+            if room["status"] in ("wait", "end") or len(room["players"]) > 2:
+                room["players"] = [p for p in room["players"] if p != me]
+            if not room["players"]:
+                room["status"] = "closed"
+            elif room["host"] == me:
+                room["host"] = room["players"][0]
+            _touch(room)
+            if room["status"] == "closed":
+                rooms.pop(rid, None)
+            return None, ""
+        if op == "invite":
+            name = str(a.get("name") or "")
+            if name and name not in room["players"] and name not in room.setdefault("invited", []):
+                room["invited"].append(name)
+                _touch(room, save=False)
+            return rid, ""
+        if op == "opts" and room["host"] == me and room["status"] == "wait":
+            room["opts"] = a.get("opts") or {}
+            _touch(room, save=False)
+            return rid, ""
+        if op == "start":
+            if room["host"] != me or room["status"] != "wait":
+                return rid, ""
+            if len(room["players"]) < GAMES[room["game"]]["min"]:
+                return rid, "まだ 人数が たりません"
+            if (room.get("opts") or {}).get("first") == "guest":     # 先手を あとから 入った 人に
+                room["players"] = room["players"][1:] + room["players"][:1]
+            room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time())
+            _touch(room)
+            return rid, ""
+        if op == "rematch":
+            if room["status"] != "end":
+                return rid, ""
+            if GAMES[room["game"]]["turns"] == "alternate":       # 先手と 後手を 入れかえる
+                room["players"] = room["players"][1:] + room["players"][:1]
+            room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1,
+                        seed=random.randint(1, 2 ** 31 - 1), started=time.time())
+            _touch(room)
+            return rid, ""
+        if op == "stamp":
+            if a.get("s") in STAMPS:
+                room.setdefault("stamps", []).append({"by": me, "s": a["s"], "t": time.time()})
+                room["stamps"] = room["stamps"][-8:]
+                _touch(room, save=False)
+            return rid, ""
+        if room["status"] != "play":
+            return rid, ""
+        moves = room.setdefault("moves", [])
+        if op == "move":
+            if int(a.get("ply", -1)) != len(moves):
+                return rid, "相手の 手と 重なりました。もう一度 どうぞ"
+            if GAMES[room["game"]]["turns"] == "alternate":
+                turn = [m for m in moves if m.get("k") != "x"]
+                if room["players"][len(turn) % len(room["players"])] != me:
+                    return rid, "いまは 相手の 番です"
+            moves.append({"by": me, "d": a.get("d"), "t": time.time()})
+            room["offer"] = None
+            _touch(room)
+            return rid, ""
+        if op == "secret":
+            sec = room.setdefault("secret", {})
+            rnd = int(a.get("round", -1))
+            reveals = sum(1 for m in moves if m.get("k") == "reveal")
+            if rnd != reveals:
+                return rid, ""
+            if sec.get("round") != rnd:
+                sec.clear()
+                sec.update(round=rnd, **{"in": {}})
+            need = [p for p in (a.get("need") or room["players"]) if p in room["players"]]
+            sec["need"] = need
+            sec["in"][me] = a.get("d")
+            if all(p in sec["in"] for p in need):              # そろった → 公開
+                moves.append({"by": "*", "k": "reveal", "r": rnd, "d": {p: sec["in"][p] for p in need}, "t": time.time()})
+                room["secret"] = {}
+            _touch(room)
+            return rid, ""
+        if op == "offer":
+            room["offer"] = {"by": me, "what": a.get("what") or "draw"}
+            _touch(room, save=False)
+            return rid, ""
+        if op == "answer":
+            off = room.get("offer")
+            if off and off["by"] != me and a.get("yes"):
+                room["result"] = {"draw": True, "winners": [], "text": "話し合いで 引き分け"}
+                room["status"] = "end"
+                _log_result(room)
+            room["offer"] = None
+            _touch(room)
+            return rid, ""
+        if op == "resign":
+            others = [p for p in room["players"] if p != me]
+            room["result"] = {"winners": others, "text": f"{me} さんが 投了しました"}
+            room["status"] = "end"
+            moves.append({"by": me, "k": "x", "d": "resign", "t": time.time()})
+            _touch(room)
+            _log_result(room)
+            return rid, ""
+        if op == "end":          # 画面の ルールが 決着を 見つけた（同じ 結果が 何人から 来ても 最初の 1回だけ）
+            res = a.get("result") or {}
+            room["result"] = {"winners": [w for w in res.get("winners") or [] if w in room["players"]], "draw": bool(res.get("draw")),
+                              "text": str(res.get("text") or "")[:200], "ply": len(moves)}
+            room["status"] = "end"
+            _touch(room)
+            _log_result(room)
+            return rid, ""
+    return rid, ""
+
+
+# ---------------------------------------------------------------- ページ
+def run_page():
+    import auth
+    import common
+    import web_games
+
+    ss = st.session_state
+    me = ss.get("player_name") or ""
+    if not me or ss.get("auth_guest"):
+        st.info("オンライン対戦は、自分の アカウントで ログインした 人どうしで あそべます（ゲストでは あそべません）。", icon=":material/info:")
+        return
+    q = st.query_params.get("room")
+    if q and not ss.get("ol_room") and ss.get("ol_q") != q:      # 招待リンク（?room=1234）から 来たら 入る
+        ss.ol_q = q
+        rid, err = act(me, {"op": "join", "room": q})
+        ss.ol_room, ss.ol_err = rid, err
+
+    @st.fragment(run_every=1.5)
+    def board():
+        heartbeat(me)
+        rid = ss.get("ol_room")
+        view = room_view(rid, me) if rid else None
+        if rid and view is None:
+            ss.ol_room = rid = None
+        lob = None if view else lobby(me)
+        online = sorted(n for n, t in _store()["seen"].items() if time.time() - t < ONLINE_SEC and n != me)
+        val = web_games.online_game(key="online", me=me, room=view, lobby=lob, online=online, games=GAMES, stamps=STAMPS, err=ss.get("ol_err") or "")
+        done = ss.setdefault("ol_done", set())
+        if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
+            done.add(val["nonce"])
+            if val.get("op") == "lobby":
+                ss.ol_room, ss.ol_err = None, ""
+            elif val.get("op") == "open":
+                ss.ol_room, ss.ol_err = (val.get("room") if room_view(val.get("room"), me) else None), ""
+            else:
+                rid2, err = act(me, {**val, "room": val.get("room") or rid})
+                ss.ol_err = err
+                if val.get("op") in ("create", "join"):
+                    ss.ol_room = rid2 or rid
+                elif val.get("op") == "leave":
+                    ss.ol_room = None
+            st.rerun(scope="fragment")
+
+    board()

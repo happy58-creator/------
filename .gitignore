@@ -56,3 +56,6 @@ web/speaking/kit.js
 web/speaking/base.css
 web/typing/kit.js
 web/typing/base.css
+web/online/streamlit.js
+web/online/vendor/
+web/online/chess_engine.js

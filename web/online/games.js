@@ -1,0 +1,273 @@
+/* オンライン対戦の ゲームたち。1つの ゲーム ＝ 次の 形の 部品（新しい ゲームは ここに 1つ 足して、online.py の GAMES に 1行 足す）
+   {
+     name, emoji, desc,            // ロビーに 出す もの
+     options: [{ key, label, choices: [[値, 表示], ...], def }],   // 部屋を 作るときに えらぶ
+     state(room, me) → 盤や 点数など（room.moves を はじめから 並べなおして 作る。全員 同じ 結果に なる）
+                       over を 入れると 決着（{ winners: [名前], draw, text }）→ 画面が サーバーに 知らせる
+     view: Vue の 部品（props：room・me・st・act）。act(op, 中身) で サーバーへ（move・secret・free など）
+   }
+   サーバー（online.py）は ルールを 知らない。手を 順番に 並べて 配るだけ。おかしな 手は ここで 無視する */
+(function () {
+  "use strict";
+  const { ref, computed, watch } = Vue;
+
+  // 部屋の seed から 全員 同じ 乱数を 作る
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  const shuffle = (xs, r) => { const a = [...xs]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const COLORS = ["#e0533d", "#2f7ae5", "#2aa267", "#d6941b", "#8a4fd8", "#e04f9a", "#1aa3a3", "#6b7280"];
+
+  // ============================================================ じゃんけん（同時に 出す：secret）
+  const HAND = { g: { e: "✊", n: "グー" }, c: { e: "✌️", n: "チョキ" }, p: { e: "🖐️", n: "パー" } };
+  const BEAT = { g: "c", c: "p", p: "g" };          // g は c に 勝つ
+  const janken = {
+    name: "じゃんけん", emoji: "✊", desc: "全員が 出すまで 手は かくれたまま。勝ちのこりで 1人に なるまで！",
+    options: [{ key: "need", label: "何回 勝ったら 優勝？", choices: [[1, "1回"], [2, "2回"], [3, "3回"]], def: 2 }],
+    state(room) {
+      const players = room.players.map(p => p.name), need = +(room.opts.need || 2);
+      const pts = Object.fromEntries(players.map(p => [p, 0]));
+      let alive = [...players], match = 1, last = null, round = 0;
+      const log = [];
+      for (const m of room.moves) {
+        if (m.k !== "reveal") continue;
+        round++;
+        const hands = m.d || {}, kinds = [...new Set(alive.map(p => hands[p]).filter(Boolean))];
+        let kind = "aiko", winners = [];
+        if (kinds.length === 2) {
+          const win = BEAT[kinds[0]] === kinds[1] ? kinds[0] : kinds[1];
+          winners = alive.filter(p => hands[p] === win); kind = "win";
+        }
+        last = { hands, alive: [...alive], kind, winners, match, champ: null };
+        if (kind === "win") {
+          alive = winners;
+          if (alive.length === 1) { pts[alive[0]]++; last.champ = alive[0]; alive = [...players]; match++; }
+        }
+        log.push(last);
+      }
+      const best = players.find(p => pts[p] >= need);
+      return { players, need, pts, alive, match, round, last, log,
+               over: best ? { winners: [best], text: `${best} さんが ${need}回 勝って 優勝！（${players.map(p => p + " " + pts[p] + "勝").join("・")}）` } : null };
+    },
+    view: {
+      props: ["room", "me", "st", "act"],
+      setup(props) {
+        const shown = ref(props.st.round), anim = ref(false);
+        watch(() => props.st.round, (n, o) => { if (n > o) { anim.value = true; setTimeout(() => { anim.value = false; shown.value = n; }, 1300); } else shown.value = n; });
+        const amIn = computed(() => props.st.alive.includes(props.me));
+        const sent = computed(() => props.room.secretRound === props.st.round && props.room.secretIn.includes(props.me));
+        const pick = k => props.act("secret", { round: props.st.round, need: props.st.alive, d: k });
+        const msg = computed(() => {
+          const l = props.st.last; if (!l) return "";
+          if (l.kind === "aiko") return "あいこ！ もう一回";
+          if (l.champ) return `${l.champ} さんの 勝ち！（${l.match}試合目）`;
+          return `${l.winners.join("・")} さんが 勝ちのこり`;
+        });
+        return { HAND, shown, anim, amIn, sent, pick, msg };
+      },
+      template: `
+      <div class="jk">
+        <div class="jk-score"><div v-for="p in st.players" :key="p" class="jk-p" :class="{ out: !st.alive.includes(p) && room.status === 'play' }">
+          <b>{{ p }}</b><span>{{ '★'.repeat(st.pts[p]) }}<i>{{ '☆'.repeat(Math.max(0, st.need - st.pts[p])) }}</i></span></div></div>
+        <div class="jk-stage">
+          <div v-if="anim" class="jk-anim">じゃん・けん・ぽん！</div>
+          <template v-else-if="st.last">
+            <div class="jk-hands"><div v-for="p in st.last.alive" :key="p" class="jk-h" :class="{ win: st.last.winners.includes(p) }">
+              <span>{{ HAND[st.last.hands[p]] ? HAND[st.last.hands[p]].e : '？' }}</span><small>{{ p }}</small></div></div>
+            <div class="jk-msg">{{ msg }}</div>
+          </template>
+          <div v-else class="jk-msg">{{ st.match }}試合目。手を えらんでね</div>
+        </div>
+        <template v-if="room.status === 'play'">
+          <div v-if="!amIn" class="note">今回は 見学中（勝ちのこりが 決まるまで 待ってね）</div>
+          <div v-else-if="sent" class="note">出しました：<b>{{ HAND[room.mine] ? HAND[room.mine].e + ' ' + HAND[room.mine].n : '' }}</b>　みんなを 待っています…</div>
+          <div v-else class="jk-btns"><button v-for="(h, k) in HAND" :key="k" class="jk-b" @click="pick(k)"><span>{{ h.e }}</span>{{ h.n }}</button></div>
+          <div class="waiting"><span v-for="p in st.alive" :key="p" :class="{ ok: room.secretRound === st.round && room.secretIn.includes(p) }">{{ p }} {{ room.secretRound === st.round && room.secretIn.includes(p) ? '✔' : '…' }}</span></div>
+        </template>
+      </div>`,
+    },
+  };
+
+  // ============================================================ くじ引き（あみだ。場所えらび：free、ひらく：主催者）
+  function amidaBoard(room) {
+    const n = room.players.length, r = rng(room.seed || 1), ROWS = 10, rungs = [];
+    for (let y = 0; y < ROWS; y++) {
+      let prev = -2;
+      for (let i = 0; i < n - 1; i++) if (i !== prev + 1 && r() < 0.42) { rungs.push({ y, i }); prev = i; }
+    }
+    for (let i = 0; i < n - 1; i++) if (!rungs.some(g => g.i === i)) rungs.push({ y: Math.floor(r() * ROWS), i });  // どの すきまにも 1本は
+    const prizes = room.opts.mode === "rank" ? shuffle([...Array(n)].map((_, i) => `${i + 1}位`), r)
+      : shuffle(["あたり", ...Array(n - 1).fill("はずれ")], r);
+    return { n, ROWS, rungs: rungs.sort((a, b) => a.y - b.y), prizes };
+  }
+  function amidaTrace(b, col) {
+    const pts = [[col, 0]]; let c = col;
+    for (let y = 0; y < b.ROWS; y++) {
+      const g = b.rungs.find(g => g.y === y && (g.i === c || g.i === c - 1));
+      if (g) { pts.push([c, y + 0.5]); c = g.i === c ? c + 1 : c - 1; pts.push([c, y + 0.5]); }
+    }
+    pts.push([c, b.ROWS]);
+    return { end: c, pts };
+  }
+  const amida = {
+    name: "くじ引き", emoji: "🎁", desc: "あみだくじ。みんなが 自分の 端末で 場所を えらんで、いっせいに ひらく！",
+    options: [{ key: "mode", label: "あそびかた", choices: [["hit", "あたりは 1人"], ["rank", "じゅんい 決め"]], def: "hit" }],
+    state(room) {
+      const players = room.players.map(p => p.name), b = amidaBoard(room);
+      const picks = {}; let opened = false;
+      for (const m of room.moves) {
+        const d = m.d || {};
+        if (d.k === "pick" && players.includes(m.by) && !(m.by in picks) && d.col >= 0 && d.col < b.n && !Object.values(picks).includes(d.col)) picks[m.by] = d.col;
+        if (d.k === "open" && Object.keys(picks).length === players.length) opened = true;
+      }
+      const res = {};
+      if (opened) for (const p of players) res[p] = b.prizes[amidaTrace(b, picks[p]).end];
+      let over = null;
+      if (opened) {
+        const order = room.opts.mode === "rank" ? [...players].sort((x, y) => parseInt(res[x]) - parseInt(res[y])) : players;
+        const hit = room.opts.mode === "rank" ? [order[0]] : players.filter(p => res[p] === "あたり");
+        over = { winners: hit, text: order.map(p => `${p}：${res[p]}`).join("・") };
+      }
+      return { players, b, picks, opened, res, over, all: Object.keys(picks).length === players.length };
+    },
+    view: {
+      props: ["room", "me", "st", "act"],
+      setup(props) {
+        const W = 64, H = 26, X = i => 32 + i * W, Y = y => 46 + y * H;
+        const owner = computed(() => Object.fromEntries(Object.entries(props.st.picks).map(([p, c]) => [c, p])));
+        const color = p => COLORS[props.st.players.indexOf(p) % COLORS.length];
+        const mine = computed(() => props.st.picks[props.me]);
+        const pathOf = p => amidaTrace(props.st.b, props.st.picks[p]).pts.map(([c, y]) => `${X(c)},${Y(y)}`).join(" ");
+        const pick = c => { if (mine.value === undefined && owner.value[c] === undefined) props.act("free", { d: { k: "pick", col: c } }); };
+        const open = () => props.act("free", { d: { k: "open" } });
+        return { W, H, X, Y, owner, color, mine, pathOf, pick, open };
+      },
+      template: `
+      <div class="am">
+        <svg :viewBox="'0 0 ' + (X(st.b.n - 1) + 32) + ' ' + (Y(st.b.ROWS) + 46)" class="am-svg">
+          <g v-for="c in st.b.n" :key="'c' + c">
+            <line :x1="X(c - 1)" :y1="Y(0)" :x2="X(c - 1)" :y2="Y(st.b.ROWS)" class="am-v"/>
+            <g class="am-top" :class="{ free: owner[c - 1] === undefined && mine === undefined && room.status === 'play' }" @click="pick(c - 1)">
+              <circle :cx="X(c - 1)" :cy="20" r="16" :fill="owner[c - 1] ? color(owner[c - 1]) : '#fff'" :stroke="owner[c - 1] ? color(owner[c - 1]) : '#c9bfd3'" stroke-width="2"/>
+              <text :x="X(c - 1)" :y="25" text-anchor="middle" class="am-n" :fill="owner[c - 1] ? '#fff' : '#8a7f92'">{{ owner[c - 1] ? owner[c - 1].slice(0, 2) : c }}</text>
+            </g>
+            <text :x="X(c - 1)" :y="Y(st.b.ROWS) + 26" text-anchor="middle" class="am-prize" :class="{ hit: st.opened && st.b.prizes[c - 1] === 'あたり' }">{{ st.opened ? st.b.prizes[c - 1] : '？' }}</text>
+          </g>
+          <g v-if="st.opened">
+            <line v-for="(g, k) in st.b.rungs" :key="'r' + k" :x1="X(g.i)" :y1="Y(g.y + 0.5)" :x2="X(g.i + 1)" :y2="Y(g.y + 0.5)" class="am-h"/>
+            <polyline v-for="p in st.players" :key="'p' + p" :points="pathOf(p)" class="am-path" :stroke="color(p)"/>
+          </g>
+          <rect v-else :x="12" :y="Y(0.3)" :width="X(st.b.n - 1) + 8" :height="Y(st.b.ROWS - 0.6) - Y(0)" rx="10" class="am-cover"/>
+          <text v-if="!st.opened" :x="(X(st.b.n - 1) + 32) / 2" :y="Y(st.b.ROWS / 2) + 6" text-anchor="middle" class="am-q">ひらくまで ひみつ</text>
+        </svg>
+        <div v-if="st.opened" class="am-res"><span v-for="p in st.players" :key="p" :style="{ borderColor: color(p) }"><b :style="{ color: color(p) }">{{ p }}</b> {{ st.res[p] }}</span></div>
+        <template v-else-if="room.status === 'play'">
+          <div class="note" v-if="mine === undefined">上の まるを おして、自分の 場所を えらんでね</div>
+          <div class="note" v-else-if="!st.all">えらんだよ！ みんなを 待っています（{{ Object.keys(st.picks).length }}/{{ st.players.length }}）</div>
+          <div v-if="st.all"><button v-if="room.host === me" class="btn pri wide" @click="open">ひらく！</button>
+            <div v-else class="note">{{ room.host }} さんが ひらくのを 待っています…</div></div>
+        </template>
+      </div>`,
+    },
+  };
+
+  // ============================================================ チェス（交互に 指す：move）
+  const GLYPH = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+  const chess = {
+    name: "チェス", emoji: "♟️", desc: "交互に 指す 本格チェス。持ち時間・投了・引き分けの 申し出つき。",
+    options: [
+      { key: "first", label: "白（先手）", choices: [["host", "部屋を 作った人"], ["guest", "あとから 入った人"]], def: "host" },
+      { key: "clock", label: "持ち時間（1人）", choices: [[0, "なし"], [5, "5分"], [10, "10分"], [30, "30分"]], def: 0 },
+    ],
+    state(room) {
+      const E = window.ChessEngine, g = new E.Game(), players = room.players.map(p => p.name);
+      const sans = [], ucis = [], times = []; let bad = false;
+      for (const m of room.moves) {
+        if (m.k === "x") continue;
+        const mv = g.findMove(String(m.d || ""));
+        if (!mv) { bad = true; break; }
+        sans.push(g.san(mv)); g.make(mv); ucis.push(String(m.d)); times.push(m.t);
+      }
+      const side = { w: players[0], b: players[1] }, status = g.status();
+      // 持ち時間：それぞれの 手番に かかった 時間を 足す
+      const lim = +(room.opts.clock || 0) * 60, used = { w: 0, b: 0 };
+      let prevT = room.started || (times[0] || room.now);
+      times.forEach((t, i) => { used[i % 2 ? "b" : "w"] += t - prevT; prevT = t; });
+      let over = null;
+      const R = { checkmate: "チェックメイト", stalemate: "ステイルメイト（引き分け）", fifty: "50手ルールで 引き分け", repetition: "同じ形が 3回で 引き分け", insufficient: "駒が たりないので 引き分け" };
+      if (status.over) over = status.winner ? { winners: [side[status.winner]], text: `${R[status.reason]}！ ${side[status.winner]} さんの 勝ち（${sans.length}手）` }
+        : { draw: true, winners: [], text: R[status.reason] };
+      return { E, g, players, side, sans, ucis, status, bad, lim, used, prevT, over, turn: g.turn, last: ucis[ucis.length - 1] || "" };
+    },
+    view: {
+      props: ["room", "me", "st", "act"],
+      setup(props) {
+        const E = window.ChessEngine;
+        const sel = ref(-1), promo = ref(null), tick = ref(0), offset = ref(0);
+        setInterval(() => tick.value++, 500);
+        watch(() => props.room.now, n => { offset.value = n - Date.now() / 1000; }, { immediate: true });
+        const myColor = computed(() => props.st.side.w === props.me ? "w" : props.st.side.b === props.me ? "b" : null);
+        const flip = computed(() => myColor.value === "b");
+        const squares = computed(() => { const out = []; for (let r = 7; r >= 0; r--) for (let f = 0; f < 8; f++) out.push(r * 8 + f); return flip.value ? out.reverse() : out; });
+        const myTurn = computed(() => props.room.status === "play" && myColor.value === props.st.turn && !props.st.status.over);
+        const targets = computed(() => sel.value < 0 ? [] : props.st.status.over ? [] : (props.st.status.moves || []).filter(m => m.from === sel.value));
+        const lastSq = computed(() => props.st.last ? [E.sqFrom(props.st.last.slice(0, 2)), E.sqFrom(props.st.last.slice(2, 4))] : []);
+        const checkSq = computed(() => props.st.status.check ? props.st.g.kings[props.st.turn] : -1);
+        function tap(sq) {
+          if (!myTurn.value) return;
+          const p = props.st.g.board[sq];
+          const t = targets.value.filter(m => m.to === sq);
+          if (t.length) {
+            if (t.length > 1 || t[0].promo) { promo.value = t; return; }
+            send(t[0]); return;
+          }
+          sel.value = p && E.colorOf(p) === myColor.value ? sq : -1;
+        }
+        function send(m) { props.act("move", { ply: props.room.moves.length, d: E.uci(m) }); sel.value = -1; promo.value = null; }
+        const left = c => {           // のこり 時間（秒）
+          void tick.value; const st = props.st; if (!st.lim) return null;
+          let u = st.used[c];
+          if (props.room.status === "play" && st.turn === c) u += Date.now() / 1000 + offset.value - st.prevT;
+          return Math.max(0, st.lim - u);
+        };
+        watch(tick, () => {             // 時間切れ（手番の 人の 時間が 0）→ 決着
+          const st = props.st, c = st.turn;
+          if (st.lim && props.room.status === "play" && left(c) === 0 && !st.over)
+            props.act("end", { result: { winners: [st.side[c === "w" ? "b" : "w"]], text: `${st.side[c]} さんの 時間切れ` } });
+        });
+        const fmt = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+        const glyph = p => GLYPH[E.typeOf(p)];
+        const pairs = computed(() => { const out = []; for (let i = 0; i < props.st.sans.length; i += 2) out.push([i / 2 + 1, props.st.sans[i], props.st.sans[i + 1] || ""]); return out.slice(-8); });
+        return { E, sel, promo, myColor, flip, squares, myTurn, targets, lastSq, checkSq, tap, send, left, fmt, glyph, pairs };
+      },
+      template: `
+      <div class="ch">
+        <div class="ch-side" :class="{ turn: st.turn === (flip ? 'w' : 'b') && room.status === 'play' }">
+          <span class="dot" :class="flip ? 'w' : 'b'"></span>{{ st.side[flip ? 'w' : 'b'] }}<b v-if="st.lim" class="clk">{{ fmt(left(flip ? 'w' : 'b')) }}</b></div>
+        <div class="ch-board">
+          <div v-for="sq in squares" :key="sq" class="sq" @click="tap(sq)"
+            :class="[((sq >> 3) + (sq & 7)) % 2 ? 'l' : 'd', { sel: sel === sq, last: lastSq.includes(sq), chk: checkSq === sq, tgt: targets.some(m => m.to === sq) }]">
+            <span v-if="st.g.board[sq]" class="pc" :class="E.colorOf(st.g.board[sq])">{{ glyph(st.g.board[sq]) }}</span>
+            <i v-if="targets.some(m => m.to === sq)" :class="st.g.board[sq] ? 'cap' : 'mv'"></i>
+          </div>
+        </div>
+        <div class="ch-side" :class="{ turn: st.turn === (flip ? 'b' : 'w') && room.status === 'play' }">
+          <span class="dot" :class="flip ? 'b' : 'w'"></span>{{ st.side[flip ? 'b' : 'w'] }}（あなた）<b v-if="st.lim" class="clk">{{ fmt(left(flip ? 'b' : 'w')) }}</b></div>
+        <div class="note" v-if="room.status === 'play'">{{ st.bad ? 'ルールに 合わない 手が とどいたので、とまっています' : myTurn ? (st.status.check ? 'チェック！ あなたの 番です' : 'あなたの 番です') : (st.side[st.turn] + ' さんの 番です…') }}</div>
+        <div class="ch-moves" v-if="pairs.length"><span v-for="p in pairs" :key="p[0]"><i>{{ p[0] }}.</i> {{ p[1] }} {{ p[2] }}</span></div>
+        <div v-if="promo" class="ch-promo"><span>どの 駒に なる？</span>
+          <button v-for="m in promo" :key="m.promo" @click="send(m)"><span class="pc" :class="myColor">{{ glyph(myColor === 'w' ? m.promo.toUpperCase() : m.promo) }}</span></button></div>
+        <div class="ch-acts" v-if="room.status === 'play' && myColor">
+          <button class="btn" @click="act('offer', { what: 'draw' })" :disabled="room.offer && room.offer.by === me">{{ room.offer && room.offer.by === me ? '引き分けを 申し出中…' : '引き分けを 申し出る' }}</button>
+          <button class="btn ng" @click="act('resign', {}, '投了しますか？')">投了する</button>
+        </div>
+        <div v-if="room.offer && room.offer.by !== me && room.status === 'play'" class="offer">{{ room.offer.by }} さんから 引き分けの 申し出
+          <button class="btn pri" @click="act('answer', { yes: true })">受ける</button><button class="btn" @click="act('answer', { yes: false })">ことわる</button></div>
+      </div>`,
+    },
+  };
+
+  window.ONLINE_GAMES = { janken, amida, chess };
+  window.ONLINE_SOON = [{ name: "オセロ", emoji: "⚫" }, { name: "五目並べ", emoji: "⚪" }];
+})();
