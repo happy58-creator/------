@@ -237,7 +237,7 @@
             props.act("end", { result: { winners: [st.side[c === "w" ? "b" : "w"]], text: `${st.side[c]} さんの 時間切れ` } });
         });
         const fmt = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-        const glyph = p => GLYPH[E.typeOf(p)];
+        const glyph = p => GLYPH[E.typeOf(p)] + "\uFE0E";   // 絵文字ではなく 文字で（iPhone で ♟ が 黒い 絵文字に ならないように）
         const pairs = computed(() => { const out = []; for (let i = 0; i < props.st.sans.length; i += 2) out.push([i / 2 + 1, props.st.sans[i], props.st.sans[i + 1] || ""]); return out.slice(-8); });
         const myMoves = computed(() => props.room.moves.filter(m => m.by === props.me && m.k !== "x").length);
         return { E, sel, promo, myColor, flip, squares, myTurn, targets, lastSq, checkSq, tap, send, left, fmt, glyph, pairs, myMoves };
@@ -307,7 +307,7 @@
           }, { immediate: true });
           const tap = i => { if (myTurn.value && props.st.legal.includes(i)) props.act("move", { ply: props.room.moves.length, d: i }); };
           const stars = [48, 56, 112, 168, 176];
-          const sq = computed(() => key === "othello" ? "min(11vw, 52px)" : "min(6.2vw, 30px)");
+          const sq = computed(() => key === "othello" ? "var(--sq-othello, min(11vw, 52px))" : "var(--sq-gomoku, min(6.2vw, 30px))");   // 画面いっぱいの ときは app.js が きめる
           return { key, myColor, myTurn, N, tap, stars, sq };
         },
         template: `

@@ -10,7 +10,7 @@
   const app = createApp({
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
-                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {} });
+                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {} });
       function send(v) { S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000); }
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
       function act(op, body, ask) {
@@ -23,7 +23,56 @@
       Streamlit.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
         S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
+        if (S.full) cover();                       // 読み直しで iframe の 形が もどされても、かぶせ直す
       });
+
+      // ---- 画面いっぱい（盤の ゲームが はじまったら ページの 上に かぶせて 広げる）----
+      const BIG = { chess: 8, othello: 8, gomoku: 15 };
+      const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
+      let saved = null, pover = "";
+      function cover() {
+        const fe = window.frameElement, pd = pdoc(); if (!fe || !pd) return false;
+        if (saved === null) { saved = fe.getAttribute("style") || ""; pover = pd.documentElement.style.overflow; }
+        for (const [k, v] of [["position", "fixed"], ["inset", "0"], ["left", "0"], ["top", "0"], ["width", "100vw"], ["height", "100dvh"], ["max-width", "none"], ["z-index", "999990"], ["background", "#fff8f3"], ["border", "0"]])
+          fe.style.setProperty(k, v, "important");
+        pd.documentElement.style.overflow = "hidden";
+        return true;
+      }
+      function fit() {                             // 盤の 大きさ：画面の 幅と 高さ（ボタンなどの 分を のぞく）の 小さい ほう
+        const W = window.innerWidth, H = window.innerHeight;
+        const bs = Math.max(240, Math.floor(Math.min(W - 24, H - 240)));
+        const r = document.documentElement.style;
+        r.setProperty("--bs", bs + "px");
+        r.setProperty("--sq-othello", Math.floor((bs - 4) / 8 - 2) + "px");
+        r.setProperty("--sq-gomoku", Math.floor((bs - 8) / 15) + "px");
+      }
+      function enterFull() {
+        if (S.full) return;
+        S.full = true; window.__holdHeight = true;
+        document.body.classList.add("full");
+        if (!cover()) { S.full = false; window.__holdHeight = false; document.body.classList.remove("full"); return; }
+        fit(); setTimeout(fit, 120);
+      }
+      function exitFull() {
+        if (!S.full) return;
+        S.full = false;
+        document.body.classList.remove("full");
+        const fe = window.frameElement, pd = pdoc();
+        if (fe && saved !== null) fe.setAttribute("style", saved);
+        if (pd) pd.documentElement.style.overflow = pover;
+        saved = null; window.__holdHeight = false;
+        for (const k of ["--bs", "--sq-othello", "--sq-gomoku"]) document.documentElement.style.removeProperty(k);
+        setTimeout(() => Streamlit.setHeight(), 60);
+      }
+      window.addEventListener("resize", () => { if (S.full) fit(); });
+      // 部屋の 対戦が はじまったら 広げる（自分で 小さく したら、その 回は もう 広げない）。部屋を 出たら もどす
+      watch(() => S.room && [S.room.id, S.room.no, S.room.status, S.room.game].join("|"), () => {
+        const r = S.room;
+        if (!r) { exitFull(); return; }
+        if (r.status === "play" && BIG[r.game] && !S.small[r.id + "-" + r.no]) enterFull();
+      }, { immediate: true });
+      const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
+      const isBig = computed(() => !!(S.room && BIG[S.room.game]));
 
       // ---- ロビー ----
       function choose(k) {
@@ -71,7 +120,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { S, GAMES, SOON, send, act, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { S, GAMES, SOON, send, act, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -121,7 +170,9 @@
       <!-- ===== 部屋 ===== -->
       <template v-else>
         <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button><b>{{ gname(S.room.game) }}</b>
-          <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button></div>
+          <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button>
+          <button v-if="isBig && S.full" class="fsbtn" @click="shrink" title="小さく もどす">✕</button>
+          <button v-else-if="isBig && S.room.status !== 'wait'" class="fsbtn" @click="enterFull" title="画面いっぱいに">⛶</button></div>
         <div class="players">
           <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me }"><i :class="p.on ? 'on' : 'off'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em></span>
           <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
