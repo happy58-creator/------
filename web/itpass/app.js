@@ -97,6 +97,7 @@ const app = createApp({
     let toastTimer = 0;
     const toast = m => { place("--tt", 0.04); S.toast = m; clearTimeout(toastTimer); toastTimer = setTimeout(() => S.toast = "", 2400); };
     const send = v => Streamlit.setValue({ ...v, nonce: uid() });
+    const sendLog = v => Streamlit.sendSure({ ...v, nonce: uid() }, S.user);   // 成績は とどくまで 送りなおす
     const top = () => { window.scrollTo(0, 0); try { window.frameElement && window.frameElement.scrollIntoView({ block: "start" }); } catch (e) { } };
 
     // ---- 成績（この端末＋スプレッドシート） ----
@@ -377,7 +378,7 @@ const app = createApp({
       const sess = { key: r.key, date: new Date().toISOString().slice(0, 16).replace("T", " "), mode: r.mode, title: r.title, c, n, total, pass, f: per, secs };
       L.sessions = [sess, ...L.sessions].slice(0, 60);
       persist(); S.tick++;
-      if (n) send({ type: "log", key: r.key, mode: r.mode, title: r.title, c, n, total, pass, per, secs, rows, why });
+      if (n) sendLog({ type: "log", key: r.key, mode: r.mode, title: r.title, c, n, total, pass, per, secs, rows, why });
       setTimeout(flushMemo, 1500);
       S.view = "result"; top();
     }
@@ -486,6 +487,7 @@ const app = createApp({
     // ---- Streamlit から ----
     Streamlit.ready(args => {
       S.user = args.user || "";
+      if (Streamlit.settle(args.acked, S.user)) toast("前に 保存できなかった 結果を 保存しています…");
       if (args.stats) S.server = args.stats;
       if (args.sessions) S.serverSessions = args.sessions;
       if (args.ai && args.ai.nonce && S.simQ && args.ai.nonce === S.simQ.nonce) {

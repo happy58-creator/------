@@ -10,7 +10,23 @@
 const Streamlit = {
   send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*"); },
 };
-let lastNonce = "", lastSent = null;
+let lastNonce = "", lastSent = null, alive = false, every = 600000;
+// 使っている あいだ（ほかの 部品を さわった・画面を スクロールした）は、ときどき サーバーに 知らせて ログインの 期限を 延ばす
+let lastActive = Date.now(), lastPing = Date.now(), pingVal = 0;
+const mark = () => { lastActive = Date.now(); };
+window.addEventListener("message", (ev) => { if (ev.data && ev.data.kzActive) mark(); });
+try {
+  ["pointerdown", "keydown", "touchstart", "wheel", "scroll"].forEach((t) =>
+    window.parent.document.addEventListener(t, mark, { passive: true, capture: true }));
+} catch (e) {}
+setInterval(() => {
+  const now = Date.now();
+  if (!alive || now - lastActive > 180000 || now - lastPing < every) return;
+  lastPing = now; pingVal = now;
+  const reply = { ...(lastSent ? JSON.parse(lastSent) : {}), ping: now };
+  lastSent = JSON.stringify(reply);
+  Streamlit.send("streamlit:setComponentValue", { value: reply, dataType: "json" });
+}, 30000);
 
 function getCookie(name) {
   const hit = document.cookie.split("; ").find((c) => c.startsWith(name + "="));
@@ -26,6 +42,8 @@ function store(name) {
 
 function handle(args) {
   const name = args.name || "kyouzai_token";
+  alive = !!args.alive; if (args.every) every = args.every * 1000;
+  if (args.alive_at) lastPing = Math.max(lastPing, args.alive_at * 1000);   // サーバーが さいごに 延ばした 時刻
   if (args.cmd && args.nonce && args.nonce !== lastNonce) {
     lastNonce = args.nonce;
     const ls = store(name);
@@ -40,7 +58,7 @@ function handle(args) {
   let token = "";
   try { const ls = store(name); token = (ls && ls.getItem(name)) || ""; } catch (e) {}
   if (!token) token = getCookie(name);
-  const reply = { token, done: lastNonce };
+  const reply = { token, done: lastNonce, ...(pingVal ? { ping: pingVal } : {}) };
   const text = JSON.stringify(reply);
   if (text !== lastSent) {           // 変わったときだけ返す（同じ値で何度も読み直さないように）
     lastSent = text;

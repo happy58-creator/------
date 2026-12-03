@@ -15,7 +15,7 @@ SHARED = {
     "icons.js": _APPS,
     "vendor/vue.global.prod.js": _APPS + ["online", "boards"],
     "boardgames.js": ["online", "boards"],          # オセロ・五目並べの ルールと CPU（ひとり用と オンラインで 共通）
-    "streamlit.js": _APPS + ["home", "online", "boards"],
+    "streamlit.js": _APPS + ["home", "online", "boards", "chess", "amida", "tap"],
     "kit.js": _KIT,
     "base.css": _KIT,
     "exam_kit.js": ["fe", "itpass"],

@@ -63,3 +63,6 @@ web/boards/streamlit.js
 web/boards/vendor/
 web/boards/boardgames.js
 web/online/boardgames.js
+web/chess/streamlit.js
+web/amida/streamlit.js
+web/tap/streamlit.js

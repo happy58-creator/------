@@ -164,21 +164,36 @@ def run(cfg):
         ss[f"{K}_memo_for"] = me
     stats, sessions, days = stats_from(rows, cfg["modes"])
     done = ss.setdefault(f"{K}_done", set())
-    val = cfg["component"](key=K, user=me, stats=stats, sessions=sessions, days=days, ai=ss.get(f"{K}_ai"), memo=ss.get(f"{K}_memo"))
+    acked = ss.setdefault(f"{K}_acked", [])      # 保存できた 成績の nonce（画面は これを 見て「送りなおし」リストから 消す）
+    val = cfg["component"](key=K, user=me, stats=stats, sessions=sessions, days=days, ai=ss.get(f"{K}_ai"), memo=ss.get(f"{K}_memo"),
+                           acked=acked[-40:])
     if not (isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done):
         return
-    done.add(val["nonce"])
     kind = val.get("type")
+    if kind not in ("log", "ask", "coach"):      # AI は 答えが できてから「済み」に する（とちゅうで 読み直しが 入っても やりなおせる）
+        done.add(val["nonce"])
     if kind == "log":
+        if not me:
+            return
+        done.add(val["nonce"])
         fields = {
             "モード": val.get("mode"), "内容": val.get("title"), "点数": val.get("total") if val.get("mode") in cfg["modes"] else "",
             "正解数": val.get("c"), "問題数": val.get("n"), "時間秒": val.get("secs"),
             "合否": ("合格ライン" if val.get("pass") else "不合格ライン") if val.get("pass") is not None else "",
             "正誤": json.dumps({"k": val.get("key"), "r": val.get("rows") or [], **({"why": val["why"]} if val.get("why") else {})}, separators=(",", ":"), ensure_ascii=False),
         }
-        history.log_once(cfg["sheet"], val.get("key") or val["nonce"], **fields)
-        # 読みなおさずに、手元の記録にも足しておく（スプレッドシートへの問い合わせをへらす）
-        ss[f"{K}_rows"] = rows + [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, **fields}]
+        key = str(val.get("key") or "")
+        if key and any(f'"k":{json.dumps(key, ensure_ascii=False)}' in str(r.get("正誤") or "") for r in rows):
+            acked.append(val["nonce"])            # 送りなおし：もう 保存されている
+            st.rerun()
+        where = history.log_result(cfg["sheet"], **fields)
+        if where == "sheets" or (where == "csv" and history.storage_label().startswith("このパソコン")):
+            # 読みなおさずに、手元の記録にも足しておく（スプレッドシートへの問い合わせをへらす）
+            ss[f"{K}_rows"] = rows + [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, **fields}]
+            acked.append(val["nonce"])
+        else:
+            done.discard(val["nonce"])            # 保存できなかった：画面が あとで 送りなおす
+        st.rerun()                                # 画面に「保存できた」を すぐ 返す
     elif kind == "memo":
         data = val.get("data")
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if isinstance(data, dict) else ""
@@ -197,10 +212,13 @@ def run(cfg):
             print(f"[似た問題] {type(e).__name__}: {e}", flush=True)
             ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"),
                              "simErr": common.ai_error_text(e) if hasattr(common, "ai_error_text") else "似た問題を 作れませんでした"}
+        done.add(val["nonce"])
         st.rerun()
     elif kind == "ask":
         ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"), "text": ask_ai(val, cfg), "q": val.get("extra") if val.get("follow") else ""}
+        done.add(val["nonce"])
         st.rerun()
     elif kind == "coach":
         ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": "__coach__", "text": coach(val, cfg)}
+        done.add(val["nonce"])
         st.rerun()

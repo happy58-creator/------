@@ -7,7 +7,8 @@
   中身は署名で守られているので、サーバーのメモリに何も置かなくてよい（アプリが再起動・更新されても消えない）。
 - トークンはブラウザーに保存する（クッキーと localStorage の両方）。保存と読み出しは、小さな部品
   web/auth_bridge/（画面には何も出ない）で行う。クッキーがサーバーに届く環境では、st.context.cookies からも読む。
-- 使うたびに期限を延ばし、30分ごとにトークンを作り直して保存し直す。期限はトークンの中にあるので、
+- 使うたびに期限を延ばし、10分ごとにトークンを作り直して保存し直す。ゲームや問題の画面（部品の中）だけを
+  さわっているときも、部品が「使っている」と知らせ、auth_bridge が10分ごとにサーバーへ知らせて期限を延ばす。期限はトークンの中にあるので、
   1時間をすぎたトークンは署名が正しくても使えない（「期限切れ」として記録して消す）。
 """
 import base64
@@ -35,7 +36,8 @@ ADMIN_MARKS = {"○", "◯", "〇", "1", "true", "yes", "y", "はい", "管理�
 MAX_FAILS = 5
 LOCK_SECONDS = 300
 SESSION_SECONDS = int(os.environ.get("SESSION_SECONDS", 3600))  # 最後にアクセスしてから、ログイン状態を保つ時間（1時間）
-COOKIE_REFRESH_SECONDS = 1800  # クッキーを延ばし直す間隔
+COOKIE_REFRESH_SECONDS = 600  # クッキーを延ばし直す間隔（10分）
+KEEPALIVE_SECONDS = 600  # ゲームや問題の画面の中だけで使っているときも、この間隔でサーバーに知らせて期限を延ばす
 COOKIE_NAME = "kyouzai_token"
 COOKIE_MAX_AGE = 86400  # クッキー自体は1日残す（使うたびに延ばし直す）。1時間の期限はトークンの中で判定する（期限切れも記録できる）
 _bridge = components.declare_component("auth_bridge", path=str(Path(__file__).resolve().parent / "web" / "auth_bridge"))
@@ -236,7 +238,8 @@ def _render_bridge():
         st.session_state.pop("auth_cookie_cmd", None)
         st.session_state.pop("_auth_bridge_ignore", None)
         cmd = None
-    args = {"name": COOKIE_NAME, "max_age": COOKIE_MAX_AGE}
+    args = {"name": COOKIE_NAME, "max_age": COOKIE_MAX_AGE, "alive": is_logged_in(), "every": KEEPALIVE_SECONDS,
+            "alive_at": int(st.session_state.get("auth_touched_at", 0))}
     if cmd:
         args.update({"cmd": cmd[0], "token": cmd[1], "nonce": cmd[2]})
     _bridge(**args, key="auth_bridge", default=None)
@@ -306,7 +309,8 @@ def _touch():
     now = time.time()
     expires = now + SESSION_SECONDS
     st.session_state["auth_expires"] = expires
-    # トークンの中の期限も延ばすため、30分ごとに作り直してブラウザーに保存し直す
+    st.session_state["auth_touched_at"] = now
+    # トークンの中の期限も延ばすため、10分ごとに作り直してブラウザーに保存し直す
     if now - st.session_state.get("auth_cookie_at", 0) > COOKIE_REFRESH_SECONDS:
         ss = st.session_state
         token = make_token(ss["auth_name"], ss.get("auth_age"), ss.get("auth_guest"), ss.get("auth_admin"), expires)
