@@ -28,7 +28,7 @@
       });
 
       // ---- 画面いっぱい（盤の ゲームが はじまったら ページの 上に かぶせて 広げる）----
-      const BIG = { chess: 8, othello: 8, gomoku: 15, baba: 1, sevens: 1, memory: 1, daifugo: 1 };
+      const BIG = { chess: 8, othello: 8, gomoku: 15, baba: 1, sevens: 1, memory: 1, daifugo: 1, life: 1 };
       const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
       let saved = null, pover = "";
       function cover() {
@@ -86,6 +86,7 @@
       const orderRotate = () => { const l = S.order.list; l.push(l.shift()); };
       const orderFrom = name => { const l = S.order.list, i = l.indexOf(name); if (i > 0) S.order.list = [...l.slice(i), ...l.slice(0, i)]; };
       const orderGo = () => { const o = S.order; S.order = null; act(o.op, { order: [...o.list] }); };
+      const takenBy = id => { const ch = (S.room && S.room.chars) || {}; return Object.keys(ch).find(k => ch[k] === id) || ""; };
       const isBig = computed(() => !!(S.room && BIG[S.room.game]));
 
       // ---- ロビー ----
@@ -134,7 +135,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { S, GAMES, SOON, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -201,6 +202,15 @@
           <div v-if="S.inviteOpen" class="chips">
             <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
             <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
+          <div v-if="S.meta[S.room.game] && S.meta[S.room.game].chars && window.LIFE_CHAR_PICKER" class="chrpick">
+            <div class="h3s">キャラクターを えらんでね</div>
+            <div class="chrgrid">
+              <button v-for="c in window.LIFE_CHAR_PICKER.list" :key="c.id" class="chrbtn" :class="{ on: S.room.chars[S.me] === c.id, taken: takenBy(c.id) && takenBy(c.id) !== S.me }"
+                      :disabled="!!takenBy(c.id) && takenBy(c.id) !== S.me" @click="act('char', { c: c.id })">
+                <span class="chrsv" v-html="window.LIFE_CHAR_PICKER.svg(c.id)"></span><b>{{ c.name }}</b><small>{{ takenBy(c.id) ? (takenBy(c.id) === S.me ? 'あなた' : takenBy(c.id)) : c.kind }}</small></button>
+            </div>
+            <div class="muted small">えらばなかった 人と ロボには、あいている キャラが つきます</div>
+          </div>
           <div v-if="isHost && S.room.cpuOk" class="btns cpubtns">
             <button class="btn" :disabled="S.room.players.length >= S.room.max || S.busy" @click="act('cpu', { add: 1 })">🤖 ロボを 入れる</button>
             <button class="btn" :disabled="!S.room.players.some(p => p.cpu) || S.busy" @click="act('cpu', { add: 0 })">ロボを へらす</button></div>

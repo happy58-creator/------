@@ -51,7 +51,7 @@
         if (!props.room || !st.value || props.room.moves.length !== ply || st.value.turn !== who) { cpuPly = -1; return; }
         let m = null;
         try { m = decide(st.value, who); } catch (e) { console.error(e); }
-        if (m) props.act("move", { ply, as: who, ...m });
+        if (m) props.act("move", { ply, as: who, ...m }); else cpuPly = -1;      // まだ 待つ（あとで もう一度 考える）
       }, wait[0] + Math.random() * (wait[1] - wait[0]));
     }, 400);
     Vue.onUnmounted(() => clearInterval(timer));
@@ -437,4 +437,5 @@
 
   Object.assign(window.ONLINE_GAMES, { sevens, memory, daifugo });
   window.CARD_RULES = { analyze, beats, value, STR };          // テスト用
+  window.CARD_KIT = { useCpu, roundSave, rng, shuffle, seatFrom };   // ほかの ゲーム（life.js）でも 使う
 })();

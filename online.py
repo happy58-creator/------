@@ -33,6 +33,8 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "sevens": {"name": "七並べ", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
     "memory": {"name": "神経衰弱", "min": 2, "max": 4, "turns": "none", "cpu": True, "lazy": True, "order": True},
     "daifugo": {"name": "大富豪", "min": 3, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
+    # chars：待っている あいだに キャラクターを えらぶ（10体）
+    "life": {"name": "みらいすごろく", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True, "chars": True},
 }
 CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖ロボE"]
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
@@ -46,7 +48,7 @@ history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相�
 @st.cache_resource(show_spinner=False)
 def _store():
     """全員で 共有する 部屋の 置き場（アプリが 動いている あいだ）"""
-    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "logged": set(), "loaded": False}
+    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "logged": set(), "loaded": False}
     return s
 
 
@@ -108,7 +110,7 @@ def _public(room, me):
     sec = room.get("secret") or {}
     return {
         "id": room["id"], "game": room["game"], "opts": room.get("opts") or {}, "host": room["host"],
-        "players": [{"name": p, "cpu": p in (room.get("cpus") or []),
+        "players": [{"name": p, "cpu": p in (room.get("cpus") or []), "age": s["ages"].get(p),
                      "on": p in (room.get("cpus") or []) or now - s["seen"].get(p, 0) < ONLINE_SEC} for p in room["players"]],
         "live": room.get("live") or {}, "cpuOk": bool(GAMES[room["game"]].get("cpu")),
         "max": room["max"], "min": GAMES[room["game"]]["min"], "status": room["status"], "seed": room.get("seed"),
@@ -116,7 +118,7 @@ def _public(room, me):
         "result": room.get("result"), "offer": room.get("offer"), "invited": room.get("invited") or [],
         "stamps": [x for x in (room.get("stamps") or []) if now - x["t"] < 6], "no": room.get("no", 1), "ver": room.get("ver", 0),
         "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
-        "now": now, "started": room.get("started"), "prev": room.get("prev") or [],
+        "now": now, "started": room.get("started"), "prev": room.get("prev") or [], "chars": room.get("chars") or {},
     }
 
 
@@ -148,8 +150,11 @@ def room_view(rid, me):
         return _public(room, me) if room and me in _humans(room) else None
 
 
-def heartbeat(me):
-    _store()["seen"][me] = time.time()
+def heartbeat(me, age=None):
+    s = _store()
+    s["seen"][me] = time.time()
+    if age not in (None, ""):
+        s["ages"][me] = age          # すごろくの 勉強マスで 年齢に あった 問題を 出す
 
 
 def _log_result(room):
@@ -256,6 +261,13 @@ def act(me, a):
                 gone = cpus.pop()
                 room["players"] = [p for p in room["players"] if p != gone]
             _touch(room)
+            return rid, ""
+        if op == "char" and room["status"] == "wait" and GAMES[room["game"]].get("chars"):
+            c = a.get("c")
+            chars = room.setdefault("chars", {})
+            if isinstance(c, int) and 0 <= c < 10 and c not in [v for k, v in chars.items() if k != me]:
+                chars[me] = c
+                _touch(room, save=False)
             return rid, ""
         if op == "opts" and room["host"] == me and room["status"] == "wait":
             room["opts"] = a.get("opts") or {}
@@ -410,6 +422,13 @@ def run_page():
     if not me or ss.get("auth_guest"):
         st.info("オンライン対戦は、自分の アカウントで ログインした 人どうしで あそべます（ゲストでは あそべません）。", icon=":material/info:")
         return
+    age = ss.get("auth_age")
+    if age is None:                       # 開き直した 直後は 保存してある ログイン情報から（すごろくの 勉強マスで 使う）
+        try:
+            entry = auth.read_token(auth._stored_token() or "")
+            age = (entry or {}).get("age")
+        except Exception:
+            age = None
     q = st.query_params.get("room")
     if q and not ss.get("ol_room") and ss.get("ol_q") != q:      # 招待リンク（?room=1234）から 来たら 入る
         ss.ol_q = q
@@ -418,7 +437,7 @@ def run_page():
 
     @st.fragment(run_every=1.0)
     def board():
-        heartbeat(me)
+        heartbeat(me, age)
         rid = ss.get("ol_room")
         view = room_view(rid, me) if rid else None
         if rid and view is None:
