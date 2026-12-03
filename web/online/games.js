@@ -271,6 +271,74 @@
     },
   };
 
-  window.ONLINE_GAMES = { janken, amida, chess };
-  window.ONLINE_SOON = [{ name: "オセロ", emoji: "⚫" }, { name: "五目並べ", emoji: "⚪" }];
+  // ============================================================ マス目の ゲーム（オセロ・五目並べ。ルールは boardgames.js）
+  // 手：マスの 番号（オセロの パスは −1）。黒（先手）＝ players[0]。打てる 所が ない 人の 画面が 自動で パスを 送る
+  function gridGame(key, emoji, desc) {
+    const R = () => window.BoardGames[key];
+    return {
+      name: window.BoardGames[key].name, emoji, desc,
+      options: [{ key: "first", label: "黒（先手）", choices: [["host", "部屋を 作った人"], ["guest", "あとから 入った人"]], def: "host" }],
+      state(room) {
+        const g = R(), players = room.players.map(p => p.name);
+        let s = g.init(), bad = false;
+        for (const m of room.moves) {
+          if (m.k === "x") continue;
+          const i = +m.d, legal = g.legal(s);
+          const n = i < 0 ? (key === "othello" && !legal.length ? g.play(s, -1) : null) : legal.includes(i) ? g.play(s, i) : null;
+          if (!n) { bad = true; break; }
+          s = n;
+        }
+        const side = { 1: players[0], 2: players[1] }, o = g.over(s);
+        const over = o ? (o.winner ? { winners: [side[o.winner]], text: `${side[o.winner]} さんの 勝ち！ ${o.text}` } : { draw: true, winners: [], text: "引き分け " + o.text }) : null;
+        return { g, s, side, bad, over, line: o && o.line ? o.line : [], legal: o ? [] : g.legal(s), score: key === "othello" ? g.score(s) : null };
+      },
+      view: {
+        props: ["room", "me", "st", "act"],
+        setup(props) {
+          const myColor = computed(() => props.st.side[1] === props.me ? 1 : props.st.side[2] === props.me ? 2 : 0);
+          const myTurn = computed(() => props.room.status === "play" && !props.st.over && myColor.value === props.st.s.turn);
+          const N = computed(() => props.st.g.N);
+          const sent = ref(-2);
+          watch(() => [myTurn.value, props.st.legal.length, props.room.moves.length], () => {   // 打てる 所が ない → パスを 送る
+            if (key === "othello" && myTurn.value && !props.st.legal.length && sent.value !== props.room.moves.length) {
+              sent.value = props.room.moves.length;
+              setTimeout(() => props.act("move", { ply: props.room.moves.length, d: -1 }), 900);
+            }
+          }, { immediate: true });
+          const tap = i => { if (myTurn.value && props.st.legal.includes(i)) props.act("move", { ply: props.room.moves.length, d: i }); };
+          const stars = [48, 56, 112, 168, 176];
+          const sq = computed(() => key === "othello" ? "min(11vw, 52px)" : "min(6.2vw, 30px)");
+          return { key, myColor, myTurn, N, tap, stars, sq };
+        },
+        template: `
+        <div class="bgm">
+          <div class="bg-info">
+            <span :class="{ turn: st.s.turn === 1 && room.status === 'play' }"><i class="stone b"></i>{{ st.side[1] }}<b v-if="st.score">{{ st.score[0] }}</b></span>
+            <span :class="{ turn: st.s.turn === 2 && room.status === 'play' }"><i class="stone w"></i>{{ st.side[2] }}<b v-if="st.score">{{ st.score[1] }}</b></span>
+          </div>
+          <div :class="['bgrid', key]" :style="{ gridTemplateColumns: 'repeat(' + N + ', ' + sq + ')', '--sq': sq }">
+            <div v-for="(v, i) in st.s.b" :key="i" class="cell" @click="tap(i)"
+              :class="{ can: myTurn && key === 'othello' && st.legal.includes(i), last: st.s.last === i, win: st.line.includes(i), play: myTurn && !v,
+                        eT: i < N, eB: i >= N * (N - 1), eL: i % N === 0, eR: i % N === N - 1, star: key === 'gomoku' && stars.includes(i) }">
+              <span v-if="v" :class="['disc', v === 1 ? 'b' : 'w', { flip: st.s.flipped && st.s.flipped.includes(i) }]" :key="i + '-' + v"></span>
+            </div>
+          </div>
+          <div class="note" v-if="room.status === 'play'">{{ st.bad ? 'ルールに 合わない 手が とどいたので、とまっています'
+            : myTurn ? (key === 'othello' && !st.legal.length ? '打てる 所が ないので パスします…' : 'あなたの 番です') : (st.side[st.s.turn] + ' さんの 番です…') }}</div>
+          <div class="ch-acts" v-if="room.status === 'play' && myColor">
+            <button class="btn" @click="act('offer', { what: 'undo' })" :disabled="!!(room.offer && room.offer.by === me) || !room.moves.some(m => m.by === me && m.k !== 'x')">{{ room.offer && room.offer.by === me && room.offer.what === 'undo' ? '待ったを お願い中…' : '待った（1手もどす）' }}</button>
+            <button class="btn ng" @click="act('resign', {}, '投了しますか？')">投了する</button>
+          </div>
+          <div v-if="room.offer && room.offer.by !== me && room.status === 'play'" class="offer">
+            {{ room.offer.by }} さんから {{ room.offer.what === 'undo' ? '「待った」（1手もどしたい）の お願い' : '引き分けの 申し出' }}
+            <button class="btn pri" @click="act('answer', { yes: true })">{{ room.offer.what === 'undo' ? 'いいよ' : '受ける' }}</button><button class="btn" @click="act('answer', { yes: false })">ことわる</button></div>
+        </div>`,
+      },
+    };
+  }
+  const othello = gridGame("othello", "⚫", "はさんで ひっくり返す 定番ゲーム。角を とったら 強い！");
+  const gomoku = gridGame("gomoku", "⚪", "たて・よこ・ななめに 5つ ならべたら 勝ち。");
+
+  window.ONLINE_GAMES = { janken, amida, chess, othello, gomoku };
+  window.ONLINE_SOON = [];
 })();

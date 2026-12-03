@@ -13,8 +13,9 @@ _APPS = ["calc", "english", "fe", "itpass", "kanji", "kokugo", "programming", "s
 _KIT = ["english", "kanji", "kokugo", "programming", "seiseki", "speaking", "typing"]
 SHARED = {
     "icons.js": _APPS,
-    "vendor/vue.global.prod.js": _APPS + ["online"],
-    "streamlit.js": _APPS + ["home", "online"],
+    "vendor/vue.global.prod.js": _APPS + ["online", "boards"],
+    "boardgames.js": ["online", "boards"],          # オセロ・五目並べの ルールと CPU（ひとり用と オンラインで 共通）
+    "streamlit.js": _APPS + ["home", "online", "boards"],
     "kit.js": _KIT,
     "base.css": _KIT,
     "exam_kit.js": ["fe", "itpass"],
@@ -64,6 +65,12 @@ _home_calendar = components.declare_component("home_calendar", path=str(_WEB / "
 
 
 _online = components.declare_component("online_game", path=str(_WEB / "online"))
+_boards = components.declare_component("board_game", path=str(_WEB / "boards"))
+
+
+def board_game(key="boards"):
+    """オセロ・五目並べ（CPU対戦・2人対戦）。ゲームが 終わると {type: "game_over", id, game, mode, level, result, moves} を 返す"""
+    return _boards(key=key, default=None)
 
 
 def online_game(key, **args):

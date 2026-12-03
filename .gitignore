@@ -59,3 +59,7 @@ web/typing/base.css
 web/online/streamlit.js
 web/online/vendor/
 web/online/chess_engine.js
+web/boards/streamlit.js
+web/boards/vendor/
+web/boards/boardgames.js
+web/online/boardgames.js

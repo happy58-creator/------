@@ -24,12 +24,14 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "janken": {"name": "じゃんけん", "min": 2, "max": 6, "turns": "none"},
     "amida": {"name": "くじ引き", "min": 2, "max": 8, "turns": "none"},
     "chess": {"name": "チェス", "min": 2, "max": 2, "turns": "alternate"},
+    "othello": {"name": "オセロ", "min": 2, "max": 2, "turns": "alternate"},     # パスも「手」として 送る
+    "gomoku": {"name": "五目並べ", "min": 2, "max": 2, "turns": "alternate"},
 }
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 STAMPS = ["👍", "😆", "😮", "😭", "🔥", "🙏", "🎉", "🤔"]
-history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])
+history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])   # history.py にも ある
 
 
 @st.cache_resource(show_spinner=False)

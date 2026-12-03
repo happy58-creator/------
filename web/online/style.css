@@ -83,3 +83,25 @@ button{font:inherit;cursor:pointer;color:inherit}button:disabled{opacity:.5;curs
 .ch-moves{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--sub);justify-content:center}.ch-moves i{font-style:normal;color:#c2b6a8}
 .ch-promo{text-align:center;margin:8px 0}.ch-promo button{border:1px solid var(--line);background:#f3e3c7;border-radius:10px;margin:0 3px;padding:2px 8px}
 .ch-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}
+
+/* オセロ・五目並べ */
+.bgm{display:flex;flex-direction:column;align-items:center}
+.bg-info{display:flex;gap:14px;justify-content:center;margin-bottom:8px;font-weight:800}
+.bg-info span{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;border:1px solid var(--line)}
+.bg-info span.turn{border-color:var(--pri);background:var(--priL)}.bg-info b{font-size:18px}
+.stone{width:16px;height:16px;border-radius:50%;display:inline-block;border:1px solid #333}.stone.b{background:#222}.stone.w{background:#fff}
+.bgrid{display:grid;grid-auto-rows:var(--sq);align-content:start;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(90,60,40,.25);touch-action:manipulation}
+.bgrid .cell{width:var(--sq);height:var(--sq);position:relative;display:flex;align-items:center;justify-content:center}
+.bgrid.othello{background:#2f8f5b;gap:2px;padding:2px}.bgrid.othello .cell{background:#3aa56c}
+.bgrid.othello .cell.can{cursor:pointer}.bgrid.othello .cell.can::after{content:"";width:22%;height:22%;border-radius:50%;background:rgba(0,0,0,.25)}
+.bgrid.othello .cell.last{box-shadow:inset 0 0 0 3px rgba(255,214,64,.9)}
+.bgrid.gomoku{background:#e7bf7f;padding:4px}.bgrid.gomoku .cell.play{cursor:pointer}
+.bgrid.gomoku .cell::before,.bgrid.gomoku .cell::after{content:"";position:absolute;background:#7a5428;pointer-events:none}
+.bgrid.gomoku .cell::before{left:0;right:0;top:50%;height:1px}.bgrid.gomoku .cell::after{top:0;bottom:0;left:50%;width:1px}
+.bgrid.gomoku .cell.eL::before{left:50%}.bgrid.gomoku .cell.eR::before{right:50%}.bgrid.gomoku .cell.eT::after{top:50%}.bgrid.gomoku .cell.eB::after{bottom:50%}
+.bgrid.gomoku .cell.star{background:radial-gradient(circle,#7a5428 0 9%,transparent 10%)}
+.disc{width:86%;height:86%;border-radius:50%;position:relative;z-index:1;box-shadow:0 2px 3px rgba(0,0,0,.35);animation:pop .18s ease-out}
+.disc.b{background:radial-gradient(circle at 35% 30%,#555,#111 65%)}.disc.w{background:radial-gradient(circle at 35% 30%,#fff,#dcdcdc 70%)}
+.disc.flip{animation:flipd .45s ease}@keyframes flipd{50%{transform:rotateY(90deg) scale(.9)}}
+.bgrid.gomoku .cell.last .disc::after{content:"";position:absolute;inset:36%;border-radius:50%;background:#ff5a3c}
+.cell.win .disc{box-shadow:0 0 0 3px #ffcf33,0 0 12px 4px rgba(255,207,51,.9)}
