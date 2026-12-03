@@ -203,7 +203,7 @@
     view: {
       props: ["room", "me", "st", "act"],
       setup(props) {
-        const E = window.ChessEngine;
+        const E = window.ChessEngine;      // 「待った」は 相手が「いいよ」を 押したときだけ もどる（online.py の answer）
         const sel = ref(-1), promo = ref(null), tick = ref(0), offset = ref(0);
         setInterval(() => tick.value++, 500);
         watch(() => props.room.now, n => { offset.value = n - Date.now() / 1000; }, { immediate: true });
@@ -239,7 +239,8 @@
         const fmt = s => s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
         const glyph = p => GLYPH[E.typeOf(p)];
         const pairs = computed(() => { const out = []; for (let i = 0; i < props.st.sans.length; i += 2) out.push([i / 2 + 1, props.st.sans[i], props.st.sans[i + 1] || ""]); return out.slice(-8); });
-        return { E, sel, promo, myColor, flip, squares, myTurn, targets, lastSq, checkSq, tap, send, left, fmt, glyph, pairs };
+        const myMoves = computed(() => props.room.moves.filter(m => m.by === props.me && m.k !== "x").length);
+        return { E, sel, promo, myColor, flip, squares, myTurn, targets, lastSq, checkSq, tap, send, left, fmt, glyph, pairs, myMoves };
       },
       template: `
       <div class="ch">
@@ -259,11 +260,13 @@
         <div v-if="promo" class="ch-promo"><span>どの 駒に なる？</span>
           <button v-for="m in promo" :key="m.promo" @click="send(m)"><span class="pc" :class="myColor">{{ glyph(myColor === 'w' ? m.promo.toUpperCase() : m.promo) }}</span></button></div>
         <div class="ch-acts" v-if="room.status === 'play' && myColor">
-          <button class="btn" @click="act('offer', { what: 'draw' })" :disabled="room.offer && room.offer.by === me">{{ room.offer && room.offer.by === me ? '引き分けを 申し出中…' : '引き分けを 申し出る' }}</button>
+          <button class="btn" @click="act('offer', { what: 'undo' })" :disabled="!!(room.offer && room.offer.by === me) || !myMoves">{{ room.offer && room.offer.by === me && room.offer.what === 'undo' ? '待ったを お願い中…' : '待った（1手もどす）' }}</button>
+          <button class="btn" @click="act('offer', { what: 'draw' })" :disabled="!!(room.offer && room.offer.by === me)">{{ room.offer && room.offer.by === me && room.offer.what === 'draw' ? '引き分けを 申し出中…' : '引き分けを 申し出る' }}</button>
           <button class="btn ng" @click="act('resign', {}, '投了しますか？')">投了する</button>
         </div>
-        <div v-if="room.offer && room.offer.by !== me && room.status === 'play'" class="offer">{{ room.offer.by }} さんから 引き分けの 申し出
-          <button class="btn pri" @click="act('answer', { yes: true })">受ける</button><button class="btn" @click="act('answer', { yes: false })">ことわる</button></div>
+        <div v-if="room.offer && room.offer.by !== me && room.status === 'play'" class="offer">
+          {{ room.offer.by }} さんから {{ room.offer.what === 'undo' ? '「待った」（1手もどしたい）の お願い' : '引き分けの 申し出' }}
+          <button class="btn pri" @click="act('answer', { yes: true })">{{ room.offer.what === 'undo' ? 'いいよ' : '受ける' }}</button><button class="btn" @click="act('answer', { yes: false })">ことわる</button></div>
       </div>`,
     },
   };

@@ -345,6 +345,64 @@
     };
   }
 
+  // ---------------- CPUの ひとこと（CPU対戦：形勢や 起きたことを 見て、1〜2手に 1回 ふきだしで しゃべる）----------------
+  // AI は 使わない（回数を 使わない）。形勢（E.evaluate）の 変化と、とった駒・チェック・成り などから えらぶ
+  const TALK = {
+    open: ["よろしくね！ 手加減は…しないよ😎", "さあ、はじめよう！", "まずは 真ん中を とりあいだね", "どんな作戦で くるのかな？"],
+    calm: ["ふむふむ…", "なるほど、そう来たか", "いい形だね", "まだまだ 互角だよ", "じっくり いこう", "次は どうしようかな…"],
+    good: ["おっ、いい手！", "うーん、それは 痛いなあ😣", "やるね…！", "ちょっと 押されてきたかも"],
+    bad: ["おや？ それで いいの？😏", "チャンス、見つけちゃった！", "ふふふ…", "その駒、だいじょうぶ？"],
+    winning: ["このまま 押しきるよ！", "形勢は こっちが 有利だね😄", "あきらめないで、まだ 逆転できるよ？"],
+    losing: ["くっ… 苦しくなってきた💦", "まいったな…", "でも まだ あきらめないよ！", "強いね…！"],
+    lostPiece: x => [`${x}を とられた…😭`, `あっ、${x}が！`, `${x}… さよなら…`],
+    tookPiece: x => [`${x}、いただき！`, `${x}を とったよ😆`, `よし、${x}ゲット！`],
+    checkGive: ["チェック！ キングを 守ってね", "チェックだよ！ どう逃げる？", "王手…じゃなくて チェック！"],
+    checkGot: ["うわっ、チェックされた！", "キングが あぶない💦", "チェックかあ… にげなきゃ"],
+    castle: ["キャスリングで キングを 守ったよ🏰", "お城に 入って ひと安心"],
+    promo: ["ポーンが クイーンに なった👑", "成った！ これは 大きいよ"],
+    end: ["もうすぐ 終盤だね", "駒が へってきたね。ここからが 勝負！"],
+  };
+  const pickOne = xs => xs[Math.floor(Math.random() * xs.length)];
+  const cpuEval = () => { const s = E.evaluate(S.game); return S.color === "w" ? -s : s; };   // CPU から 見た 形勢（＋なら CPU 有利）
+  function talk(text) {
+    const el = $("talk"); if (!el) return;
+    $("talkText").textContent = text;
+    el.classList.toggle("low", (S.flipped ? "w" : "b") === S.color);     // CPU が 盤の 下側なら、ふきだしも 下に
+    el.hidden = false; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+    clearTimeout(S.talkTimer); S.talkTimer = setTimeout(() => { el.hidden = true; }, 5000);
+  }
+  function hush() { clearTimeout(S.talkTimer); const el = $("talk"); if (el) el.hidden = true; }
+  // あなたの 手と CPU の 手、それぞれの あとに 呼ぶ。言うことが あれば しゃべる
+  function react(m) {
+    if (S.mode !== "cpu" || S.over) return;
+    const cpu = E.other(S.color), byCpu = E.colorOf(m.piece) === cpu, now = cpuEval(), before = S.talkEval ?? now;
+    S.talkEval = now;
+    S.talkGap = (S.talkGap || 0) + (byCpu ? 1 : 0);
+    let say = null, strong = false;
+    const name = p => NAME[E.typeOf(p)];
+    if (!byCpu) {                                         // あなたが 指した 直後：大きな できごと だけ
+      if (m.captured && E.typeOf(m.captured) !== "p") { say = pickOne(TALK.lostPiece(name(m.captured))); strong = true; }
+      else if (S.game.inCheck()) { say = pickOne(TALK.checkGot); strong = true; }
+      else if (now - before > 250) { say = pickOne(TALK.bad); strong = true; }        // あなたの 悪手 → CPU が 有利に
+      else if (before - now > 250) { say = pickOne(TALK.good); strong = true; }       // あなたの 好手
+      if (!strong) return;
+    } else {                                              // CPU が 指した あと：1〜2手に 1回
+      if (m.promo) say = pickOne(TALK.promo);
+      else if (S.game.inCheck()) say = pickOne(TALK.checkGive);
+      else if (m.captured && E.typeOf(m.captured) !== "p") say = pickOne(TALK.tookPiece(name(m.captured)));
+      else if (m.flag === "k" || m.flag === "q") say = pickOne(TALK.castle);
+      else if (S.ucis.length <= 2) say = pickOne(TALK.open);
+      else if (S.talkGap >= 2 || Math.random() < 0.5) {
+        const pieces = S.game.board.filter(p => p && E.typeOf(p) !== "p" && E.typeOf(p) !== "k").length;
+        say = pieces <= 5 && !S.talkEnd ? (S.talkEnd = 1, pickOne(TALK.end))
+          : now > 400 ? pickOne(TALK.winning) : now < -400 ? pickOne(TALK.losing) : pickOne(TALK.calm);
+      }
+    }
+    if (!say) return;
+    S.talkGap = 0;
+    talk(say);
+  }
+
   function commit(m) {
     S.sans.push(S.game.play(m));
     S.ucis.push(E.uci(m));
@@ -355,8 +413,8 @@
     if (!st.over) (S.game.inCheck() ? sfx.check : m.captured ? sfx.capture : sfx.move)();
     render(m);
     save();
-    if (st.over) finish(st);
-    else maybeThink();
+    if (st.over) { hush(); finish(st); }
+    else { react(m); maybeThink(); }
   }
 
   function finish(st) {
@@ -398,6 +456,7 @@
     S.token++;
     S.thinking = false;
     const wasOver = !!S.over;
+    hush(); S.talkEval = null;
     takeBackOne();
     if (S.mode === "cpu" && S.game.turn !== S.color && S.ucis.length) takeBackOne();
     S.over = null;
@@ -455,6 +514,7 @@
   }
 
   function newGame() {
+    hush(); S.talkEval = null; S.talkGap = 0; S.talkEnd = 0;
     S.mode = S.next.mode;
     S.color = S.next.color;
     S.token++;

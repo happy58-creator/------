@@ -82,4 +82,4 @@ button{font:inherit;cursor:pointer;color:inherit}button:disabled{opacity:.5;curs
 .clk{margin-left:auto;background:#3a2e39;color:#fff;border-radius:8px;padding:1px 8px;font-variant-numeric:tabular-nums}
 .ch-moves{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--sub);justify-content:center}.ch-moves i{font-style:normal;color:#c2b6a8}
 .ch-promo{text-align:center;margin:8px 0}.ch-promo button{border:1px solid var(--line);background:#f3e3c7;border-radius:10px;margin:0 3px;padding:2px 8px}
-.ch-acts{display:flex;gap:8px;justify-content:center;margin-top:10px}
+.ch-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:10px}

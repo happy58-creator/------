@@ -153,3 +153,12 @@ body.full:not(.wide) .tools { grid-template-columns: repeat(3, 1fr); margin: 8px
 body.full:not(.wide) .tools button { font-size: .82rem; padding: 7px 2px; }
 body.full.wide .main { flex-direction: row; }
 body.full.wide .panel { width: 290px; max-height: calc(100dvh - 70px); overflow-y: auto; }
+
+/* ---- CPUの ひとこと（ふきだし）---- */
+.talk { position: absolute; top: -6px; right: 4px; z-index: 30; display: flex; align-items: center; gap: 6px; max-width: min(78%, 320px);
+  background: #fff; border: 2px solid #ffb59e; border-radius: 16px 16px 4px 16px; padding: 6px 12px 6px 8px; font-weight: 700; font-size: .95rem;
+  box-shadow: 0 6px 16px rgba(120, 60, 40, .18); pointer-events: none; }
+.talk .face { font-size: 1.4rem; line-height: 1; }
+.talk.pop { animation: pop .25s ease-out; }
+.talk[hidden] { display: none; }
+.talk.low { top: auto; bottom: -6px; border-radius: 16px 16px 16px 4px; }

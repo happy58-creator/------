@@ -7,7 +7,7 @@
   - move   ：順番に 指す ゲーム（チェスなど）。ply（何手目か）が 合わないと 受け付けない。turns="alternate" なら 指す人も 確かめる
   - secret ：同時に 出す ゲーム（じゃんけんなど）。そろうまで サーバーが 預かって、だれにも 見せない。そろったら「reveal」の 手として 公開
   - free   ：だれが いつ 出しても よい 手（くじの 場所えらびなど。重なりは 画面の ルールが ことわる）
-  - end / resign / offer（引き分けの 申し出）/ rematch（もう一回）/ stamp（スタンプ）
+  - end / resign / offer（引き分け・待った の 申し出。相手が answer で 受けると 実行）/ rematch（もう一回）/ stamp（スタンプ）
 - 新しい ゲームを 足すときは、GAMES に 1行 足して、web/online/games.js に ルールと 画面を 足す
 - ゲスト（お試しの 名前）は 参加できない。ログインした 人どうしだけ"""
 import json
@@ -264,12 +264,21 @@ def act(me, a):
             _touch(room)
             return rid, ""
         if op == "offer":
-            room["offer"] = {"by": me, "what": a.get("what") or "draw"}
+            what = a.get("what") if a.get("what") in ("draw", "undo") else "draw"
+            if what == "undo" and not any(m.get("by") == me and m.get("k") != "x" for m in moves):
+                return rid, "まだ もどせる 手が ありません"
+            room["offer"] = {"by": me, "what": what}
             _touch(room, save=False)
             return rid, ""
         if op == "answer":
             off = room.get("offer")
-            if off and off["by"] != me and a.get("yes"):
+            if off and off["by"] != me and a.get("yes") and off.get("what") == "undo":
+                # 待った：申し出た 人の 最後の 手まで もどす（相手が もう 指していれば その手も もどす）
+                while moves and moves[-1].get("by") != off["by"]:
+                    moves.pop()
+                if moves:
+                    moves.pop()
+            elif off and off["by"] != me and a.get("yes"):
                 room["result"] = {"draw": True, "winners": [], "text": "話し合いで 引き分け"}
                 room["status"] = "end"
                 _log_result(room)
