@@ -27,7 +27,7 @@
       });
 
       // ---- 画面いっぱい（盤の ゲームが はじまったら ページの 上に かぶせて 広げる）----
-      const BIG = { chess: 8, othello: 8, gomoku: 15 };
+      const BIG = { chess: 8, othello: 8, gomoku: 15, baba: 1 };
       const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
       let saved = null, pover = "";
       function cover() {
@@ -72,6 +72,7 @@
         if (r.status === "play" && BIG[r.game] && !S.small[r.id + "-" + r.no]) enterFull();
       }, { immediate: true });
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
+      const leave = () => act("leave", {}, S.room.status === "play" && S.room.players.filter(p => !p.cpu).length <= 2 ? "たいせん中に 出ると 負けに なります。出ますか？" : "部屋を 出ますか？（ロビーに もどるだけなら「‹ ロビー」）");
       const isBig = computed(() => !!(S.room && BIG[S.room.game]));
 
       // ---- ロビー ----
@@ -120,7 +121,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { S, GAMES, SOON, send, act, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { S, GAMES, SOON, send, act, leave, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -136,8 +137,8 @@
         </div>
         <div v-if="S.lobby && S.lobby.mine.length" class="card">
           <div class="h3">参加中の 部屋</div>
-          <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="send({ op: 'open', room: r.id })">
-            <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span></button>
+          <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="send({ op: r.left ? 'join' : 'open', room: r.id })">
+            <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.left ? 'ロボが 代わりに あそんでいます（押すと もどれる）' : r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span></button>
         </div>
 
         <div class="card">
@@ -169,12 +170,13 @@
 
       <!-- ===== 部屋 ===== -->
       <template v-else>
-        <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button><b>{{ gname(S.room.game) }}</b>
+        <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button>
+          <button class="leavebtn" @click="leave">🚪 部屋を出る</button><b>{{ gname(S.room.game) }}</b>
           <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button>
           <button v-if="isBig && S.full" class="fsbtn" @click="shrink" title="小さく もどす">✕</button>
           <button v-else-if="isBig && S.room.status !== 'wait'" class="fsbtn" @click="enterFull" title="画面いっぱいに">⛶</button></div>
         <div class="players">
-          <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me }"><i :class="p.on ? 'on' : 'off'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em></span>
+          <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me, cpu: p.cpu }"><i v-if="!p.cpu" :class="p.on ? 'on' : 'off'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em><small v-if="p.cpu && !p.name.startsWith('🤖')">（ロボが 代わりに）</small></span>
           <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
         </div>
 
@@ -186,6 +188,10 @@
           <div v-if="S.inviteOpen" class="chips">
             <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
             <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
+          <div v-if="isHost && S.room.cpuOk" class="btns cpubtns">
+            <button class="btn" :disabled="S.room.players.length >= S.room.max || S.busy" @click="act('cpu', { add: 1 })">🤖 ロボを 入れる</button>
+            <button class="btn" :disabled="!S.room.players.some(p => p.cpu) || S.busy" @click="act('cpu', { add: 0 })">ロボを へらす</button></div>
+          <div v-else-if="S.room.cpuOk" class="muted small">人数が たりないときは、{{ S.room.host }} さんが ロボを 入れられます</div>
           <button v-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="act('start', {})">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
           <div v-else class="note">{{ S.room.host }} さんが はじめるのを 待っています…</div>
         </div>
@@ -203,7 +209,6 @@
 
         <div class="stampbar"><button v-for="s in S.stamps" :key="s" @click="act('stamp', { s })">{{ s }}</button></div>
         <div class="floats"><div v-for="x in stampsNow" :key="x.t + x.by" class="float"><span>{{ x.s }}</span><small>{{ x.by }}</small></div></div>
-        <button class="leave" @click="act('leave', {}, S.room.status === 'play' && S.room.players.length <= 2 ? 'たいせん中に 出ると 負けに なります。出ますか？' : '部屋を 出ますか？')">部屋を 出る</button>
       </template>
 
       <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet"><p>{{ S.confirm.msg }}</p>

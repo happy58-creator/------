@@ -1,6 +1,6 @@
 """ログイン（スプレッドシートの「ユーザー」タブ）。ゲスト用アカウントで入ったときだけ、なまえと年齢を聞く。
 
-ログイン状態は、最後に使ってから1時間（SESSION_SECONDS）保つ。再読み込みや、画面を閉じて開き直したときも続く。
+ログイン状態は、最後に使ってから半日（SESSION_SECONDS）保つ。再読み込みや、画面を閉じて開き直したときも続く。
 
 しくみ：
 - ログインすると、なまえ・期限などを入れた「合言葉（トークン）」を作り、サーバーだけが知っている鍵で署名する。
@@ -9,7 +9,7 @@
   web/auth_bridge/（画面には何も出ない）で行う。クッキーがサーバーに届く環境では、st.context.cookies からも読む。
 - 使うたびに期限を延ばし、10分ごとにトークンを作り直して保存し直す。ゲームや問題の画面（部品の中）だけを
   さわっているときも、部品が「使っている」と知らせ、auth_bridge が10分ごとにサーバーへ知らせて期限を延ばす。期限はトークンの中にあるので、
-  1時間をすぎたトークンは署名が正しくても使えない（「期限切れ」として記録して消す）。
+  半日をすぎたトークンは署名が正しくても使えない（「期限切れ」として記録して消す）。
 """
 import base64
 import hashlib
@@ -35,11 +35,11 @@ USERS_HEADER = ["名前", "パスワード", "誕生日", "管理者"]
 ADMIN_MARKS = {"○", "◯", "〇", "1", "true", "yes", "y", "はい", "管理者", "admin"}
 MAX_FAILS = 5
 LOCK_SECONDS = 300
-SESSION_SECONDS = int(os.environ.get("SESSION_SECONDS", 3600))  # 最後にアクセスしてから、ログイン状態を保つ時間（1時間）
+SESSION_SECONDS = int(os.environ.get("SESSION_SECONDS", 43200))  # 最後にアクセスしてから、ログイン状態を保つ時間（半日＝12時間）
 COOKIE_REFRESH_SECONDS = 600  # クッキーを延ばし直す間隔（10分）
 KEEPALIVE_SECONDS = 600  # ゲームや問題の画面の中だけで使っているときも、この間隔でサーバーに知らせて期限を延ばす
 COOKIE_NAME = "kyouzai_token"
-COOKIE_MAX_AGE = 86400  # クッキー自体は1日残す（使うたびに延ばし直す）。1時間の期限はトークンの中で判定する（期限切れも記録できる）
+COOKIE_MAX_AGE = 86400  # クッキー自体は1日残す（使うたびに延ばし直す）。半日の期限はトークンの中で判定する（期限切れも記録できる）
 _bridge = components.declare_component("auth_bridge", path=str(Path(__file__).resolve().parent / "web" / "auth_bridge"))
 GUEST_ACCOUNT_NAMES = {"ゲスト", "げすと", "guest"}  # 名簿でこの名前のアカウントはゲスト用
 
@@ -276,7 +276,7 @@ def _set_session(name, age, guest, admin, expires):
 
 
 def _enter(name, age, guest, admin=False):
-    """ログイン成功。1時間は再読み込みしてもログインしたままにする。"""
+    """ログイン成功。半日は再読み込みしてもログインしたままにする。"""
     expires = time.time() + SESSION_SECONDS
     token = make_token(name, age, guest, admin, expires)
     _set_session(name, age, guest, admin, expires)
@@ -305,7 +305,7 @@ def logout(action="ログアウト", notice=None):
 
 
 def _touch():
-    """アクセスがあるたびに期限を「いまから1時間後」に延ばす（最後にアクセスしてから1時間）。"""
+    """アクセスがあるたびに期限を「いまから半日後」に延ばす（最後にアクセスしてから半日）。"""
     now = time.time()
     expires = now + SESSION_SECONDS
     st.session_state["auth_expires"] = expires
@@ -320,7 +320,7 @@ def _touch():
 
 
 def _try_restore():
-    """再読み込みしたあとでも、1時間以内なら、クッキーのトークンでログイン状態に戻す。"""
+    """再読み込みしたあとでも、半日以内なら、クッキーのトークンでログイン状態に戻す。"""
     token = _stored_token()
     if not token or token in _revoked() or token in st.session_state.get("_auth_dead", ()):
         return
@@ -333,13 +333,13 @@ def _try_restore():
         _set_session(entry["name"], entry["age"], entry["guest"], entry["admin"], entry["expires"])
         st.session_state["auth_token"] = token
         st.session_state["auth_cookie_at"] = 0     # すぐに作り直して、期限を延ばしたものを保存する
-    else:  # 1時間をすぎたトークン：記録を残して、ブラウザーからも消す
+    else:  # 半日をすぎたトークン：記録を残して、ブラウザーからも消す
         who = f"{entry['name']}（ゲスト）" if entry["guest"] else entry["name"]
         _log("期限切れ", who=who, kind=_kind(entry["guest"], entry["admin"]))
         _forget(token)
         _save_cmd("clear")
         st.session_state["_auth_bridge_ignore"] = True
-        st.session_state["auth_notice"] = "さいごに使ってから1時間たったので、もういちどログインしてね。"
+        st.session_state["auth_notice"] = "さいごに使ってから半日たったので、もういちどログインしてね。"
 
 
 def login_screen():
@@ -414,7 +414,7 @@ def _check_login_no_count(name, password):
 def gate(is_home):
     """ログインしていなければログイン画面（トップ）か案内（他ページ）を出して止める。"""
     if is_logged_in() and time.time() > st.session_state.get("auth_expires", 0):
-        logout("期限切れ", notice="さいごに使ってから1時間たったので、もういちどログインしてね。")
+        logout("期限切れ", notice="さいごに使ってから半日たったので、もういちどログインしてね。")
     if not is_logged_in():
         _try_restore()
     if is_logged_in():

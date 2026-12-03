@@ -339,6 +339,222 @@
   const othello = gridGame("othello", "⚫", "はさんで ひっくり返す 定番ゲーム。角を とったら 強い！");
   const gomoku = gridGame("gomoku", "⚪", "たて・よこ・ななめに 5つ ならべたら 勝ち。");
 
-  window.ONLINE_GAMES = { janken, amida, chess, othello, gomoku };
+
+  // ============================================================ ババ抜き（トランプ。ロボも 入れられる）
+  // 手：{k:"draw", from, i}（i＝相手の 手札の 左から 何枚目）／{k:"ord", o:[カード…]}（自分の 手札の 並べかえ。順番は 関係ない）
+  // 指の 位置・待った は room.live（メモリだけ）
+  const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣" }, RANKS = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+  const rankOf = c => c === "JK" ? 0 : +c.slice(1), cardName = c => c === "JK" ? "ババ（ジョーカー）" : SUIT[c[0]] + RANKS[rankOf(c)];
+  const isRed = c => c[0] === "H" || c[0] === "D";
+  function dropPairs(hand) {                 // 同じ 数字の 2枚を 捨てる（3枚なら 1枚 のこる）
+    const keep = [], seen = {};
+    for (const c of hand) { const k = rankOf(c); if (k && seen[k] !== undefined) { keep.splice(keep.indexOf(seen[k]), 1); delete seen[k]; } else { if (k) seen[k] = c; keep.push(c); } }
+    return keep;
+  }
+  const baba = {
+    name: "ババ抜き", emoji: "🃏", desc: "となりの 人から 1枚ずつ 引いて ペアを 捨てる。さいごに ババを 持っていた 人の 負け！ロボも 入れられるよ",
+    options: [],
+    state(room) {
+      const players = room.players.map(p => p.name), n = players.length, r = rng(room.seed || 1);
+      const deck = shuffle([...["S", "H", "D", "C"].flatMap(su => Array.from({ length: 13 }, (_, i) => su + (i + 1))), "JK"], r);
+      const hands = Object.fromEntries(players.map(p => [p, []]));
+      deck.forEach((c, i) => hands[players[i % n]].push(c));
+      for (const p of players) hands[p] = shuffle(dropPairs(hands[p]), r);   // はじめの 並びは ばらばら（ババの 場所が わからないように）
+      const done = players.filter(p => !hands[p].length);
+      const active = () => players.filter(p => hands[p].length);
+      const nextOf = i => { for (let k = 1; k <= n; k++) { const q = players[(i + k) % n]; if (hands[q].length && k < n) return q; } return null; };
+      let turn = active()[0] || players[0], draws = 0, last = null;
+      const log = [];
+      for (const m of room.moves) {
+        const d = m.d || {};
+        if (d.k === "ord") {
+          const h = hands[m.by], o = Array.isArray(d.o) ? d.o : [];
+          if (h && o.length === h.length && o.every(c => h.includes(c)) && new Set(o).size === o.length) hands[m.by] = [...o];
+          continue;
+        }
+        if (d.k !== "draw" || active().length < 2 || m.by !== turn) continue;
+        const from = nextOf(players.indexOf(turn));
+        if (d.from !== from || !(d.i >= 0 && d.i < hands[from].length)) continue;
+        const card = hands[from].splice(d.i, 1)[0], h = hands[turn];
+        const mate = card !== "JK" ? h.find(c => rankOf(c) === rankOf(card)) : null;
+        if (mate) h.splice(h.indexOf(mate), 1); else h.push(card);
+        draws++;
+        last = { by: turn, from, card, mate, i: d.i, n: draws };
+        log.push(last);
+        for (const q of [from, turn]) if (!hands[q].length && !done.includes(q)) done.push(q);
+        if (active().length >= 2) turn = nextOf(players.indexOf(turn));      // 引いた 人の つぎの 人（あがった 人は とばす）
+      }
+      const alive = active();
+      let over = null;
+      if (alive.length === 1 && n >= 2) {
+        const loser = alive[0];
+        over = { winners: players.filter(p => p !== loser), loser,
+                 text: done.map((p, i) => `${i + 1}位 ${p}`).join("・") + `／ババを 持っていたのは ${loser} さん` };
+      }
+      const from = alive.length >= 2 ? nextOf(players.indexOf(turn)) : null;
+      return { players, hands, done, turn, from, draws, last, log, alive, over };
+    },
+    view: {
+      props: ["room", "me", "st", "act"],
+      setup(props) {
+        const st = computed(() => props.st);
+        const live = computed(() => props.room.live || {});
+        const now = computed(() => props.room.now || Date.now() / 1000);
+        const isCpu = name => (props.room.players.find(p => p.name === name) || {}).cpu;
+        const myTurn = computed(() => !st.value.over && st.value.turn === props.me);
+        const beingDrawn = computed(() => !st.value.over && st.value.from === props.me);
+        const waitLeft = name => { const w = (live.value[name] || {}).wait || 0; return Math.max(0, Math.ceil(w - now.value)); };
+        const opps = computed(() => { const P = st.value.players, i = Math.max(0, P.indexOf(props.me)); return [...P.slice(i + 1), ...P.slice(0, i)]; });
+
+        // ---- 自分の 手札（並べかえは すぐ 画面に 出して、サーバーへも 送る）----
+        const local = ref(null);
+        const hand = computed(() => {
+          const h = st.value.hands[props.me] || [], o = local.value;
+          return o && o.length === h.length && o.every(c => h.includes(c)) ? o : h;
+        });
+        watch(() => (st.value.hands[props.me] || []).join(","), () => {
+          const h = st.value.hands[props.me] || [], o = local.value;
+          if (o && !(o.length === h.length && o.every(c => h.includes(c)))) local.value = null;   // 引いた・引かれた → サーバーの 並びに もどす
+        });
+        function setOrder(o) {
+          local.value = [...o];
+          props.act("loose", { d: { k: "ord", o: [...o] } });
+        }
+        const shuffleMine = () => { const r = rng(Date.now() & 0x7fffffff); setOrder(shuffle(hand.value, r)); pickSwap.value = -1; };
+        const sortMine = () => { setOrder([...hand.value].sort((a, b) => (rankOf(a) || 99) - (rankOf(b) || 99) || a.localeCompare(b))); pickSwap.value = -1; };
+        // タップで 選んで、べつの カードを タップ → そこへ 動かす／ドラッグでも 動かせる
+        const pickSwap = ref(-1), drag = ref(null);
+        function cardDown(e, i) {
+          drag.value = { i, x: e.clientX, y: e.clientY, moved: false, order: [...hand.value], to: i };
+          try { e.target.setPointerCapture(e.pointerId); } catch (er) {}
+        }
+        function cardMove(e) {
+          const d = drag.value; if (!d) return;
+          if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+          d.moved = true;
+          const el = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.dataset && x.dataset.bbi !== undefined);
+          if (!el) return;
+          const j = +el.dataset.bbi; if (j === d.to) return;
+          const o = [...d.order]; const [c] = o.splice(d.i, 1); o.splice(j, 0, c);
+          d.to = j; local.value = o;
+        }
+        function cardUp(e, i) {
+          const d = drag.value; drag.value = null;
+          if (d && d.moved) { if (d.to !== d.i) setOrder(local.value); else local.value = d.order; return; }
+          if (pickSwap.value < 0) { pickSwap.value = i; return; }
+          if (pickSwap.value === i) { pickSwap.value = -1; return; }
+          const o = [...hand.value]; const [c] = o.splice(pickSwap.value, 1); o.splice(i, 0, c);
+          pickSwap.value = -1; setOrder(o);
+        }
+        // 引かれる 側に 見える「相手の 指」
+        const finger = computed(() => {
+          if (!beingDrawn.value) return -1;
+          const v = live.value[st.value.turn] || {};
+          return typeof v.f === "number" && now.value - (v.ft || 0) < 30 ? v.f : -1;
+        });
+        // 待った
+        const mattaKey = computed(() => String(st.value.draws));
+        const mattaLeft = computed(() => { const v = live.value[props.me] || {}; return v.mk === mattaKey.value ? 2 - (v.mc || 0) : 2; });
+        const matta = on => props.act("matta", { on, key: mattaKey.value });
+
+        // ---- 引く 側 ----
+        const sel = ref(-1);
+        watch(() => st.value.draws + "|" + st.value.turn, () => { sel.value = -1; });
+        const fromN = computed(() => st.value.from ? (st.value.hands[st.value.from] || []).length : 0);
+        let lastLive = 0;
+        function point(i) {
+          if (!myTurn.value) return;
+          if (sel.value === i) { take(); return; }
+          sel.value = i;
+          const t = Date.now(); if (t - lastLive > 250) { lastLive = t; props.act("live", { f: i }); }
+        }
+        function take() {
+          if (!myTurn.value || sel.value < 0 || waitLeft(st.value.from)) return;
+          const alive = st.value.alive.length;
+          props.act("move", { ply: props.room.moves.length, d: { k: "draw", from: st.value.from, i: sel.value }, save: (st.value.draws + 1) % alive === 0 });
+        }
+
+        // ---- ロボ（部屋に いる 人の うち、いちばん 前の 人の 画面が 代わりに 引く）----
+        const driver = computed(() => (props.room.players.find(p => !p.cpu && p.on) || {}).name);
+        let cpuPly = -1;
+        const timer = setInterval(() => {
+          const s = st.value;
+          if (s.over || props.room.status !== "play" || driver.value !== props.me || !isCpu(s.turn) || !s.from) return;
+          if (waitLeft(s.from)) return;
+          const ply = props.room.moves.length;
+          if (cpuPly === ply) return;
+          cpuPly = ply;
+          const n = (s.hands[s.from] || []).length;
+          setTimeout(() => {
+            if (props.room.moves.length !== ply || waitLeft(s.from)) { cpuPly = -1; return; }
+            props.act("move", { ply, as: s.turn, d: { k: "draw", from: s.from, i: Math.floor(Math.random() * n) }, save: (s.draws + 1) % s.alive.length === 0 });
+          }, 900 + Math.random() * 1300);
+        }, 500);
+        Vue.onUnmounted(() => clearInterval(timer));
+
+        // ---- 文 ----
+        const lastText = computed(() => {
+          const l = st.value.last; if (!l) return "カードを 配って、ペアを 捨てたよ。";
+          const who = l.by === props.me ? "あなた" : l.by + " さん", whom = l.from === props.me ? "あなた" : l.from + " さん";
+          if (l.by === props.me) return `${whom}から ${cardName(l.card)} を 引いた` + (l.mate ? " → ペアで 捨てた！" : l.card === "JK" ? " … ババだ！" : "");
+          if (l.from === props.me) return `${who}に ${cardName(l.card)} を 引かれた` + (l.mate ? "（ペアで 捨てられた）" : "");
+          return `${who}が ${whom}から 1枚 引いた` + (l.mate ? "（ペアで 捨てた）" : "");
+        });
+        const statusText = computed(() => {
+          const s = st.value;
+          if (s.over) return s.over.loser === props.me ? "ババが のこっちゃった…" : "あがり！";
+          if (s.done.includes(props.me)) return `あがり！（${s.done.indexOf(props.me) + 1}位）みんなを 見守ってね`;
+          if (myTurn.value) return waitLeft(s.from) ? `${s.from} さんが「待った！」中…（あと ${waitLeft(s.from)} 秒）` : `${s.from} さんの カードを 1枚 えらんでね（もう一度 タップで 引く）`;
+          if (beingDrawn.value) return `${s.turn} さんが あなたの カードを えらんでいます…`;
+          return `${s.turn} さんが ${s.from} さんから 引く 番です`;
+        });
+        return { st, live, myTurn, beingDrawn, waitLeft, opps, hand, isCpu, SUIT, RANKS, rankOf, isRed, cardName,
+                 shuffleMine, sortMine, pickSwap, drag, cardDown, cardMove, cardUp, finger, matta, mattaLeft,
+                 sel, fromN, point, take, lastText, statusText };
+      },
+      template: `
+      <div class="bb">
+        <div class="bb-opps">
+          <div v-for="p in opps" :key="p" class="bb-opp" :class="{ turn: st.turn === p && !st.over, target: st.from === p && !st.over, out: st.done.includes(p) }">
+            <div class="bb-nm">{{ p }}<small v-if="st.done.includes(p)">あがり {{ st.done.indexOf(p) + 1 }}位</small><small v-else>{{ (st.hands[p] || []).length }}枚</small></div>
+            <div class="bb-mini"><i v-for="k in Math.min(12, (st.hands[p] || []).length)" :key="k"></i></div>
+            <div v-if="waitLeft(p)" class="bb-wait">待った！ {{ waitLeft(p) }}</div>
+          </div>
+        </div>
+        <div class="bb-msg"><b>{{ statusText }}</b><small>{{ lastText }}</small></div>
+
+        <div v-if="myTurn" class="bb-pick" :class="{ waiting: waitLeft(st.from) }">
+          <div class="bb-pickh">{{ st.from }} さんの カード（{{ fromN }}枚）</div>
+          <div class="bb-backs">
+            <button v-for="i in fromN" :key="i" class="bb-back" :class="{ on: sel === i - 1 }" @click="point(i - 1)"></button>
+          </div>
+          <button class="btn pri" :disabled="sel < 0 || !!waitLeft(st.from)" @click="take">このカードを 引く</button>
+        </div>
+
+        <div class="bb-me" :class="{ drawn: beingDrawn }">
+          <div class="bb-meh">あなたの 手札（{{ hand.length }}枚）<small v-if="hand.length > 1">ドラッグ か、2枚を じゅんに タップで 並べかえ</small></div>
+          <div class="bb-hand" @pointermove="cardMove">
+            <div v-for="(c, i) in hand" :key="c" class="bb-card" :class="{ red: isRed(c), jk: c === 'JK', sel: pickSwap === i, lift: drag && drag.moved && drag.order[drag.i] === c, fing: finger === i }"
+                 :data-bbi="i" @pointerdown="cardDown($event, i)" @pointerup="cardUp($event, i)">
+              <template v-if="c === 'JK'"><b>🃏</b><small>ババ</small></template>
+              <template v-else><b>{{ RANKS[rankOf(c)] }}</b><small>{{ SUIT[c[0]] }}</small></template>
+              <span v-if="finger === i" class="bb-finger">👆</span>
+            </div>
+            <div v-if="!hand.length" class="muted small">手札は もう ないよ</div>
+          </div>
+          <div class="bb-tools" v-if="hand.length && !st.over">
+            <button class="btn" @click="shuffleMine">🔀 シャッフル</button>
+            <button class="btn" @click="sortMine">🔢 数字順</button>
+            <template v-if="beingDrawn">
+              <button v-if="waitLeft(me)" class="btn pri" @click="matta(false)">どうぞ（あと {{ waitLeft(me) }} 秒）</button>
+              <button v-else class="btn warn" :disabled="mattaLeft <= 0" @click="matta(true)">✋ 待った！（のこり {{ mattaLeft }}回）</button>
+            </template>
+          </div>
+        </div>
+      </div>`,
+    },
+  };
+
+  window.ONLINE_GAMES = { janken, amida, chess, othello, gomoku, baba };
   window.ONLINE_SOON = [];
 })();
