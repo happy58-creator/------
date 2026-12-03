@@ -30,6 +30,9 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "gomoku": {"name": "五目並べ", "min": 2, "max": 2, "turns": "alternate"},
     # cpu：ロボを 入れられる。lazy：手の たびには スプレッドシートに 書かない（1周ごと・1分ごと・決着で 書く）
     "baba": {"name": "ババ抜き", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
+    "sevens": {"name": "七並べ", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
+    "memory": {"name": "神経衰弱", "min": 2, "max": 4, "turns": "none", "cpu": True, "lazy": True, "order": True},
+    "daifugo": {"name": "大富豪", "min": 3, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
 }
 CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖ロボE"]
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
@@ -113,7 +116,7 @@ def _public(room, me):
         "result": room.get("result"), "offer": room.get("offer"), "invited": room.get("invited") or [],
         "stamps": [x for x in (room.get("stamps") or []) if now - x["t"] < 6], "no": room.get("no", 1), "ver": room.get("ver", 0),
         "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
-        "now": now, "started": room.get("started"),
+        "now": now, "started": room.get("started"), "prev": room.get("prev") or [],
     }
 
 
@@ -266,7 +269,7 @@ def act(me, a):
             if (room.get("opts") or {}).get("first") == "guest":     # 先手を あとから 入った 人に
                 room["players"] = room["players"][1:] + room["players"][:1]
             _set_order(room, a.get("order"))
-            room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time(), live={})
+            room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time(), live={}, prev=[])
             _touch(room)
             return rid, ""
         if op == "rematch":
@@ -275,6 +278,7 @@ def act(me, a):
             if GAMES[room["game"]]["turns"] == "alternate":       # 先手と 後手を 入れかえる
                 room["players"] = room["players"][1:] + room["players"][:1]
             _set_order(room, a.get("order"))
+            room["prev"] = (room.get("result") or {}).get("ranks") or []      # 前の 回の 順位（大富豪の カード交換）
             room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1,
                         seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
             _touch(room)
@@ -386,7 +390,8 @@ def act(me, a):
             res = a.get("result") or {}
             room["result"] = {"winners": [w for w in res.get("winners") or [] if w in room["players"]], "draw": bool(res.get("draw")),
                               "text": str(res.get("text") or "")[:200], "ply": len(moves),
-                              "loser": res.get("loser") if res.get("loser") in room["players"] else None}
+                              "loser": res.get("loser") if res.get("loser") in room["players"] else None,
+                              "ranks": [p for p in res.get("ranks") or [] if p in room["players"]][:8]}
             room["status"] = "end"
             _touch(room)
             _log_result(room)

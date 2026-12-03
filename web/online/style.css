@@ -165,3 +165,38 @@ body.full .card.result{margin:6px auto;max-width:var(--bs)}
 .olist .ob{border:1px solid var(--line);background:#fff;border-radius:8px;width:32px;height:30px;font-size:12px;cursor:pointer}.olist .ob:disabled{opacity:.3}
 .sheet.order .btns{flex-wrap:wrap;justify-content:center;margin-top:8px}
 .sheet.order.inl{border:1.5px solid var(--line);border-radius:16px;padding:12px;margin:10px 0;background:#fffdfb}
+/* トランプ（七並べ・神経衰弱・大富豪）*/
+.pc2{position:relative;width:42px;height:60px;border-radius:7px;border:1.5px solid #cfc6bb;background:#fff;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;color:#2a2128;box-shadow:0 1px 3px rgba(0,0,0,.12);cursor:pointer;flex:none;transition:transform .12s}
+.pc2 b{font-size:17px}.pc2 small{font-size:15px}
+.pc2.red{color:#d23b2a}
+.pc2.jk{background:#fff4d6;border-color:#e3b23c}.pc2.jk b{font-size:20px}.pc2.jk small{font-size:8px;font-weight:900}
+.pc2.back{background:repeating-linear-gradient(45deg,#5b6fd6 0 5px,#7a8be6 5px 10px);border:2px solid #fff;box-shadow:0 2px 4px rgba(0,0,0,.25)}
+.pc2.on{transform:translateY(-8px);box-shadow:0 0 0 3px #2f7ae5,0 6px 10px rgba(0,0,0,.2)}
+.pc2.can{box-shadow:0 0 0 2px #ffb02e,0 2px 6px rgba(255,176,46,.5)}
+.pc2.dim{opacity:.45}
+.pc2.sm{width:100%;height:auto;aspect-ratio:5/7}.pc2.sm b{font-size:min(4.4vw,18px)}.pc2.sm small{font-size:min(3.8vw,15px)}
+.cg{max-width:620px;margin:0 auto;display:flex;flex-direction:column;gap:10px;user-select:none;-webkit-user-select:none}
+.cg-opps{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.cg-opp{flex:1 1 90px;max-width:150px;border:1.5px solid var(--line);border-radius:12px;background:#fff;padding:5px 8px;display:flex;flex-direction:column;font-size:13px}
+.cg-opp b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cg-opp small{color:var(--sub);font-weight:700}
+.cg-opp.turn{border-color:var(--pri);box-shadow:0 0 0 3px rgba(240,120,80,.18)}.cg-opp.out{opacity:.55}.cg-opp.passed{background:#f6f3f0}
+.pl-pass{font-size:11px!important;color:#8a5a00!important}
+.cg-hand{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;padding-top:8px}
+.sv-table{display:flex;flex-direction:column;gap:3px;background:#2f8f5b;border-radius:12px;padding:8px}
+.sv-row{display:grid;grid-template-columns:20px repeat(13,1fr);gap:2px;align-items:center}
+.sv-s{color:#fff;font-size:15px;text-align:center}.sv-row.red .sv-s{color:#ffd0c8}
+.sv-c{height:26px;border-radius:4px;background:rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#2a2128}
+.sv-c.on{background:#fff}.sv-row.red .sv-c.on{color:#d23b2a}.sv-c.seven.on{background:#fff6c9}
+.mm-score{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.mm-p{border:2px solid;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;background:#fff;display:inline-flex;align-items:center;gap:5px}
+.mm-p i{width:9px;height:9px;border-radius:50%}.mm-p b{font-size:16px}.mm-p.turn{box-shadow:0 0 0 3px rgba(240,120,80,.25)}
+.mm-board{display:grid;gap:5px;max-width:520px;margin:0 auto;width:100%}
+.mm-cell{min-width:0}
+.df-field{border-radius:14px;background:#2f6f8f;padding:10px;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff}
+.df-field.rev{background:#8f2f5b}
+.df-tag{font-size:12px;font-weight:800;opacity:.9}.df-rev{background:#fff;color:#8f2f5b;border-radius:999px;padding:1px 10px}
+.df-cards{display:flex;gap:4px;align-items:flex-end}.df-cards small{margin-left:6px;font-weight:800}
+.df-field .muted{color:#dbe7ee!important}
+.df-swap{color:#2a6f4f!important;font-weight:700}
+.df-title{margin-left:8px;background:#fff1c9;color:#8a5a00;border-radius:999px;padding:1px 8px;font-size:12px}
+.df-why{text-align:center;color:#c2492b;font-size:12px;margin-top:6px}

@@ -486,7 +486,7 @@
           cpuPly = ply;
           const n = (s.hands[s.from] || []).length;
           setTimeout(() => {
-            if (props.room.moves.length !== ply || waitLeft(s.from)) { cpuPly = -1; return; }
+            if (!props.room || props.room.moves.length !== ply || waitLeft(s.from)) { cpuPly = -1; return; }
             props.act("move", { ply, as: s.turn, d: { k: "draw", from: s.from, i: Math.floor(Math.random() * n) }, save: (s.draws + 1) % s.alive.length === 0 });
           }, 900 + Math.random() * 1300);
         }, 500);

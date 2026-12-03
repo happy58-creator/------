@@ -15,6 +15,7 @@
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
       function act(op, body, ask) {
         const go = () => {
+          if (!S.room) return;                     // もう 部屋を 出ている
           if (op === "free") send({ op: "move", room: S.room.id, ply: S.room.moves.length, ...body });
           else send({ op, room: S.room.id, ...body });
         };
@@ -27,7 +28,7 @@
       });
 
       // ---- 画面いっぱい（盤の ゲームが はじまったら ページの 上に かぶせて 広げる）----
-      const BIG = { chess: 8, othello: 8, gomoku: 15, baba: 1 };
+      const BIG = { chess: 8, othello: 8, gomoku: 15, baba: 1, sevens: 1, memory: 1, daifugo: 1 };
       const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
       let saved = null, pover = "";
       function cover() {
