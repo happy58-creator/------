@@ -135,3 +135,21 @@ button:disabled { opacity: .45; cursor: default; }
 @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
 @keyframes shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
 .shake { animation: shake .2s 2; }
+
+/* ---- 画面いっぱい（ゲームを はじめたら）---- */
+.ghostbtn { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+.fullbar { display: none; }
+body.full { background: #fffaf3; }
+body.full #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding: 6px 12px 8px; overflow: hidden; }
+body.full .bar, body.full #note { display: none; }
+body.full .fullbar { display: flex; align-items: center; gap: 10px; height: 38px; flex: none; }
+body.full .fullbar b { flex: 1; font-size: 1.05rem; }
+body.full .fullbar button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
+body.full .main { flex: 1; min-height: 0; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: center; gap: 8px; }
+body.full .panel { flex: none; width: min(100%, calc(var(--sq) * 8 + 18px)); padding: 10px; }
+body.full:not(.wide) .panel h4, body.full:not(.wide) .moves, body.full:not(.wide) .eval-text { display: none; }
+body.full:not(.wide) .explain { min-height: 0; }
+body.full:not(.wide) .tools { grid-template-columns: repeat(3, 1fr); margin: 8px 0 0; }
+body.full:not(.wide) .tools button { font-size: .82rem; padding: 7px 2px; }
+body.full.wide .main { flex-direction: row; }
+body.full.wide .panel { width: 290px; max-height: calc(100dvh - 70px); overflow-y: auto; }

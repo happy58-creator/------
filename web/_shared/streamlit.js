@@ -7,6 +7,7 @@ const Streamlit = (() => {
     if (e.data && e.data.type === "streamlit:render" && onRender) onRender(e.data.args || {});
   });
   function setHeight() {
+    if (window.__holdHeight) return;          // 画面いっぱいに 広げている あいだは 高さを 送らない（チェス）
     const h = Math.ceil(document.body.getBoundingClientRect().height) + 4;
     if (h !== lastHeight) { lastHeight = h; send("streamlit:setFrameHeight", { height: h }); }
   }

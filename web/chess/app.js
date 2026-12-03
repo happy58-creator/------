@@ -148,6 +148,14 @@
 
   // ---------------- 盤の表示 ----------------
   function fit() {
+    if (FULL.on) {                       // 画面いっぱい：画面の 大きさに 合わせて 盤を できるだけ 大きく
+      const W = window.innerWidth, H = window.innerHeight, wide = W > H * 1.15;
+      document.body.classList.toggle("wide", wide);
+      const room = wide ? Math.min(W - 300 - 40, H - 44 - 64 - 16) : Math.min(W - 40, H - 44 - 64 - 200);
+      const sq = Math.max(30, Math.min(120, Math.floor(room / 8)));
+      document.documentElement.style.setProperty("--sq", sq + "px");
+      return;
+    }
     const w = $("app").clientWidth;
     // 横に並べられる幅なら、右のパネル（240px）のぶんを空けて盤を大きくする
     const room = w >= 680 ? w - 240 - 16 - 30 : w - 20;
@@ -340,6 +348,7 @@
   function commit(m) {
     S.sans.push(S.game.play(m));
     S.ucis.push(E.uci(m));
+    if (S.ucis.length === 1 && !FULL.on) enterFull();      // 1手目を 指したら（＝はじめたら）画面いっぱいに
     clearSelection();
     S.hint = null;
     const st = S.game.status();
@@ -403,6 +412,46 @@
     save();
     render();
     maybeThink();
+  }
+
+  // ---------------- 画面いっぱい（ゲームを はじめたら 盤を 画面いっぱいに 出す）----------------
+  // ブラウザの 全画面（iframe ごと）が 使えれば それを、使えない 端末（iPhone など）は ページの 上に かぶせて 広げる
+  const FULL = { on: false, mode: "", saved: "", pover: "" };
+  const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
+  function enterFull() {
+    if (FULL.on) return;
+    const fe = window.frameElement, pd = pdoc();
+    FULL.on = true; window.__holdHeight = true;
+    document.body.classList.add("full");
+    const cover = () => {
+      if (!fe || !pd) return;
+      FULL.mode = "cover"; FULL.saved = fe.getAttribute("style") || ""; FULL.pover = pd.documentElement.style.overflow;
+      for (const [k, v] of [["position", "fixed"], ["inset", "0"], ["left", "0"], ["top", "0"], ["width", "100vw"], ["height", "100dvh"], ["max-width", "none"], ["z-index", "999990"], ["background", "#fffaf3"], ["border", "0"]])
+        fe.style.setProperty(k, v, "important");
+      pd.documentElement.style.overflow = "hidden";
+    };
+    let p = null;
+    try {
+      const req = fe && (fe.requestFullscreen || fe.webkitRequestFullscreen);
+      if (req && pd && (pd.fullscreenEnabled || pd.webkitFullscreenEnabled)) p = req.call(fe);
+    } catch (e) { p = null; }
+    if (p && p.then) { FULL.mode = "fs"; p.catch(cover); } else if (!p) cover(); else FULL.mode = "fs";
+    setTimeout(() => { fit(); render(); }, 80); setTimeout(() => { fit(); render(); }, 400);
+  }
+  function exitFull() {
+    if (!FULL.on) return;
+    const fe = window.frameElement, pd = pdoc();
+    FULL.on = false;
+    document.body.classList.remove("full", "wide");
+    try { if (pd && (pd.fullscreenElement || pd.webkitFullscreenElement)) (pd.exitFullscreen || pd.webkitExitFullscreen).call(pd); } catch (e) {}
+    if (fe && FULL.mode === "cover") { fe.setAttribute("style", FULL.saved); if (pd) pd.documentElement.style.overflow = FULL.pover; }
+    FULL.mode = ""; window.__holdHeight = false;
+    fit(); render(); setTimeout(() => Streamlit.setHeight(), 60);
+  }
+  function watchFull() {                    // Esc などで 全画面が 終わったら こちらも もどす
+    const pd = pdoc(); if (!pd) return;
+    const h = () => { if (FULL.on && FULL.mode === "fs" && !(pd.fullscreenElement || pd.webkitFullscreenElement)) exitFull(); };
+    pd.addEventListener("fullscreenchange", h); pd.addEventListener("webkitfullscreenchange", h);
   }
 
   function newGame() {
@@ -575,8 +624,11 @@
       else render();
     };
     $("level").onchange = (e) => { S.level = e.target.value; save(); render(); };
-    $("newBtn").onclick = newGame;
-    $("againBtn").onclick = newGame;
+    $("newBtn").onclick = () => { newGame(); enterFull(); };
+    $("againBtn").onclick = () => { newGame(); enterFull(); };
+    $("fullBtn").onclick = enterFull;
+    $("exitFullBtn").onclick = exitFull;
+    watchFull();
     $("viewBtn").onclick = () => { $("result").hidden = true; };
     $("promo").onclick = (e) => { if (e.target.id === "promo") { $("promo").hidden = true; render(); } };
     $("undoBtn").onclick = undo;
