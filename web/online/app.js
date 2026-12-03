@@ -10,7 +10,7 @@
   const app = createApp({
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
-                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {} });
+                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null });
       function send(v) { S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000); }
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
       function act(op, body, ask) {
@@ -73,6 +73,18 @@
       }, { immediate: true });
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
       const leave = () => act("leave", {}, S.room.status === "play" && S.room.players.filter(p => !p.cpu).length <= 2 ? "たいせん中に 出ると 負けに なります。出ますか？" : "部屋を 出ますか？（ロビーに もどるだけなら「‹ ロビー」）");
+      // ---- 回る 順番を きめてから はじめる（順番の ある ゲームだけ。いちばん 上の 人から スタート）----
+      function begin(op) {
+        const r = S.room, m = S.meta[r.game] || {};
+        if (!m.order) { act(op, {}); return; }
+        const list = r.players.map(p => p.name);
+        S.order = { op, list, loser: r.result && r.result.loser && list.includes(r.result.loser) ? r.result.loser : "" };
+      }
+      const orderMove = (i, d) => { const l = S.order.list, j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; };
+      const orderRandom = () => { const l = S.order.list; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } };
+      const orderRotate = () => { const l = S.order.list; l.push(l.shift()); };
+      const orderFrom = name => { const l = S.order.list, i = l.indexOf(name); if (i > 0) S.order.list = [...l.slice(i), ...l.slice(0, i)]; };
+      const orderGo = () => { const o = S.order; S.order = null; act(o.op, { order: [...o.list] }); };
       const isBig = computed(() => !!(S.room && BIG[S.room.game]));
 
       // ---- ロビー ----
@@ -121,7 +133,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { S, GAMES, SOON, send, act, leave, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { S, GAMES, SOON, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -192,7 +204,8 @@
             <button class="btn" :disabled="S.room.players.length >= S.room.max || S.busy" @click="act('cpu', { add: 1 })">🤖 ロボを 入れる</button>
             <button class="btn" :disabled="!S.room.players.some(p => p.cpu) || S.busy" @click="act('cpu', { add: 0 })">ロボを へらす</button></div>
           <div v-else-if="S.room.cpuOk" class="muted small">人数が たりないときは、{{ S.room.host }} さんが ロボを 入れられます</div>
-          <button v-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="act('start', {})">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
+          <template v-if="S.order && S.order.op === 'start'"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
+          <button v-else-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="begin('start')">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
           <div v-else class="note">{{ S.room.host }} さんが はじめるのを 待っています…</div>
         </div>
 
@@ -204,7 +217,8 @@
         <div v-if="S.room.status === 'end'" class="card result">
           <div class="res-h">{{ resultText }}</div>
           <div class="small">{{ S.room.result && S.room.result.text }}</div>
-          <div class="btns"><button class="btn pri" :disabled="S.busy" @click="act('rematch', {})">もう一回</button><button class="btn" @click="send({ op: 'lobby' })">ロビーへ</button></div>
+          <template v-if="S.order && S.order.op === 'rematch'"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
+          <div v-else class="btns"><button class="btn pri" :disabled="S.busy" @click="begin('rematch')">もう一回</button><button class="btn" @click="send({ op: 'lobby' })">ロビーへ</button></div>
         </div>
 
         <div class="stampbar"><button v-for="s in S.stamps" :key="s" @click="act('stamp', { s })">{{ s }}</button></div>

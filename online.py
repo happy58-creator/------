@@ -29,7 +29,7 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "othello": {"name": "オセロ", "min": 2, "max": 2, "turns": "alternate"},     # パスも「手」として 送る
     "gomoku": {"name": "五目並べ", "min": 2, "max": 2, "turns": "alternate"},
     # cpu：ロボを 入れられる。lazy：手の たびには スプレッドシートに 書かない（1周ごと・1分ごと・決着で 書く）
-    "baba": {"name": "ババ抜き", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True},
+    "baba": {"name": "ババ抜き", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
 }
 CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖ロボE"]
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
@@ -78,6 +78,12 @@ def _touch(room, save=True):
     if save:
         room["saved_at"] = room["updated"]
         _save(room)
+
+
+def _set_order(room, order):
+    """回る 順番（いちばん 前の 人から はじめる）。部屋の 全員が ちょうど 1回ずつ 入っている ときだけ 使う"""
+    if GAMES[room["game"]].get("order") and isinstance(order, list) and sorted(map(str, order)) == sorted(room["players"]):
+        room["players"] = [str(p) for p in order]
 
 
 def _humans(room):
@@ -259,6 +265,7 @@ def act(me, a):
                 return rid, "まだ 人数が たりません"
             if (room.get("opts") or {}).get("first") == "guest":     # 先手を あとから 入った 人に
                 room["players"] = room["players"][1:] + room["players"][:1]
+            _set_order(room, a.get("order"))
             room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time(), live={})
             _touch(room)
             return rid, ""
@@ -267,6 +274,7 @@ def act(me, a):
                 return rid, ""
             if GAMES[room["game"]]["turns"] == "alternate":       # 先手と 後手を 入れかえる
                 room["players"] = room["players"][1:] + room["players"][:1]
+            _set_order(room, a.get("order"))
             room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1,
                         seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
             _touch(room)
@@ -377,7 +385,8 @@ def act(me, a):
         if op == "end":          # 画面の ルールが 決着を 見つけた（同じ 結果が 何人から 来ても 最初の 1回だけ）
             res = a.get("result") or {}
             room["result"] = {"winners": [w for w in res.get("winners") or [] if w in room["players"]], "draw": bool(res.get("draw")),
-                              "text": str(res.get("text") or "")[:200], "ply": len(moves)}
+                              "text": str(res.get("text") or "")[:200], "ply": len(moves),
+                              "loser": res.get("loser") if res.get("loser") in room["players"] else None}
             room["status"] = "end"
             _touch(room)
             _log_result(room)

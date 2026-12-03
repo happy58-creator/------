@@ -156,3 +156,12 @@ body.full .card.result{margin:6px auto;max-width:var(--bs)}
 .bb-tools{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:10px}
 .btn.warn{border-color:#f0b4a4;background:#fff5f1;color:#c2492b}
 .bb-me.drawn .bb-hand{padding-top:24px}
+/* 回る 順番 */
+.sheet.order{text-align:left}.sheet.order .oh{font-weight:900;font-size:17px;margin:0 0 2px}
+.olist{list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:6px}
+.olist li{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:12px;padding:6px 8px;background:#fff}
+.olist .on{width:24px;height:24px;border-radius:50%;background:var(--pri);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:13px;flex:none}
+.olist b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.olist em{font-style:normal;font-size:11px;font-weight:800;color:var(--priD);background:#fff1ea;border-radius:999px;padding:1px 8px}
+.olist .ob{border:1px solid var(--line);background:#fff;border-radius:8px;width:32px;height:30px;font-size:12px;cursor:pointer}.olist .ob:disabled{opacity:.3}
+.sheet.order .btns{flex-wrap:wrap;justify-content:center;margin-top:8px}
+.sheet.order.inl{border:1.5px solid var(--line);border-radius:16px;padding:12px;margin:10px 0;background:#fffdfb}
