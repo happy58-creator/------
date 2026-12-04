@@ -550,3 +550,6 @@ body.ovl .lf{z-index:auto}
 .lf-nego .chips{justify-content:center}
 .lf-negwait{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:34;background:rgba(255,255,255,.9);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap}
 .lf-negwait:empty{display:none}
+.lf-negx{background:#fff8ec;border:1.5px dashed #e8c48a;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:12px;line-height:1.6;text-align:left}
+.lf-negx>b{display:block;font-size:13px;margin-bottom:2px}.lf-negx small{display:block;color:var(--sub);font-size:10.5px;margin-top:4px;line-height:1.5}
+.lf-neg:disabled:not(.no){opacity:1}

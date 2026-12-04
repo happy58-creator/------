@@ -1133,6 +1133,13 @@
           for (const q of g.to.filter(q => rp(q) && rp(q).yes && negoSel[q]).sort((a, b) => rp(a).rate - rp(b).rate)) { const a = Math.min(rp(q).amt, left); if (a > 0) { fsum += a; left -= a; rows.push(q); } }
           return { fsum, bank: left, ok: left <= g.ctx.lim, lim: g.ctx.lim };
         });
+        // 共同経営の しくみの 説明（例：100${U}もうけ／50${U}損 の ときに だれが いくら）
+        const partnerInfo = (boss, helper, rate) => {
+          const B = st.value.P[boss], H = st.value.P[helper]; if (!B || !H) return null;
+          const r = +rate || 0, g = Math.round(100 * r / 100), l = Math.round(50 * r / 100);
+          return { boss, helper, r, useStudy: Math.max(B.study, H.study), bossStudy: B.study, helpStudy: H.study, addSkill: Math.floor(H.skill / 2),
+                   win: [100 - g, g], lose: [50 - l, l], job: B.job ? B.job.e + " " + B.job.n : "" };
+        };
         const negoTitle = computed(() => { const g = ng.value; if (!g) return ""; return { loan: () => `🏠 家を 買うのに ${g.ctx.need}${U} 足りない。友だちの へんじ`, partner: () => "🤝 共同経営の 相談", trip: () => `🧳 ${g.ctx.l}に さそった（${g.ctx.cost}${U}を わりかん）`, hobby: () => `🎨 ${HOBBIES[g.ctx.h].e} ${HOBBIES[g.ctx.h].n}に さそった` }[g.what](); });
         const negoGo = (a) => {
           const g = ng.value; if (!g || g.p !== props.me) return;
@@ -1145,6 +1152,8 @@
         watch(() => ng.value && ng.value.round + "|" + ng.value.p, () => { myReply.amt = 0; myReply.rate = 5; });
         const amtChoices = computed(() => { const g = ng.value; if (!g || g.what !== "loan" || !st.value.P[props.me]) return []; const cap = Math.min(Math.max(0, st.value.P[props.me].money), g.ctx.need);
           return [...new Set([10, 30, 50, 100, 200, 300, 500, 1000].filter(x => x < cap).concat(cap > 0 ? [cap] : []))]; });
+        const pInfoA = computed(() => { const g = ng.value; if (!g || g.what !== "partner") return null; const q = g.to[0], r = rp(q) && rp(q).yes ? rp(q).rate : 5; return partnerInfo(g.p, q, r); });
+        const pInfoB = computed(() => { const g = ng.value; if (!g || g.what !== "partner") return null; return partnerInfo(g.p, props.me, myReply.rate); });
         const sendReply = yes => {
           const g = ng.value; if (!g) return;
           const d = { k: "reply", r: g.round, yes };
@@ -1252,7 +1261,7 @@
         }, { immediate: true });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
-        return { RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1270,6 +1279,8 @@
           <div class="lf-dh"><span class="lf-av" v-html="chrSvg(st.P[detail].chr)"></span><b>{{ detail === me ? 'あなた' : detail }}</b><small>（タップで とじる）</small></div>
           <div v-if="st.P[detail].from === 'type' && ARCHETYPES[st.P[detail].typ]">{{ ARCHETYPES[st.P[detail].typ].e }} {{ ARCHETYPES[st.P[detail].typ].n }}</div>
           <div>{{ jobText(st.P[detail]) }}・{{ EDU[st.P[detail].edu] }}</div>
+          <div v-if="st.P[detail].partner">🤝 共同経営：{{ st.P[detail].partner.q }} さんが 手伝い中（取り分 {{ st.P[detail].partner.rate }}%）</div>
+          <div v-for="b in st.players.filter(x => st.P[x].partner && st.P[x].partner.q === detail)" :key="'pt' + b">🤝 {{ b }} さんの 会社を 手伝い中（取り分 {{ st.P[b].partner.rate }}%）</div>
           <div>📚学問 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}　🌟名声 {{ st.P[detail].fame }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
           <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}（いま {{ st.P[detail].hval }}${U}）</span><span v-else-if="PH > 1">🏢 賃貸（家賃あり）</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
@@ -1341,6 +1352,14 @@
                 <span v-else class="w">👍 {{ ng.what === 'trip' ? '行く！' : 'はじめる！' }}</span>
               </button>
             </div>
+<div v-if="ng.what === 'partner' && pInfoA" class="lf-negx">
+              <b>🤝 共同経営の しくみ</b>
+              <div>📚 成功率：2人の 学問の 高い ほう（{{ pInfoA.boss }} {{ pInfoA.bossStudy }}・{{ pInfoA.helper }} {{ pInfoA.helpStudy }} → <b>{{ pInfoA.useStudy }}</b>）で 計算</div>
+              <div>🛠️ もうけ：{{ pInfoA.helper }} さんの スキルの 半分（+{{ pInfoA.addSkill }}）を たして 大きく なる</div>
+              <div>💰 {{ pInfoA.boss }} さんの 会社で <b>100${U} もうかったら</b> → {{ pInfoA.boss }} {{ pInfoA.win[0] }}${U}・{{ pInfoA.helper }} {{ pInfoA.win[1] }}${U}</div>
+              <div>💸 <b>50${U} 損したら</b> → {{ pInfoA.boss }} {{ pInfoA.lose[0] }}${U}・{{ pInfoA.helper }} {{ pInfoA.lose[1] }}${U} 負担</div>
+              <small>得を したら いっしょに 得を して、損を したら いっしょに 損を する（取り分 {{ pInfoA.r }}%）。対象：起業・大型契約・売上・社員を やとう・講演・しごとの できごと・チャンスカード。{{ pInfoA.boss }} さんが 転職・引退したら 契約は おわり</small>
+            </div>
             <div v-if="loanCalc" class="lf-negsum" :class="{ bad: !loanCalc.ok }">友だちから {{ loanCalc.fsum }}${U}＋銀行 {{ loanCalc.bank }}${U}（銀行の 上限 {{ loanCalc.lim }}${U}）{{ loanCalc.ok ? '' : '→ 足りない…' }}</div>
             <div class="btns">
               <button class="btn pri" :disabled="(loanCalc && !loanCalc.ok) || (ng.what === 'partner' && !(rp(ng.to[0]) && rp(ng.to[0]).yes))" @click="negoGo('decide')">{{ ng.what === 'partner' ? '契約する' : 'これで きめる' }}</button>
@@ -1360,6 +1379,14 @@
               <div class="chips"><button v-for="r in RATES" :key="r" class="chip" :class="{ on: myReply.rate === r }" @click="myReply.rate = r">{{ r }}%</button></div>
               <small v-if="ng.what === 'loan' && myReply.amt" class="muted">給料日 8回で 合計 {{ Math.round(myReply.amt * (1 + myReply.rate / 100)) }}${U} かえって くる</small>
             </template>
+<div v-if="ng.what === 'partner' && pInfoB" class="lf-negx">
+              <b>🤝 共同経営の しくみ</b>
+              <div>📚 成功率：2人の 学問の 高い ほう（{{ pInfoB.boss }} {{ pInfoB.bossStudy }}・{{ pInfoB.helper }} {{ pInfoB.helpStudy }} → <b>{{ pInfoB.useStudy }}</b>）で 計算</div>
+              <div>🛠️ もうけ：{{ pInfoB.helper }} さんの スキルの 半分（+{{ pInfoB.addSkill }}）を たして 大きく なる</div>
+              <div>💰 {{ pInfoB.boss }} さんの 会社で <b>100${U} もうかったら</b> → {{ pInfoB.boss }} {{ pInfoB.win[0] }}${U}・{{ pInfoB.helper }} {{ pInfoB.win[1] }}${U}</div>
+              <div>💸 <b>50${U} 損したら</b> → {{ pInfoB.boss }} {{ pInfoB.lose[0] }}${U}・{{ pInfoB.helper }} {{ pInfoB.lose[1] }}${U} 負担</div>
+              <small>得を したら いっしょに 得を して、損を したら いっしょに 損を する（取り分 {{ pInfoB.r }}%）。対象：起業・大型契約・売上・社員を やとう・講演・しごとの できごと・チャンスカード。{{ pInfoB.boss }} さんが 転職・引退したら 契約は おわり</small>
+            </div>
             <div v-if="ng.what === 'trip'" class="lf-negq">{{ ng.ctx.l }}：行く 人で わりかん（2人なら {{ Math.ceil(ng.ctx.cost / 2) }}${U}）・たのしさ+{{ ng.ctx.f }}</div>
             <div v-if="ng.what === 'hobby'" class="lf-negq">あなたは {{ ng.ctx.cost }}${U}で {{ HOBBIES[ng.ctx.h].e }} {{ HOBBIES[ng.ctx.h].n }}を はじめられる・たのしさ+2</div>
             <div class="btns">
