@@ -442,3 +442,15 @@ body.full .lf-mapwrap .lf-map{height:auto}
 @keyframes lf-spin-call{0%,100%{transform:scale(1)}50%{transform:scale(1.12) rotate(18deg);box-shadow:0 2px 6px rgba(0,0,0,.25),0 0 0 7px rgba(255,122,89,.3)}}
 .lf-bar .lf-turn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:480px){.lf-bar{gap:5px;padding:6px 7px}.lf-econ-n{display:none}.lf-bar .lf-stagechip,.lf-bar .lf-econ{font-size:11px;padding:3px 6px}.lf-bar .lf-turn{font-size:13px}}
+/* みらいすごろく：待っている 部屋の 期と 設定 */
+.lfw{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0 4px;width:100%}
+.lfw .chips{justify-content:center}
+.lfw-box{width:100%;max-width:460px;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;align-items:center;gap:6px;background:#fff}
+.lfw-box.on{border-color:#ff7a59;box-shadow:0 0 0 3px rgba(255,122,89,.15)}
+.lfw-box small{color:var(--sub);text-align:center}
+.lfw-box .opt{display:flex;flex-direction:column;align-items:center;gap:4px}
+.lfw-box .opt>span{font-size:12px;font-weight:700;color:var(--sub)}
+.lfw-who{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:center;font-size:12px;color:var(--sub)}
+.lfi-sub small{font-weight:600;margin-left:4px}
+.lf-sum{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
+.lf-savenote{margin-top:8px;font-size:12px;background:#eef8ee;color:#2f6b35;border-radius:10px;padding:6px 10px}

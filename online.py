@@ -34,7 +34,8 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "memory": {"name": "神経衰弱", "min": 2, "max": 4, "turns": "none", "cpu": True, "lazy": True, "order": True},
     "daifugo": {"name": "大富豪", "min": 3, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
     # chars：待っている あいだに キャラクターを えらぶ（10体）
-    "life": {"name": "みらいすごろく", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True, "chars": True},
+    # setup：みらいすごろくの 期（opts.phase）と、セーブで つづける／設定を えらぶ（room.setup）
+    "life": {"name": "みらいすごろく", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True, "chars": True, "setup": True},
 }
 CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖ロボE"]
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
@@ -42,13 +43,14 @@ TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", 
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 STAMPS = ["👍", "😆", "😮", "😭", "🔥", "🙏", "🎉", "🤔"]
+SAVE_TAB, SAVE_COLS = "みらいすごろくセーブ", ["名前", "期", "データ", "日時"]   # 期の おわりの ステータス（1人 1つ。新しい ほうで 上書き）
 history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])   # history.py にも ある
 
 
 @st.cache_resource(show_spinner=False)
 def _store():
     """全員で 共有する 部屋の 置き場（アプリが 動いている あいだ）"""
-    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "logged": set(), "loaded": False}
+    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "logged": set(), "loaded": False, "saves": None}
     return s
 
 
@@ -66,6 +68,45 @@ def _load(s):
                 s["rooms"][room["id"]] = room
     except Exception as e:
         print(f"[オンライン] 読みこみ: {type(e).__name__}: {e}", flush=True)
+
+
+def _saves(s):
+    """みらいすごろくの セーブ（名前 → {phase, data}）。はじめて 使う ときに スプレッドシートから 読む"""
+    if s["saves"] is None:
+        s["saves"] = {}
+        try:
+            for r in datastore.read(SAVE_TAB, SAVE_COLS, fresh=True):
+                try:
+                    s["saves"][r["名前"]] = json.loads(r.get("データ") or "{}")
+                except (ValueError, KeyError):
+                    continue
+        except Exception as e:
+            print(f"[オンライン] セーブ読みこみ: {type(e).__name__}: {e}", flush=True)
+    return s["saves"]
+
+
+def _phase(room):
+    try:
+        ph = int((room.get("opts") or {}).get("phase") or 1)
+    except (TypeError, ValueError):
+        ph = 1
+    return ph if ph in (1, 2, 3, 4) else 1
+
+
+def _fill_setup(s, room):
+    """えらんで いない 人は、つかえる セーブが あれば セーブで（なければ 画面の ルールが「おまかせ」の 設定に する）"""
+    if not GAMES[room["game"]].get("setup"):
+        return
+    ph, setup = _phase(room), room.setdefault("setup", {})
+    for p in list(setup):
+        if p not in room["players"] or (setup[p].get("mode") == "save" and int((setup[p].get("data") or {}).get("phase") or 0) != ph - 1):
+            setup.pop(p)
+    if ph == 1:
+        return
+    for p in _humans(room):
+        sv = _saves(s).get(p)
+        if p not in setup and sv and int(sv.get("phase") or 0) == ph - 1:
+            setup[p] = {"mode": "save", "data": sv}
 
 
 def _save(room):
@@ -119,6 +160,8 @@ def _public(room, me):
         "stamps": [x for x in (room.get("stamps") or []) if now - x["t"] < 6], "no": room.get("no", 1), "ver": room.get("ver", 0),
         "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
         "now": now, "started": room.get("started"), "prev": room.get("prev") or [], "chars": room.get("chars") or {},
+        "setup": room.get("setup") or {},
+        "lifesave": _saves(s).get(me) if GAMES[room["game"]].get("setup") else None,
     }
 
 
@@ -269,6 +312,27 @@ def act(me, a):
                 chars[me] = c
                 _touch(room, save=False)
             return rid, ""
+        if op == "setup" and room["status"] == "wait" and GAMES[room["game"]].get("setup"):
+            setup = room.setdefault("setup", {})
+            if a.get("mode") == "save":
+                sv = _saves(s).get(me)
+                if not sv or int(sv.get("phase") or 0) != _phase(room) - 1:
+                    return rid, "つかえる セーブが ありません"
+                setup[me] = {"mode": "save", "data": sv}
+            elif a.get("mode") == "preset" and isinstance(a.get("a"), dict):
+                setup[me] = {"mode": "preset", "a": {k: v for k, v in a["a"].items() if k in ("edu", "type", "work", "fam", "ret") and isinstance(v, (int, str))}}
+            _touch(room, save=False)
+            return rid, ""
+        if op == "lifesave" and GAMES[room["game"]].get("setup") and room["status"] in ("play", "end"):
+            d = a.get("data")
+            if isinstance(d, dict) and int(d.get("phase") or 0) in (1, 2, 3, 4) and len(json.dumps(d)) < 6000:
+                _saves(s)[me] = d
+                try:
+                    datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": me, "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                                                               "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
+                except Exception as e:
+                    print(f"[オンライン] セーブ: {type(e).__name__}: {e}", flush=True)
+            return rid, ""
         if op == "opts" and room["host"] == me and room["status"] == "wait":
             room["opts"] = a.get("opts") or {}
             _touch(room, save=False)
@@ -281,6 +345,7 @@ def act(me, a):
             if (room.get("opts") or {}).get("first") == "guest":     # 先手を あとから 入った 人に
                 room["players"] = room["players"][1:] + room["players"][:1]
             _set_order(room, a.get("order"))
+            _fill_setup(s, room)
             room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time(), live={}, prev=[])
             _touch(room)
             return rid, ""

@@ -202,6 +202,7 @@
           <div v-if="S.inviteOpen" class="chips">
             <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
             <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
+          <component v-if="G && G.waitView" :is="'w-' + S.room.game" :room="S.room" :me="S.me" :act="act"></component>
           <div v-if="S.meta[S.room.game] && S.meta[S.room.game].chars && window.LIFE_CHAR_PICKER" class="chrpick">
             <div class="h3s">キャラクターを えらんでね</div>
             <div class="chrgrid">
@@ -242,5 +243,6 @@
     </div>`,
   });
   for (const [k, g] of Object.entries(GAMES)) app.component("g-" + k, g.view);
+  for (const [k, g] of Object.entries(GAMES)) if (g.waitView) app.component("w-" + k, g.waitView);
   app.mount("#app");
 })();
