@@ -98,7 +98,11 @@
     for (const k of ["study", "skill", "fun", "mgr", "kids", "pets", "fame"]) me[k] = num(d[k], 0, 999);
     me.edu = num(d.edu, 0, 4); me.rank = num(d.rank, 0, 5); me.house = num(d.house, -1, HOUSES.length - 1);
     for (const k of ["free", "civil", "ceo", "married", "retired"]) me[k] = !!d[k];
-    me.job = d.job && typeof d.job.n === "string" ? J(String(d.job.n).slice(0, 20), num(d.job.s, 0, 200), String(d.job.e || "💼").slice(0, 4)) : null;
+    // しごとは 名前で パックから さがしなおす（肩書きの 種類 lad・できごと ev も もどる）
+    if (d.job && typeof d.job.n === "string") {
+      const n = String(d.job.n).slice(0, 20), known = [...JOBS, FREETER].find(j => j.n === n);
+      me.job = known || { ...J(n, num(d.job.s, 0, 200), String(d.job.e || "💼").slice(0, 4)), lad: LADDER[d.job.lad] ? d.job.lad : "company" };
+    } else me.job = null;
     me.hobbies = Array.isArray(d.hobbies) ? [...new Set(d.hobbies.map(Number).filter(i => i >= 0 && i < HOBBIES.length))] : [];
     me.hist = Array.isArray(d.hist) ? d.hist.slice(0, 4).map(h => ({ ph: num(h.ph, 1, 4), place: num(h.place, 1, 6), grow: num(h.grow, -99999, 99999), total: num(h.total, -99999, 99999) })) : [];
   }
@@ -972,7 +976,9 @@
           window.__lfSaved[key] = 1;
           props.act("lifesave", { data: saveOf(st.value, props.me) });
         }, { immediate: true });
-        return { PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
+        const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) });
+        return { PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1116,7 +1122,8 @@
               <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（お金 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
-            <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。下の「同じ メンバーで 第{{ PH + 1 }}期へ」で そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
+            <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
+            <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" @click="nextPhase">▶ 同じ メンバーで 第{{ PH + 1 }}期 {{ PHASES[PH + 1].n }}へ</button>
           </div>
         </div>
 
