@@ -454,3 +454,5 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .lfi-sub small{font-weight:600;margin-left:4px}
 .lf-sum{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line)}
 .lf-savenote{margin-top:8px;font-size:12px;background:#eef8ee;color:#2f6b35;border-radius:10px;padding:6px 10px}
+.lf-sq.c-n{background:#ffe9c7;border:2px solid #f2b440}.lf-legend .c-n{background:#ffe9c7}
+.lf-fame{color:#c88400;font-weight:800}

@@ -35,6 +35,7 @@ GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "daifugo": {"name": "大富豪", "min": 3, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True},
     # chars：待っている あいだに キャラクターを えらぶ（10体）
     # setup：みらいすごろくの 期（opts.phase）と、セーブで つづける／設定を えらぶ（room.setup）
+    # ほかの 時代の 版を 足す ときは、ここに 1行（例 "life_sengoku": {...同じ...}）と web/online/ に パックの js を 足す
     "life": {"name": "みらいすごろく", "min": 2, "max": 6, "turns": "none", "cpu": True, "lazy": True, "order": True, "chars": True, "setup": True},
 }
 CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖ロボE"]
@@ -85,6 +86,11 @@ def _saves(s):
     return s["saves"]
 
 
+def _skey(room, name):
+    """セーブの キー（現代版は 名前だけ。ほかの 版（戦国 など）は 名前@ゲーム）"""
+    return name if room["game"] == "life" else f"{name}@{room['game']}"
+
+
 def _phase(room):
     try:
         ph = int((room.get("opts") or {}).get("phase") or 1)
@@ -104,7 +110,7 @@ def _fill_setup(s, room):
     if ph == 1:
         return
     for p in _humans(room):
-        sv = _saves(s).get(p)
+        sv = _saves(s).get(_skey(room, p))
         if p not in setup and sv and int(sv.get("phase") or 0) == ph - 1:
             setup[p] = {"mode": "save", "data": sv}
 
@@ -161,7 +167,7 @@ def _public(room, me):
         "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
         "now": now, "started": room.get("started"), "prev": room.get("prev") or [], "chars": room.get("chars") or {},
         "setup": room.get("setup") or {},
-        "lifesave": _saves(s).get(me) if GAMES[room["game"]].get("setup") else None,
+        "lifesave": _saves(s).get(_skey(room, me)) if GAMES[room["game"]].get("setup") else None,
     }
 
 
@@ -314,21 +320,22 @@ def act(me, a):
             return rid, ""
         if op == "setup" and room["status"] == "wait" and GAMES[room["game"]].get("setup"):
             setup = room.setdefault("setup", {})
+            ok_keys = ("edu", "type", "work", "fam", "ret")
             if a.get("mode") == "save":
-                sv = _saves(s).get(me)
+                sv = _saves(s).get(_skey(room, me))
                 if not sv or int(sv.get("phase") or 0) != _phase(room) - 1:
                     return rid, "つかえる セーブが ありません"
                 setup[me] = {"mode": "save", "data": sv}
             elif a.get("mode") == "preset" and isinstance(a.get("a"), dict):
-                setup[me] = {"mode": "preset", "a": {k: v for k, v in a["a"].items() if k in ("edu", "type", "work", "fam", "ret") and isinstance(v, (int, str))}}
+                setup[me] = {"mode": "preset", "a": {k: v for k, v in a["a"].items() if k in ok_keys and isinstance(v, (int, str))}}
             _touch(room, save=False)
             return rid, ""
         if op == "lifesave" and GAMES[room["game"]].get("setup") and room["status"] in ("play", "end"):
             d = a.get("data")
             if isinstance(d, dict) and int(d.get("phase") or 0) in (1, 2, 3, 4) and len(json.dumps(d)) < 6000:
-                _saves(s)[me] = d
+                _saves(s)[_skey(room, me)] = d
                 try:
-                    datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": me, "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                    datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": _skey(room, me), "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
                                                                "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
                 except Exception as e:
                     print(f"[オンライン] セーブ: {type(e).__name__}: {e}", flush=True)
