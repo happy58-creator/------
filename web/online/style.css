@@ -283,3 +283,7 @@ body.full .lf-wover{position:fixed;border-radius:0}
 .lf-opt.dis{opacity:.45;text-decoration:line-through}
 .lf-sq.t-exam{background:#fff3c4;border:3px solid #e0a800}.lf-sq.t-study,.lf-sq.t-juku{background:#e5f1ff}.lf-sq.t-auto{background:#fff;border:3px dashed #2aa267}
 .lf-map{background:linear-gradient(180deg,#bfe6ff 0%,#dff3ff 8%,#e3f6d8 30%,#cdeab4 100%)}
+.lf-art{position:absolute;width:40px;height:40px;transform:translate(-50%,-50%);pointer-events:none;z-index:0}
+.lf-econ{display:inline-block;margin-right:8px;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800;background:#eef3f7;color:#4a5a6a}
+.lf-econ.up{background:#e3f7e8;color:#2a7a4a}.lf-econ.down{background:#eceaf2;color:#6a5a7a}
+.lf-sq.t-promo{background:#fff0f0;border:3px solid #e07070}.lf-sq.t-keiki{background:#eef3f7;border:3px solid #7a9ab8}
