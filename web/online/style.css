@@ -365,7 +365,7 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .person .p-arm-l{transform-origin:-17px 44px;animation:pp-sway 2.4s ease-in-out infinite}
 .person .p-arm-r{transform-origin:17px 44px;animation:pp-sway 2.4s ease-in-out infinite reverse}
 .person .p-leg-l{transform-origin:-9px 86px}.person .p-leg-r{transform-origin:9px 86px}
-.person .p-head{transform-origin:0 32px}
+.person .p-head,.person .p-hairback{transform-origin:0 32px}
 @keyframes pp-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
 @keyframes pp-sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
 @keyframes pp-walkA{0%,100%{transform:rotate(0)}50%{transform:rotate(-16deg)}}
@@ -385,7 +385,7 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .chr.cheer .person .p-arm-r{animation:pp-upR .3s ease-in-out 6}
 .chr.cheer .person .mo-n{display:none}.chr.cheer .person .mo-o{display:inline}
 /* しょんぼり：うつむく */
-.chr.sad .person .p-head{animation:pp-down .8s ease-out forwards}
+.chr.sad .person .p-head,.chr.sad .person .p-hairback{animation:pp-down .8s ease-out forwards}
 .chr.sad .person .p-arm-l,.chr.sad .person .p-arm-r{animation:pp-limp .5s forwards}
 .chr.sad .person .mo-n{display:none}.chr.sad .person .mo-s{display:inline}
 /* 手を ふる：えらぶ 画面で ゆびを のせた とき・自分の 番 */

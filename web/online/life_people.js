@@ -24,11 +24,11 @@
     calm: `<path d="M-19,-8 Q-13,-9 -7,-7" ${line("#3a2c28", 2.2)}/><path d="M7,-7 Q13,-9 19,-8" ${line("#3a2c28", 2.2)}/>`,
   };
   const MOUTH = `<g class="p-mouth"><path class="mo-n" d="M-5,19 Q0,23.5 5,19" ${line(O, 2)}/>
-    <path class="mo-o" d="M-6.5,18 Q0,29 6.5,18 Z" fill="#d0564c" stroke="${O}" stroke-width="1.6" stroke-linejoin="round"/>
-    <path class="mo-s" d="M-5,22.5 Q0,18.5 5,22.5" ${line(O, 2)}/></g>`;
+    <path class="mo-o" display="none" d="M-6.5,18 Q0,29 6.5,18 Z" fill="#d0564c" stroke="${O}" stroke-width="1.6" stroke-linejoin="round"/>
+    <path class="mo-s" display="none" d="M-5,22.5 Q0,18.5 5,22.5" ${line(O, 2)}/></g>`;
   function head(o) {
     const eyes = o.eyes === "smile" ? EYES.smile() : EYES.open(o.iris);
-    return `<g class="p-head">${o.backHair || ""}
+    return `<g class="p-head">
       <ellipse cx="-33" cy="7" rx="5.5" ry="7" ${st(SKIN)}/><ellipse cx="33" cy="7" rx="5.5" ry="7" ${st(SKIN)}/>
       <path d="M-33,-6 C-33,-38 33,-38 33,-6 C33,20 18,34 0,34 C-18,34 -33,20 -33,-6 Z" ${st(SKIN)}/>
       <ellipse cx="-22" cy="16" rx="5.5" ry="3.2" fill="${BLUSH}" opacity=".55"/><ellipse cx="22" cy="16" rx="5.5" ry="3.2" fill="${BLUSH}" opacity=".55"/>
@@ -59,7 +59,7 @@
             <g class="p-leg-r"><path d="${mir(leg)}" ${st(o.pants)}/>${extra && `<path d="${mir("M-17,108 L-3,108 L-3,127 L-17,127 Z")}" ${st(o.boots)}/>`}${cuff && `<path d="${mir("M-16.5,118 L-2.5,118 L-2.5,124 L-16.5,124 Z")}" ${st(o.cuffs, 1.8)}/>`}${shoe(mir(SH))}</g>`;
   }
   function person(o) {
-    return `<g class="p-all">${o.back || ""}${legs(o)}
+    return `<g class="p-all">${o.back || ""}${o.backHair ? `<g class="p-hairback">${o.backHair}</g>` : ""}${legs(o)}
       <g class="p-torso"><path d="${o.torso || TORSO}" ${st(o.top)}/>${o.chest || ""}</g>
       ${o.skirt ? `<path d="${o.skirt}" ${st(o.skirtColor)}/>${o.skirtDetail || ""}` : ""}
       ${arms(o)}
@@ -108,8 +108,8 @@
     top: "#2d3c5f", pants: "#28354f", shoe: "#1d1d22", cuff: "#f5f5f5", brows: "sharp",
     chest: `<path d="M-9,41 L0,64 L9,41 Z" ${st("#fafafa", 1.6)}/><path d="M-2.5,44 L2.5,44 L3.5,60 L0,65 L-3.5,60 Z" ${st("#b8323a", 1.5)}/>
       <path d="M-9,41 L-4,56 L-12,58" ${line("#1a2236", 1.6)}/><path d="M9,41 L4,56 L12,58" ${line("#1a2236", 1.6)}/><path d="M9,52 L15,51 L14.5,55 L9.5,56 Z" fill="#fff" stroke="${O}" stroke-width="1.2"/>`,
-    hair: `<path d="M-35,-4 C-38,-38 -14,-51 6,-49 C28,-47 40,-31 35,-4 C34,-18 30,-26 20,-28 C14,-37 -4,-37 -14,-31 C-24,-29 -32,-19 -35,-4 Z" ${st("#1f2430")}/>
-      <path d="M-14,-31 C-6,-43 14,-41 21,-29" ${line("#46506a", 2)}/>`,
+    hair: `<path d="M-36,4 C-40,-34 -18,-49 2,-48 C26,-47 40,-32 36,4 C34,-8 31,-16 27,-20 C16,-25 -2,-26 -14,-23 C-24,-20 -32,-12 -36,4 Z" ${st("#1f2430")}/>
+      <path d="M-22,-31 C-10,-42 12,-42 26,-31" ${line("#4a5570", 2)}/><path d="M-12,-26 C0,-35 16,-35 28,-25" ${line("#4a5570", 1.8)}/>`,
   }) });
   // ---- 女性・普通の人：茶色の ボブ・オレンジの ブラウス・青い スカート
   P.push({ id: 15, name: "はな", kind: "普通の人", svg: person({
@@ -156,8 +156,9 @@
     torso: "M-18,42 Q0,38 18,42 L21,84 Q0,87 -21,84 Z",
     chest: `<path d="M-8,41 L0,58 L8,41 Z" ${st("#fafafa", 1.6)}/><path d="M-8,41 L-3,58 L-11,62" ${line("#1a2236", 1.6)}/><path d="M8,41 L3,58 L11,62" ${line("#1a2236", 1.6)}/>
       <path d="M-9,42 Q0,50 9,42 L6,48 Q0,53 -6,48 Z" ${st("#c2392f", 1.5)}/><path d="M3,48 L12,60 L8,62 L1,51 Z" ${st("#c2392f", 1.4)}/><circle cx="1" cy="48" r="3" ${st("#c2392f", 1.4)}/>`,
-    hair: `<circle cx="0" cy="-47" r="11" ${st("#1f2430")}/>
-      <path d="M-35,0 C-38,-38 38,-38 35,0 C30,-20 14,-28 0,-26 C-14,-28 -30,-20 -35,0 Z" ${st("#1f2430")}/><path d="M-8,-36 Q0,-40 8,-36" ${line("#46506a", 1.6)}/>`,
+    hair: `<circle cx="0" cy="-50" r="12" ${st("#1f2430")}/><path d="M-9,-41 Q0,-37 9,-41" ${line("#46506a", 1.6)}/>
+      <path d="M-36,2 C-40,-38 -16,-47 0,-47 C16,-47 40,-38 36,2 C33,-14 22,-24 6,-24 C-4,-24 -12,-20 -18,-16 C-26,-14 -33,-8 -36,2 Z" ${st("#1f2430")}/>
+      <path d="M-16,-38 C-4,-42 10,-41 20,-35" ${line("#46506a", 1.6)}/>`,
   }) });
 
   const C = window.LIFE_CHARS, animalSvg = C.svg;
