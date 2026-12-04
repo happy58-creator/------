@@ -354,3 +354,4 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .lf-tipcard .btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 .lf-tiplist{display:flex;flex-wrap:wrap;gap:6px}
 .lf-iconbtn{border:1.5px solid var(--line);background:#fff;border-radius:10px;width:36px;height:36px;font-size:16px;cursor:pointer;flex:none}
+.lf-title{background:#fff1c9;color:#8a5a00;border-radius:999px;padding:0 6px;font-weight:800}
