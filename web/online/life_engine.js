@@ -133,12 +133,12 @@
       if (ph === 4 && a.ret === "retired") { me.retired = true; me.sal = Math.round(me.sal * 0.4) + 5; me.money += me.sal; }
     }
   }
-  // ---- 人物タイプ：くじで 5枚（部屋・回・名前で きまる）→ 1つ えらぶ → 学歴などは ゲームが きめる
+  // ---- 人物タイプ：くじで 3枚（部屋・回・名前で きまる）→ 1つ えらぶ → 学歴などは ゲームが きめる
   const hashStr = t => { let h = 2166136261; for (const ch of String(t)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
   function drawTypes(room, name) {
     const r = rng(hashStr(room.id + "|" + (room.no || 1) + "|" + name)), ids = ARCHETYPES.map((_, i) => i);
     for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    return ids.slice(0, 5);
+    return ids.slice(0, 3);
   }
   const wpick = (r, w) => { const ks = Object.keys(w), tot = ks.reduce((a, k) => a + w[k], 0); let x = r() * tot; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[0]; };
   const pointsOf = me => { const m0 = me.money - me.loan + (me.house >= 0 ? HOUSES[me.house].v : 0); const h = me.fun + me.kids * 3 + me.pets + (me.married ? 3 : 0) + me.hobbies.length + (me.house >= 0 ? 2 : 0);
@@ -779,7 +779,7 @@
           </template>
           <div v-else class="lfw-box" :class="{ on: mine && mine.mode === 'type' }">
             <b>🃏 人物タイプを 1つ えらぶ</b>
-            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}くじで 引いた 5枚から えらんでね。学歴・しごと・家族などは タイプに あわせて ゲームが きめるよ（はじまる ときに 発表）</small>
+            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}くじで 引いた 3枚から えらんでね。学歴・しごと・家族などは タイプに あわせて ゲームが きめるよ（はじまる ときに 発表）</small>
             <div class="lfw-types">
               <button v-for="c in cards" :key="c.i" class="lfw-type" :class="{ on: mine && mine.mode === 'type' && +mine.t === c.i }" @click="useType(c)">
                 <span class="e">{{ c.e }}</span><b>{{ c.n }}</b><small>{{ c.x }}</small><em>{{ strong(c) }}</em></button>
