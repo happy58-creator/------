@@ -348,7 +348,7 @@
     const players = room.players.map(p => p.name), n = players.length, seed = room.seed || 1;
     const info = Object.fromEntries(room.players.map(p => [p.name, p]));
     const used = new Set(Object.values(room.chars || {}).map(Number));
-    const freeChars = Array.from({ length: 10 }, (_, i) => i).filter(i => !used.has(i));
+    const freeChars = Array.from({ length: 20 }, (_, i) => i).filter(i => !used.has(i));
     const P = {};
     players.forEach((p, k) => {
       const c = (room.chars || {})[p];

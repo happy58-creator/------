@@ -355,3 +355,9 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .lf-tiplist{display:flex;flex-wrap:wrap;gap:6px}
 .lf-iconbtn{border:1.5px solid var(--line);background:#fff;border-radius:10px;width:36px;height:36px;font-size:16px;cursor:pointer;flex:none}
 .lf-title{background:#fff1c9;color:#8a5a00;border-radius:999px;padding:0 6px;font-weight:800}
+/* 人の キャラ：まばたきは 目の まんなかで、コマは 少し 大きく */
+.chr .eye,.chrsv .eye,.lf-av .eye{transform-box:fill-box;transform-origin:50% 50%}
+/* 人の キャラ（画像）*/
+.chr-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.lf-piece .chr:has(.chr-img){width:58px;height:60px;margin-left:-5px;margin-top:-12px}
+.chrgrid{grid-template-columns:repeat(5,1fr)}

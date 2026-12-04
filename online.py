@@ -265,7 +265,7 @@ def act(me, a):
         if op == "char" and room["status"] == "wait" and GAMES[room["game"]].get("chars"):
             c = a.get("c")
             chars = room.setdefault("chars", {})
-            if isinstance(c, int) and 0 <= c < 10 and c not in [v for k, v in chars.items() if k != me]:
+            if isinstance(c, int) and 0 <= c < 20 and c not in [v for k, v in chars.items() if k != me]:
                 chars[me] = c
                 _touch(room, save=False)
             return rid, ""
