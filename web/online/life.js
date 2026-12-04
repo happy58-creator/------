@@ -978,8 +978,9 @@
             freeTimer = setTimeout(() => { if (!wheel.val) { cancelAnimationFrame(raf); wheel.show = false; } }, 8000);
           }
         };
-        const hideWheel = ref(false), hideSheet = ref(false);
-        watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = false; hideSheet.value = false; });
+        // ルーレットは 自分で 🎡 ボタンを おした ときに 出す（それまでは 地図や 友だちの 位置を 見られる）
+        const hideWheel = ref(true), hideSheet = ref(false);
+        watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = true; hideSheet.value = false; });
         const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value);
         const pick = i => { if (pendMine.value) send({ k: "pick", i }); };
         // 分かれ道を えらぶ ときは、少し 引いて 両方の 道を 見せる
@@ -1218,11 +1219,11 @@
 
         <!-- 下の 操作バー -->
         <div class="lf-bar">
-          <span class="lf-stagechip">📍{{ stageName }}</span><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }} {{ st.econ.n }}</span>
+          <span class="lf-stagechip">📍{{ stageName }}</span><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }}<span class="lf-econ-n"> {{ st.econ.n }}</span></span>
           <b class="lf-turn">{{ turnText }}</b>
           <button class="lf-iconbtn" title="まめちしき" @click="tipList = true">📖</button>
           <button v-if="!st.over" class="lf-iconbtn" title="ここで おわる" @click="finishNow">⏹</button>
-          <button v-if="!busy && !st.over && myTurn && !st.pend" class="btn pri" @click="hideWheel = false">🎡 ルーレット</button>
+          <button v-if="!busy && !st.over && myTurn && !st.pend" class="lf-iconbtn lf-spinbtn" :class="{ go: hideWheel }" title="ルーレットを まわす" aria-label="ルーレットを まわす" @click="hideWheel = !hideWheel">🎡</button>
           <button v-else-if="pendMine && hideSheet" class="btn pri" @click="hideSheet = false">えらぶ</button>
         </div>
       </div>`,

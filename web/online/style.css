@@ -436,3 +436,9 @@ body.full .lf-mapwrap .lf-map{height:auto}
 @keyframes lfi-fall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:.9;transform:translateY(105vh) rotate(540deg)}}
 .lfi-skip{position:absolute;bottom:14px;right:16px;z-index:3;color:#2f5f2a;font-weight:700;opacity:.75}
 @media (prefers-reduced-motion:reduce){.lf-intro *{animation-duration:.01s!important;animation-delay:0s!important}}
+/* みらいすごろく：ルーレットボタン（アイコンだけ。自分の 番は ぷるぷる） */
+.lf-iconbtn.lf-spinbtn{width:46px;height:46px;font-size:24px;border:none;border-radius:50%;background:#ff7a59;box-shadow:0 3px 0 #c8502f;line-height:1}
+.lf-spinbtn.go{animation:lf-spin-call 1.2s ease-in-out infinite}
+@keyframes lf-spin-call{0%,100%{transform:scale(1)}50%{transform:scale(1.12) rotate(18deg);box-shadow:0 3px 0 #c8502f,0 0 0 7px rgba(255,122,89,.25)}}
+.lf-bar .lf-turn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:480px){.lf-bar{gap:5px;padding:6px 7px}.lf-econ-n{display:none}.lf-bar .lf-stagechip,.lf-bar .lf-econ{font-size:11px;padding:3px 6px}.lf-bar .lf-turn{font-size:13px}}
