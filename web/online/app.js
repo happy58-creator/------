@@ -222,15 +222,15 @@
         </div>
 
         <div v-else class="card game">
-          <component v-if="st" :is="'g-' + S.room.game" :room="S.room" :me="S.me" :st="st" :act="act"></component>
+          <component v-if="st" :key="S.room.id + '-' + S.room.no" :is="'g-' + S.room.game" :room="S.room" :me="S.me" :st="st" :act="act"></component>
           <div v-else class="note">読みこめませんでした</div>
         </div>
 
         <div v-if="S.room.status === 'end'" class="card result">
           <div class="res-h">{{ resultText }}</div>
           <div class="small">{{ S.room.result && S.room.result.text }}</div>
-          <template v-if="S.order && S.order.op === 'rematch'"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
-          <div v-else class="btns"><button class="btn pri" :disabled="S.busy" @click="begin('rematch')">もう一回</button><button class="btn" @click="send({ op: 'lobby' })">ロビーへ</button></div>
+          <template v-if="S.order && (S.order.op === 'rematch' || S.order.op === 'nextphase')"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
+          <div v-else class="btns"><button v-if="G && G.nextPhase && G.nextPhase(S.room)" class="btn pri" :disabled="S.busy" @click="begin('nextphase')">▶ {{ G.nextPhase(S.room) }}</button><button class="btn" :class="{ pri: !(G && G.nextPhase && G.nextPhase(S.room)) }" :disabled="S.busy" @click="begin('rematch')">もう一回</button><button class="btn" @click="send({ op: 'lobby' })">ロビーへ</button></div>
         </div>
 
         <div class="stampbar"><button v-for="s in S.stamps" :key="s" @click="act('stamp', { s })">{{ s }}</button></div>

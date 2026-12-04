@@ -367,6 +367,21 @@ def act(me, a):
                         seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
             _touch(room)
             return rid, ""
+        if op == "nextphase":      # 同じ メンバーで つぎの 期へ（みんなの セーブを つかう）
+            if room["status"] != "end" or not GAMES[room["game"]].get("setup") or _phase(room) >= 4:
+                return rid, ""
+            ph = _phase(room) + 1
+            wait_for = [p for p in _humans(room) if int((_saves(s).get(_skey(room, p)) or {}).get("phase") or 0) != ph - 1]
+            if wait_for:
+                return rid, f"{'・'.join(wait_for)} さんの セーブを 待っています。少し してから もう一度 おしてね"
+            room["opts"] = {**(room.get("opts") or {}), "phase": ph}
+            room["setup"] = {}
+            _fill_setup(s, room)
+            _set_order(room, a.get("order"))
+            room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1, prev=[],
+                        seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
+            _touch(room)
+            return rid, ""
         if op == "stamp":
             if a.get("s") in STAMPS:
                 room.setdefault("stamps", []).append({"by": me, "s": a["s"], "t": time.time()})

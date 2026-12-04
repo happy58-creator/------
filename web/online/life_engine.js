@@ -321,7 +321,7 @@
         case "chance": {
           const c = CARDS[Math.floor(rnd(seed, mi, 51) * CARDS.length)];
           if (c.opts) { pend = { kind: "chance", p, node: node.id, card: CARDS.indexOf(c), q: c.x, opts: c.opts.map(o => ({ l: o.l, sub: o.sub })) }; say(`🃏 チャンスカード「${c.t}」`); return true; }
-          applyFx(p, c.fx(me, rnd(seed, mi, 52)), out); out.msg = `🃏 チャンスカード「${c.t}」：` + out.msg; break;
+          { const before = out.msg; out.msg = ""; applyFx(p, c.fx(me, rnd(seed, mi, 52)), out); out.msg = (before ? before + "／" : "") + `🃏 チャンスカード「${c.t}」：` + out.msg; } break;
         }
         case "jobev": {
           const e = me.job && me.job.ev;
@@ -408,6 +408,8 @@
       me.pos = cur;
       return { at: cur, remain: left };
     }
+    // のこりを すすむ 前に「通った」きろくを 0に（メッセージが 2回 出ないように）
+    const fresh = out => Object.assign(out, { paid: 0, repaid: 0, studied: 0, promo: "", played: 0 });
     function arrive(p, res, mi, out) {
       const me = P[p], node = BOARD[res.at];
       if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}${U}` + (out.repaid ? `（ローン −${out.repaid}${U}）` : "");
@@ -432,7 +434,9 @@
         out.msg = (out.msg ? out.msg + "／" : "") + `${G.e} ${G.n} に ゴール！ ${order.length}ばんめ（ゴール ボーナス +${r.m}${U}${r.f ? `・たのしさ+${r.f}` : ""}・ゴール順 +${ob}${U}）`;
         return true;
       }
-      return !land(p, node, mi, out);
+      const wait = land(p, node, mi, out);
+      if (wait && pend) pend.remain = res.remain;           // 止まって えらぶ マス：えらんだ あと のこりの 数だけ すすむ
+      return !wait;
     }
     function choose(p, i, mi, out) {
       const me = P[p], k = pend.kind, o = pend.opts[i], node = BOARD[pend.node];
@@ -547,7 +551,7 @@
           if (node.l === "大学受験") rest.push({ l: "📚 浪人する", base: 100, rate: 100, pass: 3, fail: 3, cost: 0, ronin: 1, sub: "予備校で 1年 勉強して、もう一度 受ける" });
           out.exam = { l: o.l, rate, ok: false }; out.tip = "juken"; out.retry = 1;
           out.msg = `💧 ${o.l} は 不合格…（合格率 ${rate}%） → ほかの 学校も 受けられるよ`;
-          pend = { kind: "exam", p, node: node.id, opts: rest, failedL };
+          pend = { kind: "exam", p, node: node.id, opts: rest, failedL, remain: pend.remain };
           return true;
         }
       }
@@ -600,9 +604,15 @@
           if (o.fx === "ceo") me.ceo = true;
           pend = null;
           out.msg = `${o.l} を えらんだ` + (remain ? ` → のこり ${remain}マス すすむ` : "");
-          if (!remain || arrive(p, walk(p, remain, out, mi), mi, out)) nextTurn();
-        } else if (pend.kind === "exam") { if (!exam(p, d.i, mi, out)) nextTurn(); }
-        else { if (!choose(p, d.i, mi, out)) nextTurn(); }
+          if (!remain || arrive(p, walk(p, remain, fresh(out), mi), mi, out)) nextTurn();
+        } else {
+          const remain = pend.remain || 0;
+          const again = pend.kind === "exam" ? exam(p, d.i, mi, out) : choose(p, d.i, mi, out);
+          if (!again) {
+            if (remain && !me.done && !me.skip) { out.msg += ` → のこり ${remain}マス すすむ`; if (arrive(p, walk(p, remain, fresh(out), mi), mi, out)) nextTurn(); }
+            else nextTurn();
+          }
+        }
         ev.push(out); flushSkip();
       }
     });
@@ -686,6 +696,8 @@
     options: [{ key: "phase", label: "どの 期を あそぶ？", def: 1, choices: Object.keys(PHASES).map(Number).map(k => [k, "①②③④"[k - 1] + " " + PHASES[k].n]) }],
     chars: true,
     state: lifeState,
+    // おわった あと：同じ メンバーで つぎの 期へ（ボタンの 文字。つぎが ないときは 空）
+    nextPhase: room => { const ph = phaseOf(room); return PHASES[ph + 1] ? `同じ メンバーで 第${ph + 1}期 ${PHASES[ph + 1].n}へ` : ""; },
     // 待っている 部屋：期の えらびなおし・セーブで つづける か 設定を えらぶ か
     waitView: {
       props: ["room", "me", "act"],
@@ -700,8 +712,12 @@
         const setPhase = k => props.act("opts", { opts: { ...(props.room.opts || {}), phase: k } });
         const useSave = () => props.act("setup", { mode: "save" });
         const usePreset = () => props.act("setup", { mode: "preset", a: { ...ans } });
+        // セーブが ある ときは、さきに「セーブで つづける／最初から」を えらぶ
+        const pickNew = ref(!!(mine.value && mine.value.mode === "preset"));
+        const startNew = () => { pickNew.value = true; };
+        const back = () => { pickNew.value = false; };
         const who = computed(() => props.room.players.filter(p => !p.cpu).map(p => ({ n: p.name, s: (props.room.setup || {})[p.name] })));
-        return { ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU };
+        return { pickNew, startNew, back, ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU };
       },
       template: `
       <div class="lfw">
@@ -709,18 +725,23 @@
         <div class="chips"><button v-for="k in [1, 2, 3, 4]" :key="k" class="chip" :class="{ on: ph === k }" :disabled="!isHost" @click="setPhase(k)">{{ '①②③④'[k - 1] }} {{ PHASES[k].n }}</button></div>
         <small class="muted">{{ PHASES[ph].age }}{{ isHost ? '' : '（えらぶのは 部屋を つくった 人）' }}</small>
         <template v-if="ph > 1">
-          <div v-if="canSave" class="lfw-box" :class="{ on: mine && mine.mode === 'save' }">
-            <b>💾 セーブで つづける</b>
-            <small>第{{ save.phase }}期の おわり：{{ EDU[save.edu] }}・お金 {{ save.money }}${U}・{{ save.retired ? '年金ぐらし' : save.job ? save.job.n : 'しごと なし' }}・スキル {{ save.skill }}</small>
-            <button class="btn" :class="{ pri: !(mine && mine.mode === 'save') }" @click="useSave">{{ mine && mine.mode === 'save' ? '✅ セーブで 参加中' : 'セーブで 参加する' }}</button>
-          </div>
-          <div v-else class="muted small">第{{ ph - 1 }}期の セーブが ないので、設定を えらんで はじめてね</div>
-          <div class="lfw-box" :class="{ on: mine && mine.mode === 'preset' }">
+          <template v-if="canSave && !pickNew">
+            <div class="lfw-q">セーブデータが あります。どうやって はじめる？</div>
+            <div class="lfw-two">
+              <button class="lfw-big" :class="{ on: mine && mine.mode === 'save' }" @click="useSave">
+                <b>💾 セーブで つづける</b>
+                <small>第{{ save.phase }}期の おわり：{{ EDU[save.edu] }}・お金 {{ save.money }}${U}・{{ save.retired ? '年金ぐらし' : save.job ? save.job.n : 'しごと なし' }}・学問 {{ save.study }}・スキル {{ save.skill }}・名声 {{ save.fame || 0 }}</small>
+                <em v-if="mine && mine.mode === 'save'">✅ これで 参加中</em></button>
+              <button class="lfw-big" @click="startNew"><b>🆕 最初から</b><small>設定を えらんで「ふつう」の ステータスから</small></button>
+            </div>
+          </template>
+          <div v-else class="lfw-box" :class="{ on: mine && mine.mode === 'preset' }">
             <b>🎛️ 設定を えらんで はじめる</b>
-            <small>えらんだ 設定の「ふつう（ロボで たくさん あそんだ 結果の 中央値）」から スタート</small>
+            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、設定を えらんでね。' }}えらんだ 設定の「ふつう（ロボで たくさん あそんだ 結果の 中央値）」から スタート</small>
             <div v-for="k in SETUP_FOR[ph]" :key="k" class="opt"><span>{{ SETUP_Q[k].q }}</span>
               <div class="chips"><button v-for="o in SETUP_Q[k].o" :key="o[0]" class="chip" :class="{ on: ans[k] === o[0] }" @click="ans[k] = o[0]">{{ o[1] }}</button></div></div>
             <button class="btn" :class="{ pri: !(mine && mine.mode === 'preset') }" @click="usePreset">{{ mine && mine.mode === 'preset' ? '✅ この 設定に かえる' : 'この 設定で 参加する' }}</button>
+            <button v-if="canSave" class="lf-peek" @click="back">← セーブで つづける ほうに もどる</button>
           </div>
           <div class="lfw-who"><span v-for="w in who" :key="w.n">{{ w.n }}：{{ w.s ? (w.s.mode === 'save' ? '💾 セーブ' : '🎛️ 設定') : 'まだ（おまかせ）' }}</span></div>
         </template>
@@ -1095,7 +1116,7 @@
               <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（お金 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
-            <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。「第{{ PH + 1 }}期」の 部屋を つくると、つづきから あそべます</div>
+            <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。下の「同じ メンバーで 第{{ PH + 1 }}期へ」で そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
           </div>
         </div>
 
