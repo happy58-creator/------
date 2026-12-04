@@ -376,7 +376,7 @@
             opts = [...jobs.map(j => { const s = salFor(me, j); return { l: `${j.e} ${j.n}`, sub: `給料 ${s}万円${s > me.sal ? "（アップ）" : "（ダウン）"}`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }];
           } else if (kind === "exam") {
             opts = v.map(o => { const r = passRate(o, me), dis = (o.need || 0) > me.edu;
-              return { ...o, rate: r, dis, sub: dis ? `${EDU[o.need]}が 必要です` : (o.base >= 100 ? "" : `合格率 ${r}%（学力 ${me.study}）・`) + (o.cost ? `合格したら ${o.cost}万円（落ちたら ${Math.ceil(o.cost / 4)}万円）・` : "") + (o.sub || "") }; });
+              return { ...o, rate: r, dis, sub: dis ? `${EDU[o.need]}が 必要です` : (o.base >= 100 ? "" : `いまの 学力 ${me.study}・`) + (o.cost ? `合格したら ${o.cost}万円（落ちたら ${Math.ceil(o.cost / 4)}万円）・` : "") + (o.sub || "") }; });
           } else if (kind === "juku") opts = [{ l: `✏️ かよう（${v}万円）`, sub: "学力+2", j: 1 }, { l: "かよわない" }];
           else if (kind === "marry") opts = [{ l: "💍 結婚する", sub: "式 −20万円・みんなから 5万円ずつ・たのしさ+5" }, { l: "🙂 まだ しない" }];
           else if (kind === "house") {
@@ -603,40 +603,61 @@
     [106, 120, ["flag", "flower", "tree", "pine", "house"]],
   ];
   // ---------------------------------------------------------------- 画面
-  // 分かれ道は 上下に ひろく（レーンの あいだ 150px）。マスの よこの あいだも ひろめ
-  const COLW = 104, LANE = 150, PAD = 70, MID = 640;
-  const posOf = id => { const nd = BOARD[id]; return { x: PAD + nd.col * COLW, y: MID + nd.lane * LANE }; };
-  const WORLD_W = PAD * 2 + Math.max(...BOARD.map(n => n.col)) * COLW, WORLD_H = MID * 2;
-  // コースの 横に、ときどき 小さな 絵を おく（ほかの マスや 線に かからない ところだけ）
-  const DECOR = (() => {
-    const r = rng(20261204), out = [], pts = BOARD.map(nd => posOf(nd.id));
-    BOARD.forEach((nd, k) => {
-      if (k % 2 || r() < 0.35) return;
-      const q = posOf(nd.id), th = DECOR_THEMES.find(t => nd.col >= t[0] - 0.5 && nd.col <= t[1] + 0.5) || DECOR_THEMES[0];
-      for (const dy of r() < 0.5 ? [-62, 62] : [62, -62]) {
-        const x = q.x + (r() - 0.5) * 20, y = q.y + dy;
-        if (y < 30 || y > WORLD_H - 20 || pts.some(o => Math.abs(o.x - x) < 56 && Math.abs(o.y - y) < 56) || out.some(o => Math.abs(o.x - x) < 44 && Math.abs(o.y - y) < 44)) continue;
-        out.push({ x, y, a: th[2][Math.floor(r() * th[2].length)] }); break;
+  // 横長の 画面では 左→右、スマホを 縦に 持つと 上→下 に すすむ（同じ 盤を 回して つかう）
+  const SQ = 76, STEP = 112, GAP = 118, PAD = 90;
+  const MAXLANE = Math.max(...BOARD.map(n => Math.abs(n.lane))), MAXCOL = Math.max(...BOARD.map(n => n.col));
+  const CAT = { money: "m", allget: "m", allpay: "m", retire: "m", freework: "m", invest: "m",
+                quiz: "s", study: "s", juku: "s", skill: "s", cert: "s",
+                fun: "f", hobby: "f", hbonus: "f", casino: "f", lottery: "f", horse: "f",
+                pay: "w", job: "w", promote: "w", mgr: "w", offer: "w", change: "w", keiki: "w", adv: "w",
+                marry: "l", baby: "l", house: "l", kids: "l",
+                exam: "x", fork: "x", promo: "x", auto: "x", start: "g", goal: "g" };
+  const LEGEND = [["m", "お金"], ["s", "勉強・スキル"], ["f", "あそび・趣味"], ["w", "しごと"], ["l", "家族・家"], ["x", "受験・分かれ道"]];
+  const BAND_COLORS = ["#e6f4ff", "#eaf7ea", "#fff6e3", "#f1ecff", "#ffeef2", "#e9f6ef", "#fff9e0", "#fff1d6"];
+  function makeLayout(vert) {
+    const mid = MAXLANE * GAP + PAD;
+    const AC = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
+    const aOf = id => PAD + BOARD[id].col * STEP, cOf = id => mid + BOARD[id].lane * GAP;
+    const pos = id => AC(aOf(id), cOf(id));
+    const along = PAD * 2 + MAXCOL * STEP, across = mid * 2;
+    const W = vert ? across : along, H = vert ? along : across;
+    // ステージの 帯
+    const bands = STAGES.map(([id, l], k) => {
+      const a0 = aOf(id) - STEP / 2, a1 = k + 1 < STAGES.length ? aOf(STAGES[k + 1][0]) - STEP / 2 : along;
+      const r = vert ? { left: 0, top: a0, width: W, height: a1 - a0 } : { left: a0, top: 0, width: a1 - a0, height: H };
+      return { l, c: BAND_COLORS[k % BAND_COLORS.length], s: Object.fromEntries(Object.entries(r).map(([k2, v]) => [k2, v + "px"])) };
+    });
+    // 道：同じ レーンを つなぐ 道・分かれ道の ななめの 道・コースを またぐ「わき道」（点線）＋ 交わる ところに 小さな 橋
+    const E = BOARD.flatMap(n => n.next.map(m => ({ a: n.id, b: m, a1: aOf(n.id), c1: cOf(n.id), a2: aOf(m), c2: cOf(m) })));
+    const roadAt = (a, c) => E.some(e => Math.abs(e.c1 - c) < 1 && Math.abs(e.c2 - c) < 1 && Math.min(e.a1, e.a2) < a && Math.max(e.a1, e.a2) > a);
+    const lanesBetween = (c1, c2) => { const out = []; for (let L = -MAXLANE; L <= MAXLANE + 1e-6; L += 0.5) { const c = mid + L * GAP; if (c > Math.min(c1, c2) + 1 && c < Math.max(c1, c2) - 1) out.push(c); } return out; };
+    const roads = [], paths = [], bridges = [];
+    let k = 0;
+    for (const e of E) {
+      const crosses = Math.abs(e.c2 - e.c1) > 1 && lanesBetween(e.c1, e.c2).some(c => roadAt(e.a1 + (e.a2 - e.a1) * Math.abs((c - e.c1) / (e.c2 - e.c1)), c));
+      if (!crosses) { const p = AC(e.a1, e.c1), q = AC(e.a2, e.c2); roads.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y }); continue; }
+      // マスの すきま（列と 列の あいだ）を 通る わき道
+      const am = e.a1 + STEP / 2 + ((k++ % 3) - 1) * 8;
+      const pts = [AC(e.a1, e.c1), AC(am, e.c1), AC(am, e.c2), AC(e.a2, e.c2)];
+      paths.push(pts.map(p => `${p.x},${p.y}`).join(" "));
+      for (const c of lanesBetween(e.c1, e.c2)) if (roadAt(am, c)) bridges.push({ ...AC(am, c), rot: vert ? 90 : 0 });
+    }
+    // コースの 横の かざり
+    const decor = [], pts = BOARD.map(nd => pos(nd.id)), r = rng(20261204);
+    BOARD.forEach((nd, i) => {
+      if (i % 2 || r() < 0.35) return;
+      const th = DECOR_THEMES.find(t => nd.col >= t[0] - 0.5 && nd.col <= t[1] + 0.5) || DECOR_THEMES[0];
+      for (const dc of r() < 0.5 ? [-1, 1] : [1, -1]) {
+        const q = AC(aOf(nd.id) + (r() - 0.5) * 16, cOf(nd.id) + dc * (SQ / 2 + 28));
+        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || pts.some(o => Math.abs(o.x - q.x) < 58 && Math.abs(o.y - q.y) < 58) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
+        decor.push({ ...q, a: th[2][Math.floor(r() * th[2].length)] }); break;
       }
     });
-    return out;
-  })();
+    return { vert, pos, W, H, bands, roads, paths, bridges, decor };
+  }
+  const LAYOUT = { h: makeLayout(false), v: makeLayout(true) };
   const artSvg = a => `<svg viewBox="0 0 40 40" width="40" height="40">${ART[a]}</svg>`;
-  const STAGE_LABELS = STAGES.map(([id, l]) => ({ l, x: posOf(id).x - 30 }));
-  const EDGES = BOARD.flatMap(n => n.next.map(m => { const a = posOf(n.id), b = posOf(m); return { a: n.id, b: m, x1: a.x, y1: a.y, x2: b.x, y2: b.y }; }));
-  const cross = (e, f) => {                       // 線分 e と f が まじわるか（はしっこを 共有する ものは のぞく）
-    if (e.a === f.a || e.a === f.b || e.b === f.a || e.b === f.b) return false;
-    const d = (x1, y1, x2, y2, x3, y3) => (x2 - x1) * (y3 - y1) - (y2 - y1) * (x3 - x1);
-    return d(e.x1, e.y1, e.x2, e.y2, f.x1, f.y1) * d(e.x1, e.y1, e.x2, e.y2, f.x2, f.y2) < 0 && d(f.x1, f.y1, f.x2, f.y2, e.x1, e.y1) * d(f.x1, f.y1, f.x2, f.y2, e.x2, e.y2) < 0;
-  };
-  // ほかの コースを またぐ 道は、列と 列の あいだ（マスの すきま）に まっすぐ 縦の 橋を かける
-  const crossing = EDGES.filter(e => Math.abs(e.y2 - e.y1) > 40 && EDGES.some(f => f !== e && cross(e, f)));
-  const LINES = EDGES.filter(e => !crossing.includes(e));
-  const BRIDGES = crossing.map((e, k) => {
-    const xm = e.x1 + COLW / 2 + ((k % 3) - 1) * 11;
-    LINES.push({ x1: e.x1, y1: e.y1, x2: xm, y2: e.y1 }, { x1: xm, y1: e.y2, x2: e.x2, y2: e.y2 });
-    return { x1: xm, y1: e.y1, x2: xm, y2: e.y2, r1: [xm - 9, e.y1, xm - 9, e.y2], r2: [xm + 9, e.y1, xm + 9, e.y2] };
-  });
+  const CHR_COLORS = ["#e0533d", "#2f7ae5", "#2aa267", "#d6941b", "#8a4fd8", "#e04f9a"];
 
   const life = {
     name: "みらいすごろく", emoji: "🎲", desc: "中学生から スタート。受験・しごと・転職・独立・結婚・家（ローン）・趣味・かけごと…。生き方で ゴールも かわる！（40分くらい）",
@@ -648,18 +669,44 @@
       setup(props) {
         const st = computed(() => props.st);
         const map = ref(null);
+        // ---- 向き（縦長なら 上→下）と ズーム ----
+        const vert = ref(window.innerHeight > window.innerWidth * 1.1);
+        const L = computed(() => vert.value ? LAYOUT.v : LAYOUT.h);
+        const zoom = ref(window.innerWidth < 700 ? 0.72 : 0.9);
+        const clampZ = z => Math.max(0.08, Math.min(1.6, z));
+        function camera(id, smooth = true) {
+          const el = map.value; if (!el || id === undefined) return;
+          const p = L.value.pos(id), z = zoom.value;
+          el.scrollTo({ left: Math.max(0, p.x * z - el.clientWidth / 2), top: Math.max(0, p.y * z - el.clientHeight / 2), behavior: smooth ? "smooth" : "auto" });
+        }
+        function setZoom(z, keepId) {
+          const el = map.value; const old = zoom.value; z = clampZ(z);
+          if (!el) { zoom.value = z; return; }
+          const cx = (el.scrollLeft + el.clientWidth / 2) / old, cy = (el.scrollTop + el.clientHeight / 2) / old;
+          zoom.value = z;
+          nextTick(() => { if (keepId !== undefined) camera(keepId, false); else el.scrollTo({ left: cx * z - el.clientWidth / 2, top: cy * z - el.clientHeight / 2 }); });
+        }
+        const fitAll = () => { const el = map.value; if (!el) return; setZoom(Math.min(el.clientWidth / L.value.W, el.clientHeight / L.value.H)); };
+        const onResize = () => {
+          const v = window.innerHeight > window.innerWidth * 1.1;
+          if (v !== vert.value) { vert.value = v; nextTick(() => camera(st.value.turn ? st.value.P[st.value.turn].pos : 0, false)); }
+        };
+        window.addEventListener("resize", onResize);
+        // ピンチで ズーム（2本ゆび）・Ctrl＋ホイール
+        let pinch = null;
+        const touchDist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+        const onTouchStart = e => { if (e.touches.length === 2) pinch = { d: touchDist(e.touches), z: zoom.value }; };
+        const onTouchMove = e => { if (pinch && e.touches.length === 2) { e.preventDefault(); setZoom(pinch.z * touchDist(e.touches) / pinch.d); } };
+        const onTouchEnd = () => { pinch = null; };
+        const onWheel = e => { if (e.ctrlKey) { e.preventDefault(); setZoom(zoom.value * (e.deltaY < 0 ? 1.1 : 0.9)); } };
+        Vue.onUnmounted(() => window.removeEventListener("resize", onResize));
+
         // ---- アニメーション（サーバーの 手が ふえたら じゅんばんに 見せる）----
         const disp = reactive({}), mood = reactive({}), hop = reactive({});
         const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0, trans: false, who: "", out: false });
         let seen = -1, queue = [], running = false;
         const sleep = ms => new Promise(r => setTimeout(r, ms));
-        function camera(id, smooth = true) {
-          const el = map.value; if (!el || id === undefined) return;
-          const p = posOf(id);
-          el.scrollTo({ left: Math.max(0, p.x - el.clientWidth / 2), top: Math.max(0, p.y - el.clientHeight / 2), behavior: smooth ? "smooth" : "auto" });
-        }
-        // ---- 真ん中の 大きな ルーレット ----
-        // 自分が おしたら すぐ 回りはじめる（結果が とどくまで 空回り）→ とどいたら ゆっくり 止まる
+        // ---- 真ん中の 大きな ルーレット（1タップ目で 回る、2タップ目で ゆっくり 止まる）----
         let raf = 0, freeTimer = 0;
         function freeSpin(who, hold) {
           wheel.show = true; wheel.out = false; wheel.val = 0; wheel.trans = false; wheel.who = who;
@@ -668,10 +715,10 @@
           const step = t => { wheel.deg += (t - last) * 0.9; last = t; raf = requestAnimationFrame(step); };
           raf = requestAnimationFrame(step);
           clearTimeout(freeTimer);
-          if (!hold) freeTimer = setTimeout(() => { if (!wheel.val) { cancelAnimationFrame(raf); wheel.show = false; } }, 8000);   // とどかなかった とき
+          if (!hold) freeTimer = setTimeout(() => { if (!wheel.val) { cancelAnimationFrame(raf); wheel.show = false; } }, 8000);
         }
         async function spinWheel(v, who) {
-          if (!wheel.show || wheel.val) { freeSpin(who); await sleep(350); }   // ほかの 人の 番：ここで 回しはじめる
+          if (!wheel.show || wheel.val) { freeSpin(who); await sleep(350); }
           cancelAnimationFrame(raf); clearTimeout(freeTimer);
           wheel.who = who;
           await nextTick();
@@ -687,13 +734,11 @@
           while (queue.length) {
             const e = queue.shift();
             if (e.roll) await spinWheel(e.roll, e.by);
-            else if (e.path.length) {                                   // 分かれ道を えらんで のこりを すすむ
-              pop.value = { by: e.by, msg: e.msg.split("／")[0], delta: {} }; await sleep(1100); pop.value = null;
-            }
+            else if (e.path.length) { pop.value = { by: e.by, msg: e.msg.split("／")[0], delta: {} }; await sleep(1100); pop.value = null; }
             for (const id of e.path) { disp[e.by] = id; hop[e.by] = (hop[e.by] || 0) + 1; camera(id); await sleep(330); }
             const d = e.delta[e.by] || 0;
             mood[e.by] = d > 0 || e.ok ? "cheer" : d < 0 || e.ok === false ? "sad" : "";
-            // クイズは、こたえた 人いがいには 正解か どうかだけ 見せる
+            // クイズは、こたえた 人いがいには 正解か どうかだけ
             pop.value = { by: e.by, msg: e.by === props.me || !e.pub ? e.msg : e.pub, delta: e.delta, roll2: e.roll2, q: e.by === props.me ? e.q : "" };
             await sleep(e.k === "pick" ? 2200 : 1900);
             mood[e.by] = ""; pop.value = null;
@@ -702,11 +747,11 @@
           if (st.value.turn) camera(st.value.P[st.value.turn].pos);
         }
         watch(() => st.value.ev.length, (n) => {
-          if (seen < 0) {                                             // はじめて ひらいた とき：今の 場所に おく
+          if (seen < 0) {
             for (const p of st.value.players) disp[p] = st.value.P[p].pos;
             seen = n; nextTick(() => camera(st.value.turn ? st.value.P[st.value.turn].pos : 0, false)); return;
           }
-          if (n < seen) { seen = n; for (const p of st.value.players) disp[p] = st.value.P[p].pos; return; }   // もう一回
+          if (n < seen) { seen = n; for (const p of st.value.players) disp[p] = st.value.P[p].pos; return; }
           queue.push(...st.value.ev.slice(seen)); seen = n; run();
         }, { immediate: true });
 
@@ -716,17 +761,39 @@
         const armed = ref(false);
         const spin = () => {
           if (!myTurn.value || st.value.pend) return;
-          if (!wheel.show) { freeSpin(props.me, true); armed.value = true; return; }        // 1タップ目：回しはじめる
-          if (armed.value) {                                                              // 2タップ目：ゆっくり 止まる
+          if (!wheel.show) { freeSpin(props.me, true); armed.value = true; return; }
+          if (armed.value) {
             armed.value = false; send({ k: "spin" });
             freeTimer = setTimeout(() => { if (!wheel.val) { cancelAnimationFrame(raf); wheel.show = false; } }, 8000);
           }
         };
-        // 自分の 番に なったら、真ん中に ルーレットを 出して「タップして 回そう」（盤面を 見たい ときは しまえる）
-        const hideWheel = ref(false);
-        watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = false; });
+        const hideWheel = ref(false), hideSheet = ref(false);
+        watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = false; hideSheet.value = false; });
         const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value);
         const pick = i => { if (pendMine.value) send({ k: "pick", i }); };
+        // 分かれ道を えらぶ ときは、少し 引いて 両方の 道を 見せる
+        let zBefore = null;
+        watch(() => pendMine.value && st.value.pend && st.value.pend.kind === "fork" ? st.value.pend.node : -1, (node) => {
+          if (node >= 0) { zBefore = zoom.value; setZoom(Math.min(zoom.value, 0.5), node); }
+          else if (zBefore !== null) { const z = zBefore; zBefore = null; setZoom(z, st.value.P[props.me] ? st.value.P[props.me].pos : undefined); }
+        });
+
+        // ---- 自分の 番：1〜6で とまる マスに 数字（分かれ道の 手前で 止まる ことも 見せる）----
+        const reach = computed(() => {
+          const out = {};
+          if (!myTurn.value || st.value.pend) return out;
+          const me = st.value.P[props.me]; let cur = me.pos;
+          for (let s = 1; s <= 6; s++) {
+            const nd = BOARD[cur];
+            let bi = nd.next.length > 1 ? me.branch[cur] : 0;
+            if (bi === undefined && nd.t === "promo") bi = 0;
+            if (bi === undefined) { out[cur] = out[cur] || "stop"; break; }
+            const nx = nd.next[bi]; if (nx === undefined) break;
+            cur = nx; out[cur] = s;
+            if (BOARD[cur].stop) break;
+          }
+          return out;
+        });
 
         // ---- ロボ ----
         const { isCpu } = useCpu(props, st, (s, who) => {
@@ -737,14 +804,14 @@
           const R = Math.random();
           let i = pd.opts.length - 1;
           switch (pd.kind) {
-            case "job": i = 0; { let b = -1; pd.opts.forEach((o, k) => { if (o.job.s > b) { b = o.job.s; i = k; } }); } break;
+            case "job": i = 0; { let b = -1; pd.opts.forEach((o, k) => { if (o.s > b) { b = o.s; i = k; } }); } break;
             case "fork": if (pd.opts[0].goal) { const v = o => { const r = GOALS[o.goal].b(me); return r.m + r.f * 10; }; i = v(pd.opts[0]) >= v(pd.opts[1]) ? 0 : 1; } else i = Math.floor(R * pd.opts.length); break;
-            case "exam": { i = pd.opts.length - 1; for (let k = 0; k < pd.opts.length; k++) { const o = pd.opts[k]; if (o.base < 100 && o.rate >= 55 && o.cost <= me.money + 120) { i = k; break; } } if (pd.opts.length === 2 && pd.opts[0].rate < 40) i = 1; break; }
+            case "exam": { i = pd.opts.length - 1; for (let k = 0; k < pd.opts.length; k++) { const o = pd.opts[k]; if (!o.dis && o.base < 100 && o.rate >= 55 && o.cost <= me.money + 120) { i = k; break; } } if (pd.opts.length === 2 && (pd.opts[0].rate < 40 || pd.opts[0].dis)) i = 1; break; }
             case "juku": i = me.money > BOARD[pd.node].v + 5 && R < 0.7 ? 0 : 1; break;
             case "ryunen": i = R < 0.8 ? 0 : 1; break;
             case "rehire": { i = 0; let b = -1; pd.opts.forEach((o, k) => { if (o.s > b) { b = o.s; i = k; } }); break; }
             case "offer": i = R < 0.85 ? 0 : pd.opts.length - 1; break;
-            case "change": { i = pd.opts.length - 1; let b = me.sal + 2; pd.opts.forEach((o, k) => { if (o.job && o.job.s > b) { b = o.job.s; i = k; } }); break; }
+            case "change": { i = pd.opts.length - 1; let b = me.sal + 2; pd.opts.forEach((o, k) => { if (o.job && o.s > b) { b = o.s; i = k; } }); break; }
             case "marry": i = R < 0.8 ? 0 : 1; break;
             case "house": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && !o.dis && HOUSES[o.i].p <= me.money + me.sal * 5 && HOUSES[o.i].p > best) { best = HOUSES[o.i].p; i = k; } }); break; }
             case "hobby": i = me.money > BOARD[pd.node].v + 20 && R < 0.7 ? 0 : pd.opts.length - 1; break;
@@ -757,95 +824,161 @@
           return { d: { k: "pick", i }, save };
         }, [1600, 2400]);
 
-        const CHARS = CH.list;
+        // ---- 表示 ----
         const chrSvg = id => CH.svg(id);
-        const seat = p => st.value.players.indexOf(p);
+        const colorOf = p => CHR_COLORS[st.value.players.indexOf(p) % CHR_COLORS.length];
         const pieceStyle = p => {
-          const id = disp[p] ?? 0, q = posOf(id);
+          const id = disp[p] ?? 0, q = L.value.pos(id);
           const same = st.value.players.filter(x => (disp[x] ?? 0) === id), k = same.indexOf(p), m = same.length;
-          const dx = m > 1 ? (k - (m - 1) / 2) * 22 : 0;
-          return { left: q.x - 24 + dx + "px", top: q.y - 58 - (k % 2) * 6 + "px", zIndex: 10 + k };
+          const dx = m > 1 ? (k - (m - 1) / 2) * 20 : 0;
+          return { left: q.x - 24 + dx + "px", top: q.y - 66 - (k % 2) * 6 + "px", zIndex: 10 + k };
         };
-        const sqStyle = nd => { const q = posOf(nd.id); return { left: q.x - 32 + "px", top: q.y - 32 + "px" }; };
-        const stageOf = id => { let s = STAGES[0][1]; for (const [i, l] of STAGES) if (id >= i && BOARD[id].lane === 0) s = l; return s; };
-        const jobText = me => (me.job ? `${me.job.e}${me.free ? "フリー" : me.civil ? "公務員" : ""}${me.job.n}（${me.sal}万）・${EDU[me.edu]}` : me.pos < 12 ? "🎒中学生" : `🎒学生（${EDU[me.edu]}）`);
-        const statText = me => `📚学力${me.study}` + (!me.job ? ` 🎮あそび${me.play}${me.play > me.study / 2 ? "⚠️" : ""}` : "") + ` 🛠️スキル${me.skill}` + (me.loan ? ` 🏦ローン${me.loan}` : "");
+        const sqStyle = nd => { const q = L.value.pos(nd.id); return { left: q.x - SQ / 2 + "px", top: q.y - SQ / 2 + "px" }; };
+        const jobText = me => (me.job ? `${me.job.e}${me.free ? "フリー" : me.civil ? "公務員" : ""}${me.job.n}（${me.sal}万）` : me.pos < 12 ? "🎒中学生" : "🎒学生");
         const turnText = computed(() => {
           const s = st.value;
           if (s.over) return "全員 ゴール！";
           if (busy.value) return "…";
           const who = s.turn === props.me ? "あなた" : s.turn + " さん";
-          if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : s.pend.kind === "exam" ? "どこを 受ける？（合格率を 見て えらぼう）" : "えらんでね")
+          if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : s.pend.kind === "exam" ? "どこを 受ける？" : "えらんでね")
                                                    : s.pend.kind === "quiz" ? `${who}が クイズに 挑戦中…` : `${who}が えらんでいます…`;
-          return s.turn === props.me ? "あなたの 番！ ルーレットを 回そう" : `${who}の 番`;
+          return s.turn === props.me ? "あなたの 番！" : `${who}の 番`;
         });
-        const nodeTitle = nd => nd.x;
+        const detail = ref("");
+        const legend = ref(false);
+        // 全体マップ（右上）
+        const mini = computed(() => {
+          const Lv = L.value, w = Lv.vert ? 60 : 200, h = Lv.vert ? 200 : 60;
+          return { sx: w / Lv.W, sy: h / Lv.H, w, h };
+        });
+        function miniJump(e) {
+          const el = map.value, r = e.currentTarget.getBoundingClientRect(), m = mini.value, z = zoom.value;
+          const x = (e.clientX - r.left) / m.sx, y = (e.clientY - r.top) / m.sy;
+          el.scrollTo({ left: x * z - el.clientWidth / 2, top: y * z - el.clientHeight / 2, behavior: "smooth" });
+        }
         const fmt = yen;
-        return { st, map, disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, myTurn, pendMine, spin, pick, isCpu, CHARS, chrSvg, seat, pieceStyle, sqStyle,
-                 BOARD, ICON, goalIcon, LINES, BRIDGES, WORLD_W, WORLD_H, jobText, statText, turnText, nodeTitle, fmt, HOBBIES, HOUSES, stageOf, DECOR, STAGE_LABELS, GOALS, artSvg };
+        const stageName = computed(() => { const me = st.value.P[props.me]; if (!me) return ""; let n = STAGES[0][1]; for (const [id, l] of STAGES) if ((disp[props.me] ?? me.pos) >= id) n = l; return n; });
+        return { stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+                 disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
+                 chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
+                 BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
       },
       template: `
-      <div class="lf">
+      <div class="lf" :class="{ vert }">
+        <!-- 人：小さな チップ（タップで くわしく）-->
         <div class="lf-ps">
-          <div v-for="p in st.players" :key="p" class="lf-p" :class="{ turn: st.turn === p && !st.over, me: p === me, done: st.P[p].done }">
-            <div class="lf-av" v-html="chrSvg(st.P[p].chr)"></div>
-            <div class="lf-pi"><b>{{ p === me ? 'あなた' : p }}</b>
-              <span class="lf-money" :class="{ neg: st.P[p].money < 0 }">{{ fmt(st.P[p].money) }}</span>
-              <small>{{ jobText(st.P[p]) }}</small><small>{{ statText(st.P[p]) }}</small>
-              <small class="lf-tags"><span v-if="st.P[p].married">💍</span><span v-for="k in st.P[p].kids" :key="'k'+k">👶</span><span v-for="k in st.P[p].pets" :key="'p'+k">🐶</span><span v-if="st.P[p].house >= 0">{{ HOUSES[st.P[p].house].e }}</span><span v-for="h in st.P[p].hobbies" :key="'h'+h">{{ HOBBIES[h].e }}</span><span>😊幸福{{ st.score[p].happy }}</span><span v-if="st.P[p].done">{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e : '🏁' }}{{ st.P[p].place }}着</span></small></div>
-          </div>
+          <button v-for="p in st.players" :key="p" class="lf-p" :class="{ turn: st.turn === p && !st.over, me: p === me, done: st.P[p].done }" :style="{ borderColor: st.turn === p ? colorOf(p) : '' }" @click="detail = detail === p ? '' : p">
+            <span class="lf-av" v-html="chrSvg(st.P[p].chr)"></span>
+            <span class="lf-pi"><b>{{ p === me ? 'あなた' : p }}</b><span class="lf-money" :class="{ neg: st.P[p].money < 0 }">{{ fmt(st.P[p].money) }}</span><small>😊{{ st.score[p].happy }}</small></span>
+          </button>
         </div>
-        <div class="lf-map" ref="map">
-          <div class="lf-world" :style="{ width: WORLD_W + 'px', height: WORLD_H + 'px' }">
-            <div v-for="(sl, i) in STAGE_LABELS" :key="'sl' + i" class="lf-stage" :style="{ left: sl.x + 'px' }">{{ sl.l }}</div>
-            <span v-for="(d, i) in DECOR" :key="'d' + i" class="lf-art" :style="{ left: d.x + 'px', top: d.y + 'px' }" v-html="artSvg(d.a)"></span>
-            <svg class="lf-lines" :width="WORLD_W" :height="WORLD_H"><line v-for="(l, i) in LINES" :key="i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2"/>
-              <g v-for="(b, i) in BRIDGES" :key="'b' + i" class="lf-bridge"><line class="deck" :x1="b.x1" :y1="b.y1" :x2="b.x2" :y2="b.y2"/><line class="plank" :x1="b.x1" :y1="b.y1" :x2="b.x2" :y2="b.y2"/>
-                <line class="rail" :x1="b.r1[0]" :y1="b.r1[1]" :x2="b.r1[2]" :y2="b.r1[3]"/><line class="rail" :x1="b.r2[0]" :y1="b.r2[1]" :x2="b.r2[2]" :y2="b.r2[3]"/></g></svg>
-            <div v-for="nd in BOARD" :key="nd.id" class="lf-sq" :class="['t-' + nd.t, { stop: nd.stop }]" :style="sqStyle(nd)" :title="nodeTitle(nd)">
-              <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span></div>
-            <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :style="pieceStyle(p)">
-              <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
-              <span class="lf-tag" :class="{ me: p === me }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
+        <div v-if="detail && st.P[detail]" class="lf-detail" @click="detail = ''">
+          <div class="lf-dh"><span class="lf-av" v-html="chrSvg(st.P[detail].chr)"></span><b>{{ detail === me ? 'あなた' : detail }}</b><small>（タップで とじる）</small></div>
+          <div>{{ jobText(st.P[detail]) }}・{{ EDU[st.P[detail].edu] }}</div>
+          <div>📚学力 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
+          <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}万円</template>　😊幸福度 {{ st.score[detail].happy }}</div>
+          <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
+        </div>
+
+        <!-- 地図 -->
+        <div class="lf-mapwrap">
+          <div class="lf-map" ref="map" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd" @wheel="onWheel">
+            <div class="lf-zoombox" :style="{ width: L.W * zoom + 'px', height: L.H * zoom + 'px' }">
+              <div class="lf-world" :style="{ width: L.W + 'px', height: L.H + 'px', transform: 'scale(' + zoom + ')' }">
+                <div v-for="(b, i) in L.bands" :key="'bd' + i" class="lf-band" :style="{ ...b.s, background: b.c }"><span>{{ b.l }}</span></div>
+                <span v-for="(d, i) in L.decor" :key="'d' + i" class="lf-art" :style="{ left: d.x + 'px', top: d.y + 'px' }" v-html="artSvg(d.a)"></span>
+                <svg class="lf-lines" :width="L.W" :height="L.H">
+                  <line v-for="(l, i) in L.roads" :key="i" class="road" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2"/>
+                  <polyline v-for="(p, i) in L.paths" :key="'p' + i" class="path" :points="p"/>
+                  <g v-for="(b, i) in L.bridges" :key="'br' + i" class="bridge" :transform="'translate(' + b.x + ',' + b.y + ') rotate(' + b.rot + ')'">
+                    <path class="arch" d="M-13 -24 Q0 -30 13 -24 L13 24 Q0 30 -13 24 Z"/>
+                    <path class="plank" d="M-10 -22 L10 -22 M-10 -14 L10 -14 M-10 -6 L10 -6 M-10 2 L10 2 M-10 10 L10 10 M-10 18 L10 18"/>
+                    <path class="rail" d="M-13 -26 Q-16 0 -13 26 M13 -26 Q16 0 13 26"/></g>
+                </svg>
+                <div v-for="nd in BOARD" :key="nd.id" class="lf-sq" :class="['c-' + CAT[nd.t], 't-' + nd.t, { stop: nd.stop, reach: reach[nd.id] !== undefined }]" :style="sqStyle(nd)" :title="nd.x">
+                  <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span>
+                  <span v-if="reach[nd.id] !== undefined" class="lf-reach" :class="{ stopfork: reach[nd.id] === 'stop' }">{{ reach[nd.id] === 'stop' ? '止まって えらぶ' : reach[nd.id] }}</span>
+                </div>
+                <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :style="pieceStyle(p)">
+                  <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
+                  <span class="lf-tag" :style="{ background: colorOf(p) }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-        <div v-if="wheel.show || ready" class="lf-wover" :class="{ out: wheel.out, ready }">
-          <div class="lf-wbox">
-            <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[ready ? me : wheel.who] ? st.P[ready ? me : wheel.who].chr : 0)"></span>{{ ready || wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
-            <div class="lf-wheel" :class="{ tap: ready }">
-              <div class="lf-ptr">▼</div>
-              <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg" @click="(ready || armed) && spin()">
-                <circle r="99" fill="#fff"/>
-                <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]" stroke="#fff" stroke-width="2"/>
-                  <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 10" text-anchor="middle">{{ k }}</text></g>
-                <circle r="16" fill="#fff" stroke="#e8ddd2" stroke-width="3"/></svg>
-              <div v-if="wheel.val" class="lf-wval">{{ wheel.val }}</div>
-            </div>
-            <div class="lf-wmsg" :class="{ tapme: ready || armed }" @click="(ready || armed) && spin()">{{ ready ? '👆 タップして 回そう！' : armed ? '✋ もう一度 タップで ストップ！' : wheel.val ? wheel.val + ' マス すすむ！' : 'とまれ〜…' }}</div>
-            <button v-if="ready" class="lf-wpeek" @click="hideWheel = true">盤面を 見る</button>
+          <!-- 右上：全体マップ・ズーム・色の 意味 -->
+          <div class="lf-mini" :style="{ width: mini.w + 'px', height: mini.h + 'px' }" @click="miniJump">
+            <svg :width="mini.w" :height="mini.h" :viewBox="'0 0 ' + L.W + ' ' + L.H" preserveAspectRatio="none">
+              <rect v-for="(b, i) in L.bands" :key="'mb' + i" :x="parseFloat(b.s.left)" :y="parseFloat(b.s.top)" :width="parseFloat(b.s.width)" :height="parseFloat(b.s.height)" :fill="b.c"/>
+              <line v-for="(l, i) in L.roads" :key="'ml' + i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2" stroke="#b9aea3" :stroke-width="1.4 / Math.min(mini.sx, mini.sy)" vector-effect="non-scaling-stroke"/>
+              <ellipse v-for="p in st.players" :key="'md' + p" :cx="L.pos(disp[p] ?? 0).x" :cy="L.pos(disp[p] ?? 0).y" :rx="5 / mini.sx" :ry="5 / mini.sy" :fill="colorOf(p)" stroke="#fff" :stroke-width="1.5 / mini.sx"/>
+            </svg>
           </div>
-        </div>
-        <div class="lf-panel">
-          <div class="lf-turn"><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }} {{ st.econ.n }}</span><b>{{ turnText }}</b></div>
+          <div class="lf-zoom">
+            <button @click="setZoom(zoom * 1.2)" title="大きく">＋</button><button @click="setZoom(zoom / 1.2)" title="小さく">−</button>
+            <button @click="fitAll" title="全体を 見る">⤢</button><button @click="camera(st.P[me] ? (disp[me] ?? 0) : 0)" title="自分の 場所へ">◎</button>
+            <button @click="legend = !legend" title="マスの 色">？</button>
+          </div>
+          <div v-if="legend" class="lf-legend" @click="legend = false"><span v-for="g in LEGEND" :key="g[0]" class="lg" :class="'c-' + g[0]">{{ g[1] }}</span><small>赤い 枠は 止まる マス</small></div>
+
+          <!-- できごと（まんなかの カード）-->
           <div v-if="pop" class="lf-pop" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
             <div class="lf-pop-who"><span class="lf-av sm" v-html="chrSvg(st.P[pop.by].chr)"></span>{{ pop.by === me ? 'あなた' : pop.by }}</div>
             <div v-if="pop.q" class="lf-q">Q. {{ pop.q }}</div>
             <div class="lf-pop-msg">{{ pop.msg }}</div>
             <div class="lf-deltas"><span v-for="(d, p) in pop.delta" :key="p" :class="d > 0 ? 'up' : 'down'">{{ p === me ? 'あなた' : p }} {{ d > 0 ? '+' : '' }}{{ fmt(d) }}</span></div>
           </div>
-          <div v-else-if="!busy && st.pend && st.pend.kind === 'quiz' && st.pend.p !== me" class="lf-ask lf-secret">📝 クイズに 挑戦中…<small>問題と 答えは 本人にだけ 見えます。正解か どうかは あとで わかるよ</small></div>
-          <template v-else-if="!busy && st.pend">
-            <div class="lf-ask">{{ st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain" class="lf-remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small></div>
-            <div class="lf-opts">
-              <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-opt" :class="{ dis: o.dis }" :disabled="!pendMine || o.dis" @click="pick(i)"><b>{{ o.l }}</b><small v-if="o.sub">{{ o.sub }}</small></button>
-            </div>
-          </template>
-          <button v-else-if="!busy && !st.over" class="btn pri lf-spin" :disabled="!myTurn" @click="hideWheel = false">🎡 ルーレットを 出す</button>
-          <div v-if="st.over" class="lf-final">
-            <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
-              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}お金 {{ fmt(st.score[p].money) }}（家の 値段を 入れて ローンを 引いた あと）＋ 幸福度 {{ st.score[p].happy }}（×10万円）＝ <b>{{ st.score[p].total }}ポイント</b></small></div>
+
+          <!-- えらぶ（下から 出る シート）-->
+          <div v-if="!busy && !pop && st.pend && !(pendMine && hideSheet)" class="lf-sheet">
+            <template v-if="st.pend.kind === 'quiz' && st.pend.p !== me">
+              <div class="lf-ask">📝 {{ st.pend.p }} さんが クイズに 挑戦中…<small>問題と 答えは 本人にだけ 見えます</small></div>
+            </template>
+            <template v-else>
+              <div class="lf-ask">{{ st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small><small v-if="!pendMine">{{ st.pend.p }} さんが えらんでいます</small></div>
+              <div class="lf-cards">
+                <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ dis: o.dis }" :disabled="!pendMine || o.dis" @click="pick(i)">
+                  <b>{{ o.l }}</b>
+                  <span v-if="o.rate !== undefined && o.base < 100 && !o.dis" class="lf-rate"><i :style="{ width: o.rate + '%', background: o.rate >= 70 ? '#2aa267' : o.rate >= 40 ? '#e0a800' : '#e0533d' }"></i><em>合格率 {{ o.rate }}%</em></span>
+                  <small v-if="o.sub">{{ o.sub }}</small>
+                </button>
+              </div>
+              <button v-if="pendMine" class="lf-peek" @click="hideSheet = true">地図を 見る</button>
+            </template>
           </div>
+
+          <!-- まんなかの ルーレット -->
+          <div v-if="wheel.show || ready" class="lf-wover" :class="{ out: wheel.out, ready }">
+            <div class="lf-wbox">
+              <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[ready ? me : wheel.who] ? st.P[ready ? me : wheel.who].chr : 0)"></span>{{ ready || wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
+              <div class="lf-wheel" :class="{ tap: ready }">
+                <div class="lf-ptr">▼</div>
+                <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg" @click="(ready || armed) && spin()">
+                  <circle r="99" fill="#fff"/>
+                  <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]" stroke="#fff" stroke-width="2"/>
+                    <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 10" text-anchor="middle">{{ k }}</text></g>
+                  <circle r="16" fill="#fff" stroke="#e8ddd2" stroke-width="3"/></svg>
+                <div v-if="wheel.val" class="lf-wval">{{ wheel.val }}</div>
+              </div>
+              <div class="lf-wmsg" :class="{ tapme: ready || armed }" @click="(ready || armed) && spin()">{{ ready ? '👆 タップして 回そう！' : armed ? '✋ もう一度 タップで ストップ！' : wheel.val ? wheel.val + ' マス すすむ！' : 'とまれ〜…' }}</div>
+              <button v-if="ready" class="lf-wpeek" @click="hideWheel = true">地図を 見る</button>
+            </div>
+          </div>
+
+          <!-- さいごの 結果 -->
+          <div v-if="st.over && !pop" class="lf-sheet lf-final">
+            <div class="lf-ask">🏁 全員 ゴール！</div>
+            <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
+              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}お金 {{ fmt(st.score[p].money) }} ＋ 幸福度 {{ st.score[p].happy }}（×10万円）＝ <b>{{ st.score[p].total }}ポイント</b></small></div>
+          </div>
+        </div>
+
+        <!-- 下の 操作バー -->
+        <div class="lf-bar">
+          <span class="lf-stagechip">📍{{ stageName }}</span><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }} {{ st.econ.n }}</span>
+          <b class="lf-turn">{{ turnText }}</b>
+          <button v-if="!busy && !st.over && myTurn && !st.pend" class="btn pri" @click="hideWheel = false">🎡 ルーレット</button>
+          <button v-else-if="pendMine && hideSheet" class="btn pri" @click="hideSheet = false">えらぶ</button>
         </div>
       </div>`,
     },
