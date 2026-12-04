@@ -307,6 +307,11 @@
   // 決まった 乱数：手の 番号 mi と salt から 0〜1
   const rnd = (seed, mi, salt = 0) => rng((seed + mi * 7919 + salt * 104729) >>> 0)();
   const yen = v => (v < 0 ? "−" : "") + Math.abs(Math.round(v)) + "万円";
+  // その 受験が 意味の ある 人か（もう その 学歴を 持っている・受ける 資格が ない 人は 止まらずに 通りすぎる）
+  const GOT = { night_hs: 1, night_uni: 3, pro_grad: 4 };
+  const examFor = (o, me) => o.base < 100 && !(GOT[o.fx] !== undefined && me.edu >= GOT[o.fx]) && (o.need || 0) <= me.edu;
+  const examSkip = (node, me) => node.t === "exam" && !node.v.some(o => examFor(o, me));
+  const skipText = (node, me) => { const o = node.v.find(x => GOT[x.fx] !== undefined) || {}; return GOT[o.fx] !== undefined && me.edu >= GOT[o.fx] ? `もう ${EDU[me.edu]}なので「${node.l}」は 受けなくて いいよ` : `「${node.l}」は ${EDU[o.need || 0]}に なってから 受けられるよ`; };
   const passRate = (o, me) => Math.max(o.base >= 100 ? 100 : 5, Math.min(o.base >= 100 ? 100 : 95, Math.round(o.base + o.per * me.study + (o.sper || 0) * me.skill)));
 
   // ---------------------------------------------------------------- ルール（手を はじめから 並べなおす）
@@ -456,6 +461,7 @@
             const jobs = pickJobs(mi, 80, poolFor(me.edu).filter(j => j.n !== me.job.n), 3);
             opts = [...jobs.map(j => { const s = salFor(me, j); return { l: `${j.e} ${j.n}`, sub: `給料 ${s}万円${s > me.sal ? "（アップ）" : "（ダウン）"}`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }];
           } else if (kind === "exam") {
+            if (examSkip(node, me)) { say(skipText(node, me)); return false; }
             opts = v.map(o => { const r = passRate(o, me), dis = (o.need || 0) > me.edu;
               return { ...o, rate: r, dis, sub: dis ? `${EDU[o.need]}が 必要です` : (o.base >= 100 ? "" : `いまの 学力 ${me.study}・`) + (o.cost ? `合格したら ${o.cost}万円（落ちたら ${Math.ceil(o.cost / 4)}万円）・` : "") + (o.sub || "") }; });
           } else if (kind === "juku") opts = [{ l: `✏️ かよう（${v}万円）`, sub: "学力+2", j: 1 }, { l: "かよわない" }];
@@ -501,7 +507,7 @@
           me.money += got; out.delta[p] = (out.delta[p] || 0) + got; out.paid = (out.paid || 0) + got;
           if (me.loan > 0) { const r2 = Math.min(me.loan, me.repay); me.loan -= r2; me.money -= r2; out.delta[p] -= r2; out.repaid = (out.repaid || 0) + r2; }
         }
-        if (BOARD[cur].stop) break;
+        if (BOARD[cur].stop && !examSkip(BOARD[cur], me)) break;
       }
       me.pos = cur;
       return { at: cur, remain: left };
