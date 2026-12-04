@@ -670,7 +670,21 @@
       const rate = o.rate, r = rnd(seed, mi, 9) * 100, ok = r < rate;
       const cost = ok ? o.cost : Math.ceil(o.cost / 4);                      // 落ちたら 受験料だけ
       if (cost) { me.money -= cost; out.delta[p] = (out.delta[p] || 0) - cost; }
-      me.branch[node.id] = ok ? o.pass : o.fail;
+      // 不合格でも、まだ 受けて いない 学校が あれば その場で えらびなおせる（併願）
+      const failedL = [...(pend.failedL || []), ...(ok ? [] : [o.l])];
+      if (!ok && o.base < 100) {
+        const rest = pend.opts.filter(x => !failedL.includes(x.l) && !x.dis && !x.ronin);
+        if (rest.some(x => x.base < 100) || (node.l === "大学受験" && rest.length)) {
+          if (node.l === "大学受験") rest.push({ l: "📚 浪人する", base: 100, rate: 100, pass: 3, fail: 3, cost: 0, ronin: 1, sub: "予備校で 1年 勉強して、もう一度 受ける" });
+          out.exam = { l: o.l, rate, ok: false }; out.tip = "juken"; out.retry = 1;
+          out.msg = `💧 ${o.l} は 不合格…（合格率 ${rate}%） → ほかの 学校も 受けられるよ`;
+          pend = { kind: "exam", p, node: node.id, opts: rest, failedL };
+          return true;
+        }
+      }
+      let to = ok ? o.pass : o.fail;
+      if (!ok) { const d = node.v.find(x => x.pass === to && x.base < 100); if (d && failedL.includes(d.l)) { const w = node.v.find(x => x.base >= 100); if (w) to = w.pass; } }
+      me.branch[node.id] = to;
       const fx = ok ? o.fx : null;
       if (fx === "hs" || fx === "night_hs") me.edu = Math.max(me.edu, 1);
       if (fx === "senmon") me.edu = Math.max(me.edu, 2);
@@ -682,7 +696,7 @@
       if ((dest.fx === "work0" || dest.fx === "work1") && !me.job) { me.job = J(dest.fx === "work0" ? "見習い" : "新人", 0, "🔰"); me.sal = dest.fx === "work0" ? 9 : 13; }
       if (!ok && dest.fx === "hs") me.edu = Math.max(me.edu, 1);
       out.exam = { l: o.l, rate, ok: o.base >= 100 ? null : ok }; if (o.base < 100) out.tip = "juken";
-      out.msg = o.base >= 100 ? `${o.l} を えらんだ` : ok ? `🌸 ${o.l} に 合格！（合格率 ${rate}%）` : `💧 ${o.l} は 不合格…（合格率 ${rate}%）` + failText(node, o);
+      out.msg = o.base >= 100 ? `${o.l} を えらんだ` : ok ? `🌸 ${o.l} に 合格！（合格率 ${rate}%）` : `💧 ${o.l} は 不合格…（合格率 ${rate}%）` + failText(node, { ...o, fail: to });
       pend = null;
     }
     const failText = (node, o) => {
@@ -717,7 +731,7 @@
           pend = null;
           out.msg = `${o.l} を えらんだ` + (remain ? ` → のこり ${remain}マス すすむ` : "");
           if (!remain || arrive(p, walk(p, remain, out, mi), mi, out)) nextTurn();
-        } else if (pend.kind === "exam") { exam(p, d.i, mi, out); nextTurn(); }
+        } else if (pend.kind === "exam") { if (!exam(p, d.i, mi, out)) nextTurn(); }
         else { choose(p, d.i, mi, out); nextTurn(); }
         ev.push(out); flushSkip();
       }
@@ -1128,7 +1142,7 @@
               <div class="lf-ask">📝 {{ st.pend.p }} さんが クイズに 挑戦中…<small>問題と 答えは 本人にだけ 見えます</small></div>
             </template>
             <template v-else>
-              <div class="lf-ask">{{ st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : st.pend.kind === 'chance' ? '🃏 ' + st.pend.q : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small><small v-if="!pendMine">{{ st.pend.p }} さんが えらんでいます</small></div>
+              <div class="lf-ask">{{ st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : st.pend.kind === 'chance' ? '🃏 ' + st.pend.q : st.pend.failedL ? '💧 ' + st.pend.failedL.join('・') + ' は 不合格… ほかの 進路を えらぼう' : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small><small v-if="!pendMine">{{ st.pend.p }} さんが えらんでいます</small></div>
               <div class="lf-cards">
                 <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ dis: o.dis }" :disabled="!pendMine || o.dis" @click="pick(i)">
                   <b>{{ o.l }}</b>
