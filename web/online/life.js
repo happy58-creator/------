@@ -1,8 +1,12 @@
 /* みらいすごろく（人生すごろく。この アプリの オリジナル）。cards.js・life_chars.js・life_quiz.js・life_kanji.js の あとに 読みこむ
    手：{k:"spin"}（ルーレット。出る 数は 部屋の seed と 何手目かで 決まる＝だれも えらべない）
-       {k:"pick", i}（しごと・分かれ道・結婚・家・趣味・かけ・クイズの こたえ・転職 など）
-   分かれ道は 通りすぎる ときも いったん 止まって えらび、のこりの マスを すすむ
-   お金の 単位は 万円。マイナスは 借金（さいごに 1.2倍で 引く） */
+       {k:"pick", i}（受験・しごと・分かれ道・結婚・家・趣味・かけ・クイズの こたえ・転職 など）
+   ・中学生から スタート。勉強マス・塾・クイズで「学力」を 上げて、高校・大学・大学院を 受験（合格率は 学力しだい）
+     落ちても 浪人・社会人入試・夜間 など チャンスは なんどか ある
+   ・学歴で えらべる しごとが かわる。家は 給料に あわせた ローンで 買える 家が きまる
+   ・分かれ道は 通りすぎる ときも いったん 止まって えらび、のこりの マスを すすむ
+   ・さいごは 生き方で ゴールが かわる（社長の丘・名誉の殿堂・自由の島・しあわせの町）
+   お金の 単位は 万円。マイナスは 借金（さいごに 1.2倍で 引く）。家の ローンの のこりも 引く */
 (function () {
   "use strict";
   const { ref, reactive, computed, watch, nextTick } = Vue;
@@ -10,30 +14,43 @@
   const CH = window.LIFE_CHARS;
 
   // ---------------------------------------------------------------- データ
-  const JOBS_BASIC = [
-    { n: "パン屋さん", s: 22, e: "🥐" }, { n: "大工さん", s: 26, e: "🔨" }, { n: "美容師", s: 24, e: "✂️" }, { n: "バスの 運転手", s: 25, e: "🚌" },
-    { n: "農家", s: 21, e: "🌾" }, { n: "動画クリエイター", s: 18, e: "🎥" }, { n: "料理人", s: 25, e: "🍳" }, { n: "消防士", s: 27, e: "🚒" },
-  ];
-  const JOBS_COLLEGE = [
-    { n: "先生", s: 32, e: "🏫" }, { n: "エンジニア", s: 40, e: "💻" }, { n: "お医者さん", s: 52, e: "🩺" }, { n: "研究者", s: 36, e: "🔬" },
-    { n: "パイロット", s: 48, e: "✈️" }, { n: "弁護士", s: 46, e: "⚖️" }, { n: "デザイナー", s: 33, e: "🎨" }, { n: "獣医さん", s: 38, e: "🐾" },
-  ];
-  const JOBS_ALL = [...JOBS_COLLEGE, ...JOBS_BASIC];
+  const EDU = ["中学卒", "高校卒", "専門学校卒", "大学卒", "大学院卒"];
+  const J = (n, s, e) => ({ n, s, e });
+  const JOBS = {
+    basic: [J("パン屋さん", 22, "🥐"), J("大工さん", 26, "🔨"), J("バスの 運転手", 25, "🚌"), J("農家", 21, "🌾"), J("動画クリエイター", 18, "🎥"), J("消防士", 27, "🚒"), J("配達の 仕事", 23, "📦"), J("店長", 26, "🏪")],
+    skilled: [J("美容師", 28, "✂️"), J("料理人", 28, "🍳"), J("整備士", 28, "🔧"), J("看護師", 32, "💉"), J("プログラマー", 34, "⌨️"), J("保育士", 26, "🧸")],
+    college: [J("先生", 32, "🏫"), J("エンジニア", 40, "💻"), J("デザイナー", 33, "🎨"), J("銀行員", 38, "🏦"), J("記者", 34, "📰"), J("パイロット", 48, "✈️"), J("弁護士", 46, "⚖️")],
+    grad: [J("研究者", 46, "🔬"), J("お医者さん", 56, "🩺"), J("大学教授", 50, "🎓"), J("AI研究者", 58, "🤖"), J("獣医さん", 44, "🐾"), J("薬剤師", 45, "💊")],
+  };
+  const poolFor = edu => edu >= 4 ? [...JOBS.grad, ...JOBS.college] : edu === 3 ? [...JOBS.college, ...JOBS.skilled] : edu === 2 ? [...JOBS.skilled, ...JOBS.basic] : JOBS.basic;
+  const ALL_JOBS = [...JOBS.grad, ...JOBS.college, ...JOBS.skilled, ...JOBS.basic];
   const HOBBIES = [
     { n: "ピアノ", e: "🎹" }, { n: "サッカー", e: "⚽" }, { n: "絵", e: "🖌️" }, { n: "釣り", e: "🎣" }, { n: "ゲーム", e: "🎮" },
     { n: "ギター", e: "🎸" }, { n: "料理", e: "🍰" }, { n: "写真", e: "📷" }, { n: "キャンプ", e: "🏕️" }, { n: "ダンス", e: "💃" },
   ];
   const HOUSES = [
-    { n: "アパート", p: 40, v: 30, e: "🏢" }, { n: "一戸建て", p: 120, v: 150, e: "🏠" }, { n: "庭つきの 家", p: 220, v: 280, e: "🏡" }, { n: "お城みたいな 家", p: 400, v: 520, e: "🏰" },
+    { n: "アパート", p: 40, v: 30, e: "🏢" }, { n: "マンション", p: 150, v: 160, e: "🏬" }, { n: "一戸建て", p: 250, v: 280, e: "🏠" },
+    { n: "庭つきの 家", p: 400, v: 450, e: "🏡" }, { n: "お城みたいな 家", p: 700, v: 800, e: "🏰" },
   ];
+  const LOAN_X = 8, LOAN_RATE = 1.1, LOAN_TIMES = 8;   // 借りられる 上限＝給料×8。返すのは 1.1倍を 給料日 8回で
   const HORSES = [{ n: "サクラ号", o: 2, e: "🐴" }, { n: "イナズマ号", o: 3, e: "⚡" }, { n: "ホシノ号", o: 5, e: "⭐" }, { n: "ダークホース号", o: 10, e: "🌑" }];
   const GOAL_BONUS = [100, 60, 40, 20, 10, 5];
+  const GOALS = {
+    ceo: { n: "社長の 丘", e: "🏰", x: "会社を 大きく した 人の ゴール：給料の 5回分 ボーナス" },
+    hall: { n: "名誉の 殿堂", e: "🏛️", x: "学問や 専門を きわめた 人の ゴール：+100万円・たのしさ+3" },
+    free: { n: "自由の 島", e: "🏝️", x: "自由に 生きた 人の ゴール：たのしさ+8" },
+    town: { n: "しあわせの 町", e: "🏡", x: "家族や 仲間と くらす ゴール：+50万円＋家族 1人に つき +20万円" },
+  };
+  const goalOf = me => me.ceo || me.mgr >= 2 ? "ceo" : me.edu >= 4 || me.skill >= 5 || (me.job && JOBS.grad.some(j => j.n === me.job.n)) ? "hall" : me.free ? "free" : "town";
 
-  // マスの 種類：t・ラベル l（短く）・説明 x・あたい v・止まる stop。分かれ道は v に [{ l, fx }]
+  // マスの 種類：t・ラベル l（短く）・説明 x・あたい v・止まる stop。分かれ道は v に [{ l, sub, fx }]、受験は v に [{ l, base, per, cost, pass, fail, fx }]
   const S = (t, l, x, v, stop) => ({ t, l, x: x || l, v, stop: !!stop });
-  const Q = (yen) => S("quiz", "クイズ", `勉強マス：正解で +${yen}万円`, yen);
+  const Q = yen => S("quiz", "クイズ", `勉強マス：正解で +${yen}万円・学力+1`, yen);
   const PAY = () => S("pay", "給料日", "給料日：給料を もらう（通りすぎても もらえる）");
+  const STUDY = (l, x, v = 1) => S("study", l, x, v);
   const FORK = (l, x, opts) => S("fork", l, x, opts, true);
+  const EXAM = (l, x, opts) => S("exam", l, x, opts, true);
+  const STAGES = [];
   function build() {
     const nodes = [];
     const seq = (list, lane, c0, c1) => {             // c0〜c1 の あいだに 等間かくで ならべる
@@ -48,98 +65,170 @@
     };
     const link = (a, b) => nodes[a].next.push(b);
     const last = ids => ids[ids.length - 1];
-    // ---- こども時代 ----
-    const kid = seq([
-      S("start", "スタート", "0さい。人生の はじまり！"),
-      S("money", "おこづかい", "はじめての おこづかい +1万円", 1), Q(2),
-      S("hobby", "習いごと", "習いごとを はじめる？（2万円）", 2),
-      S("money", "お年玉", "お年玉 +3万円", 3), S("money", "おもちゃが…", "おもちゃを こわした −1万円", -1), Q(2),
-      S("fun", "遊園地", "遊園地へ！ たのしさ+2（−2万円）", [2, 2]), S("money", "お手伝い", "お手伝い名人 +2万円", 2),
-      S("allget", "誕生日会", "お誕生日会：みんなから 1万円ずつ", 1), Q(3),
-      S("lottery", "くじ引き", "おまつりの くじ引き（かける？）"), S("money", "作文で 入賞", "作文コンクール入賞 +5万円", 5), Q(3),
-      FORK("進路", "進路を えらぶ", [{ l: "🎓 大学へ 行く", sub: "入学金 −30万円・いい 仕事に つける", fx: "college" }, { l: "💼 すぐに はたらく", sub: "はやく お金を かせげる" }]),
-    ], 0, 0, 14);
-    const uni = seq([
-      S("money", "入学金", "大学の 入学金 −30万円", -30), Q(5), S("fun", "サークル", "サークル活動 たのしさ+3（−5万円）", [5, 3]),
-      S("hobby", "新しい 趣味", "新しい 趣味を はじめる？（5万円）", 5), S("money", "アルバイト", "アルバイト代 +10万円", 10), Q(5),
-      S("skill", "ゼミ", "ゼミで 研究 スキル+1（−3万円）", 3), S("money", "奨学金", "奨学金 +15万円", 15), S("casino", "カジノ", "カジノで かけてみる？"),
-      S("quiz", "卒業試験", "卒業試験：正解で +10万円", 10),
-    ], -1, 15, 24);
-    const work = seq([
-      S("money", "初任給", "はじめての 給料 +15万円", 15), Q(5), S("skill", "現場で 修行", "現場で 修行 スキル+1（−0万円）", 0), S("hobby", "新しい 趣味", "新しい 趣味を はじめる？（5万円）", 5),
-    ], 1, 16, 23);
-    link(last(kid), uni[0]); link(last(kid), work[0]);
-    // ---- 社会人（しごと えらび → はたらき方）----
-    const a1 = seq([
-      S("job", "しごと", "しごとを えらぶ（大学を 出た 人は えらべる しごとが ふえる）", null, true), PAY(),
+    const at = (ids, col) => ids.find(id => Math.abs(nodes[id].col - col) < 0.6) ?? ids[0];
+    // ====== 中学生 ======
+    STAGES.push([0, "中学生"]);
+    const jh = seq([
+      S("start", "スタート", "中学1年生。ここから 人生が はじまる！"),
+      STUDY("宿題", "宿題を がんばる 学力+1"), Q(2), S("money", "お年玉", "お年玉 +3万円", 3),
+      S("juku", "塾", "塾に かよう？（5万円で 学力+2）", 5), S("fun", "部活", "部活で 大会！ たのしさ+2", [0, 2]), Q(2),
+      STUDY("テスト勉強", "テスト勉強 学力+1"), S("money", "お手伝い", "お手伝い +2万円", 2), S("hobby", "習いごと", "習いごとを はじめる？（3万円）", 3),
+      STUDY("模試", "模試を 受ける 学力+1"),
+      EXAM("高校受験", "高校受験！ どこを 受ける？（学力が 高いほど 受かりやすい）", [
+        { l: "🏯 難関高校", base: 10, per: 9, cost: 5, pass: 0, fail: 2, fx: "hs", sub: "勉強が いっぱい。大学受験に 強い" },
+        { l: "🏫 私立高校", base: 45, per: 7, cost: 30, pass: 1, fail: 2, fx: "hs", sub: "学費は 高め。行事が たのしい" },
+        { l: "🏠 公立高校", base: 75, per: 5, cost: 5, pass: 2, fail: 3, fx: "hs", sub: "ふつうの 高校生活" },
+        { l: "💼 はたらく", base: 100, per: 0, cost: 0, pass: 3, fail: 3, fx: "work0", sub: "見習いとして はたらく（あとで 定時制・夜間も ある）" },
+      ]),
+    ], 0, 0, 11);
+    // ====== 高校 ======
+    STAGES.push([nodes.length, "高校"]);
+    const hsHard = seq([S("money", "学費", "学費 −10万円", -10), STUDY("授業", "むずかしい 授業 学力+1"), Q(3), STUDY("課題", "課題が いっぱい 学力+1"),
+      S("fun", "文化祭", "文化祭 たのしさ+2", [0, 2]), Q(3), S("juku", "予備校", "予備校に かよう？（10万円で 学力+2）", 10), STUDY("模試", "全国模試 学力+1"), Q(3), STUDY("自習", "自習室で がんばる 学力+1")], -2, 12, 21);
+    const hsPriv = seq([S("money", "学費", "私立の 学費 −25万円", -25), S("fun", "修学旅行", "修学旅行 たのしさ+3", [0, 3]), Q(3), STUDY("授業", "授業 学力+1"),
+      S("hobby", "部活", "部活に 入る？（5万円）", 5), Q(3), S("juku", "塾", "塾に かよう？（8万円で 学力+2）", 8), S("fun", "体育祭", "体育祭 たのしさ+2", [0, 2]), Q(3), STUDY("模試", "模試 学力+1")], -1, 12, 21);
+    const hsPub = seq([S("money", "教科書代", "教科書代 −3万円", -3), Q(3), S("fun", "部活", "部活で 大会！ たのしさ+2", [0, 2]), STUDY("授業", "授業 学力+1"),
+      S("money", "バイト", "アルバイト +5万円", 5), Q(3), S("juku", "塾", "塾に かよう？（8万円で 学力+2）", 8), S("lottery", "おまつり", "おまつりの くじ引き（かける？）"), Q(3), STUDY("模試", "模試 学力+1")], 0, 12, 21);
+    // はたらく 道（中学卒・高校卒・大学受験に 落ちた 人が とちゅうから 合流）
+    const work1 = seq([S("money", "見習い", "見習いの 給料 +8万円", 8), S("skill", "修行", "現場で 修行 スキル+1（0万円）", 0), PAY(), Q(3),
+      S("money", "先輩の おごり", "先輩に おごって もらった +2万円", 2), S("skill", "修行", "現場で 修行 スキル+1（0万円）", 0),
+      EXAM("定時制高校", "定時制高校に かよう？（はたらきながら 高校卒に）", [{ l: "🌙 定時制に かよう", base: 40, per: 6, cost: 5, pass: 0, fail: 0, fx: "night_hs", sub: "合格すると 高校卒に" }, { l: "このまま はたらく", base: 100, per: 0, cost: 0, pass: 0, fail: 0 }]),
+      PAY(), S("money", "残業", "残業代 +6万円", 6), S("hobby", "趣味", "趣味を はじめる？（5万円）", 5), Q(3)], 2, 12, 22);
+    link(last(jh), hsHard[0]); link(last(jh), hsPriv[0]); link(last(jh), hsPub[0]); link(last(jh), work1[0]);
+    // ====== 大学受験 ======
+    const ex2 = seq([EXAM("大学受験", "大学受験！ どこを 受ける？", [
+      { l: "🏛️ 難関大学", base: -20, per: 7, cost: 40, pass: 0, fail: 3, fx: "uni", sub: "大学院にも すすみやすい" },
+      { l: "🎓 私立大学", base: 25, per: 5, cost: 80, pass: 1, fail: 3, fx: "uni", sub: "学費は 高い。キャンパスライフ" },
+      { l: "🛠️ 専門学校", base: 80, per: 3, cost: 40, pass: 2, fail: 3, fx: "senmon", sub: "手に 職を つける" },
+      { l: "💼 就職する", base: 100, per: 0, cost: 0, pass: 4, fail: 4, fx: "work1", sub: "高校卒で はたらく" },
+    ])], 0, 22, 22);
+    for (const h of [hsHard, hsPriv, hsPub]) link(last(h), ex2[0]);
+    STAGES.push([nodes.length, "大学・専門"]);
+    const uniHard = seq([S("money", "学費", "学費 −20万円", -20), STUDY("講義", "講義 学力+1"), Q(5), S("skill", "ゼミ", "ゼミで 研究 スキル+1（−3万円）", 3),
+      S("fun", "留学", "短期留学 たのしさ+3（−20万円）", [20, 3]), Q(5), STUDY("研究室", "研究室で 学力+2", 2), S("money", "奨学金", "奨学金 +20万円", 20),
+      Q(5), STUDY("卒論", "卒業論文 学力+1"), S("money", "家庭教師", "家庭教師の バイト +12万円", 12), Q(5), STUDY("学会", "学会で 発表 学力+1"), S("skill", "インターン", "インターン スキル+1（0万円）", 0)], -2, 23, 36);
+    const uniPriv = seq([S("money", "学費", "私立の 学費 −40万円", -40), S("fun", "サークル", "サークル たのしさ+3（−5万円）", [5, 3]), Q(5), S("money", "バイト", "アルバイト +10万円", 10),
+      S("hobby", "新しい 趣味", "新しい 趣味を はじめる？（5万円）", 5), Q(5), S("skill", "資格の 勉強", "資格の 勉強 スキル+1（−5万円）", 5), S("fun", "学園祭", "学園祭 たのしさ+2", [0, 2]),
+      Q(5), STUDY("ゼミ", "ゼミ 学力+1"), S("casino", "カジノ", "大人の あそび… かけてみる？"), Q(5), S("skill", "インターン", "インターン スキル+1（0万円）", 0), STUDY("卒論", "卒業論文 学力+1")], -1, 23, 36);
+    const senmon = seq([S("money", "学費", "専門学校の 学費 −20万円", -20), S("skill", "実習", "実習 スキル+1（0万円）", 0), Q(5), S("skill", "実習", "実習 スキル+1（0万円）", 0),
+      S("cert", "資格試験", "資格試験！ 合格すれば スキル+1・+10万円", 10), S("money", "バイト", "アルバイト +10万円", 10), Q(5), S("fun", "作品展", "作品展 たのしさ+2", [0, 2]),
+      S("skill", "現場研修", "現場研修 スキル+1（0万円）", 0), Q(5), S("money", "コンテスト", "技能コンテスト入賞 +15万円", 15), S("hobby", "趣味", "趣味を はじめる？（5万円）", 5),
+      S("cert", "資格試験", "資格試験！ 合格すれば スキル+1・+10万円", 10), S("skill", "インターン", "インターン スキル+1（0万円）", 0), Q(5), S("money", "就職祝い", "就職祝い +10万円", 10),
+      S("fun", "卒業旅行", "卒業旅行 たのしさ+3（−10万円）", [10, 3]), Q(5), S("skill", "実習", "仕上げの 実習 スキル+1（0万円）", 0), S("money", "親から", "親から おこづかい +5万円", 5), STUDY("復習", "復習 学力+1")], 0, 23, 43);
+    const ronin = seq([STUDY("予備校", "浪人生活… 予備校で 学力+2（−10万円）", 2), Q(5), STUDY("自習", "自習室に こもる 学力+1"), S("money", "バイト", "アルバイト +5万円", 5), STUDY("模試", "模試 学力+1"),
+      EXAM("再チャレンジ", "もう一度 大学受験！", [
+        { l: "🏛️ 難関大学", base: -15, per: 7, cost: 40, pass: 0, fail: 3, fx: "uni" }, { l: "🎓 私立大学", base: 30, per: 5, cost: 80, pass: 1, fail: 3, fx: "uni" },
+        { l: "🛠️ 専門学校", base: 85, per: 3, cost: 40, pass: 2, fail: 3, fx: "senmon" }, { l: "💼 就職する", base: 100, per: 0, cost: 0, pass: 3, fail: 3, fx: "work1" },
+      ])], 1, 23, 28);
+    const work2 = seq(Array.from({ length: 21 }, (_, k) => [
+      PAY(), S("skill", "仕事を おぼえる", "仕事を おぼえる スキル+1（0万円）", 0), Q(5), S("money", "ボーナス", "ボーナス +10万円", 10), S("fun", "社員旅行", "社員旅行 たのしさ+2", [0, 2]),
+      S("hobby", "趣味", "趣味を ふやす？（5万円）", 5), S("money", "残業", "残業代 +8万円", 8),
+      EXAM("夜間大学", "夜間大学に かよう？（はたらきながら 大学卒に）", [{ l: "🌙 夜間大学に かよう", base: 0, per: 5, cost: 30, pass: 0, fail: 0, fx: "night_uni", need: 1, sub: "合格すると 大学卒に（高校卒が 必要）" }, { l: "このまま はたらく", base: 100, per: 0, cost: 0, pass: 0, fail: 0 }]),
+      S("casino", "カジノ", "カジノで かけてみる？"), S("skill", "資格の 勉強", "資格の 勉強 スキル+1（−5万円）", 5), S("money", "ボーナス", "ボーナス +10万円", 10), Q(5), PAY(),
+      S("skill", "リーダーに", "チームリーダーに スキル+1（0万円）", 0), S("money", "表彰", "社内表彰 +10万円", 10), S("fun", "ひとり旅", "ひとり旅 たのしさ+3（−10万円）", [10, 3]), Q(5),
+      S("cert", "資格試験", "資格試験！ 合格すれば スキル+1・+10万円", 10), PAY(), S("money", "副業", "週末の 副業 +8万円", 8), S("skill", "転職の 準備", "転職の 準備 スキル+1（0万円）", 0),
+    ][k]), 2, 23, 43);
+    link(last(work1), work2[0]);
+    const e2 = ex2[0];
+    link(e2, uniHard[0]); link(e2, uniPriv[0]); link(e2, senmon[0]); link(e2, ronin[0]); link(e2, work2[0]);
+    const rn = last(ronin);
+    link(rn, at(uniHard, 29)); link(rn, at(uniPriv, 29)); link(rn, at(senmon, 29)); link(rn, at(work2, 29));
+    // ====== 大学院受験 ======
+    const ex3 = seq([EXAM("大学院受験", "大学院に すすむ？（学力が 高いほど 受かりやすい。院卒は いい 仕事に つける）", [
+      { l: "🔬 大学院を 受ける", base: -40, per: 5, cost: 60, pass: 0, fail: 1, fx: "grad", sub: "研究者・お医者さん などに なれる" },
+      { l: "💼 就職活動を する", base: 100, per: 0, cost: 0, pass: 1, fail: 1 },
+    ])], -1, 37, 37);
+    link(last(uniHard), ex3[0]); link(last(uniPriv), ex3[0]);
+    const grad = seq([STUDY("研究", "研究 学力+2", 2), S("money", "TA", "TA（授業の 手伝い） +10万円", 10), S("fun", "国際学会", "国際学会 たのしさ+3（−10万円）", [10, 3]), S("skill", "論文", "論文が のる スキル+2（0万円）", 0), Q(8), STUDY("修了", "修士論文 学力+1")], -2, 38, 43);
+    const shukatsu = seq([S("skill", "インターン", "インターン スキル+1（0万円）", 0), S("money", "内定祝い", "内定祝い +5万円", 5), Q(8), S("fun", "卒業旅行", "卒業旅行 たのしさ+3（−15万円）", [15, 3]), S("money", "バイト", "アルバイト +10万円", 10), STUDY("卒業", "卒業 学力+1")], -1, 38, 43);
+    link(ex3[0], grad[0]); link(ex3[0], shukatsu[0]);
+    // ====== 社会人 ======
+    STAGES.push([nodes.length, "社会人"]);
+    const c1 = seq([
+      S("job", "しごと", "しごとを えらぶ（学歴や スキルで えらべる しごとが かわる）", null, true), PAY(),
       S("skill", "スキルアップ", "スキルアップ講座 スキル+1（−8万円）", 8), S("money", "ボーナス", "ボーナス +20万円", 20), Q(10),
-      S("casino", "カジノ", "カジノで かけてみる？"), S("change", "転職の 機会", "転職の 機会：ほかの しごとに うつる？"),
-      S("fun", "ひとり旅", "ひとり旅 たのしさ+3（−15万円）", [15, 3]), Q(10),
-      FORK("はたらき方", "はたらき方を えらぶ", [{ l: "🏢 会社で がんばる", sub: "給料が あんてい。昇進も" }, { l: "🧑‍💻 独立する（フリーランス）", sub: "給料は 7わりに。でも 大きな 仕事が くる", fx: "free" }]),
-    ], 0, 25, 34);
-    link(last(work), a1[0]); link(last(uni), a1[0]);
-    // 会社コース（とちゅうで 管理職 か スペシャリスト）
-    const corp = seq([PAY(), S("skill", "研修", "会社の 研修 スキル+1（−0万円）", 0), S("promote", "昇進", "昇進！ 給料 +8万円", 8), Q(10),
-      FORK("会社での 道", "会社での 道を えらぶ", [{ l: "👔 管理職コース", sub: "昇進が はやい。ちょっと たいへん" }, { l: "🔧 スペシャリスト", sub: "スキルを みがいて 引きぬきも" }])], -1, 35, 39);
+      S("change", "転職の 機会", "転職の 機会：ほかの しごとに うつる？"),
+      EXAM("社会人大学院", "はたらきながら 大学院へ？（社会人入試）", [{ l: "🔬 受ける", base: -30, per: 3, sper: 4, cost: 50, pass: 0, fail: 0, fx: "pro_grad", need: 3, sub: "合格すると 院卒・給料 +10万円（大学卒が 必要）" }, { l: "受けない", base: 100, per: 0, cost: 0, pass: 0, fail: 0 }]),
+      S("fun", "ひとり旅", "ひとり旅 たのしさ+3（−15万円）", [15, 3]),
+      FORK("はたらき方", "はたらき方を えらぶ", [
+        { l: "🏢 会社で がんばる", sub: "昇進も ある" }, { l: "🏛️ 公務員に なる", sub: "給料は ふつう。とても あんてい", fx: "civil" },
+        { l: "🧑‍💻 独立する（フリーランス）", sub: "給料は 7わりに。でも 大きな 仕事が くる", fx: "free" }]),
+    ], 0, 44, 52);
+    for (const b of [grad, shukatsu, senmon, work2]) link(last(b), c1[0]);
+    const corp = seq([PAY(), S("skill", "研修", "会社の 研修 スキル+1（0万円）", 0), S("promote", "昇進", "昇進！ 給料 +8万円", 8), Q(10),
+      FORK("会社での 道", "会社での 道を えらぶ", [{ l: "👔 管理職コース", sub: "昇進が はやい。ちょっと たいへん" }, { l: "🔧 スペシャリスト", sub: "スキルを みがいて 引きぬきも" }])], -1, 53, 57);
     const mgr = seq([S("mgr", "課長に 昇進", "課長に 昇進！ 給料 +10万円（いそがしくて たのしさ−1）", 10), S("money", "接待", "接待で 出費 −10万円", -10),
-      S("allget", "部下から", "部下から お祝い：みんなから 2万円ずつ", 2), S("mgr", "部長に 昇進", "部長に 昇進！ 給料 +15万円（たのしさ−1）", 15), PAY()], -2, 40, 45);
+      S("allget", "部下から", "部下から お祝い：みんなから 2万円ずつ", 2), S("mgr", "部長に 昇進", "部長に 昇進！ 給料 +15万円（たのしさ−1）", 15), PAY(), S("mgr", "役員に", "役員に 抜てき！ 給料 +20万円（たのしさ−1）", 20)], -2, 58, 63);
     const spec = seq([S("skill", "専門の 勉強", "専門の 勉強 スキル+1（−10万円）", 10), S("cert", "資格に 挑戦", "資格に 挑戦！ 合格すれば 給料 +12万円", 12),
-      S("offer", "引きぬき", "ヘッドハンティング！（スキル2いじょうで 声が かかる）"), Q(10), PAY()], -1, 40, 45);
-    link(last(a1), corp[0]); link(last(corp), mgr[0]); link(last(corp), spec[0]);
-    // フリーランスコース（とちゅうで 起業 か マイペース）
+      S("offer", "引きぬき", "ヘッドハンティング！（スキル3いじょうで 声が かかる）"), Q(10), PAY(), S("cert", "上級資格", "上級資格に 挑戦！ 合格すれば 給料 +15万円", 15)], -1, 58, 63);
+    const civil = seq([PAY(), S("money", "安定ボーナス", "安定の ボーナス +15万円", 15), Q(10), S("fun", "地域の おまつり", "地域の おまつりを 手伝う たのしさ+2", [0, 2]), S("skill", "研修", "研修 スキル+1（0万円）", 0),
+      PAY(), S("promote", "昇格", "昇格！ 給料 +6万円", 6), S("money", "異動", "異動で 引っこし −5万円", -5), Q(10), S("money", "安定ボーナス", "安定の ボーナス +15万円", 15), PAY()], 0, 53, 63);
     const free = seq([S("freework", "大口案件", "はじめての 大口案件！ 収入が 入る", 30), S("skill", "独学", "独学で スキル+1（−5万円）", 5), Q(10),
       S("money", "仕事が ない月", "仕事が ない月… −15万円", -15),
-      FORK("フリーの 道", "フリーランスの 道を えらぶ", [{ l: "🚀 会社を おこす", sub: "大もうけ か 大そん！" }, { l: "🌿 マイペースに", sub: "好きな 仕事で たのしく" }])], 1, 35, 39);
+      FORK("フリーの 道", "フリーランスの 道を えらぶ", [{ l: "🚀 会社を おこす", sub: "大もうけ か 大そん！", fx: "ceo" }, { l: "🌿 マイペースに", sub: "好きな 仕事で たのしく" }])], 1, 53, 57);
     const startup = seq([S("adv", "起業", "会社を おこす！ どうなる？"), S("invest", "出資を 受ける", "投資を する？"), S("money", "資金ぐり", "資金ぐりが たいへん −30万円", -30),
-      S("adv", "大型契約", "大型契約に 挑戦！ どうなる？"), S("freework", "売上", "売上が 入る", 40)], 2, 40, 45);
+      S("adv", "大型契約", "大型契約に 挑戦！ どうなる？"), S("freework", "売上", "売上が 入る", 40), S("adv", "上場？", "会社を 上場させる？ どうなる？")], 2, 58, 63);
     const mypace = seq([S("freework", "依頼", "知り合いから 依頼", 20), S("fun", "好きな 仕事", "好きな 仕事で たのしさ+3", [0, 3]), S("hobby", "趣味", "趣味を ふやす？（8万円）", 8), Q(10),
-      S("freework", "リピーター", "リピーターの 依頼", 25)], 1, 40, 45);
-    link(last(a1), free[0]); link(last(free), startup[0]); link(last(free), mypace[0]);
-    // ---- 社会人（家族）----
+      S("freework", "リピーター", "リピーターの 依頼", 25), S("fun", "旅しながら", "旅を しながら 仕事 たのしさ+3（−10万円）", [10, 3])], 1, 58, 63);
+    link(last(c1), corp[0]); link(last(c1), civil[0]); link(last(c1), free[0]);
+    link(last(corp), mgr[0]); link(last(corp), spec[0]); link(last(free), startup[0]); link(last(free), mypace[0]);
+    // ====== 家族 ======
+    STAGES.push([nodes.length, "家族"]);
     const a2 = seq([
       S("marry", "結婚？", "すてきな 出会い。結婚する？", null, true), PAY(), S("baby", "家族が ふえる", "家族が ふえた！（結婚して いれば 子ども、まだなら ペット）"),
-      S("money", "車の こしょう", "車が こしょう −20万円", -20), S("horse", "競馬場", "競馬場：どの 馬に かける？"),
-      S("house", "家を 買う", "家を 買う？", null, true), S("offer", "引きぬき", "ヘッドハンティング！（スキル2いじょうで 声が かかる）"), PAY(),
+      S("money", "車を 買う", "車を 買う −20万円", -20), S("horse", "競馬場", "競馬場：どの 馬に かける？"),
+      S("house", "家を 買う", "家を 買う？（給料に あわせて ローンが 組める）", null, true), S("offer", "引きぬき", "ヘッドハンティング！（スキル3いじょうで 声が かかる）"), PAY(),
       S("baby", "家族が ふえる", "家族が ふえた！"), S("change", "転職の 機会", "転職の 機会：ほかの しごとに うつる？"),
       S("skill", "オンライン講座", "オンライン講座 スキル+1（−6万円）", 6), Q(10), S("allpay", "おごる", "みんなに ごはんを おごる：みんなに 3万円ずつ", 3),
-      FORK("たのしみ方", "人生の たのしみ方を えらぶ", [{ l: "🛤️ 安全な 道", sub: "こつこつ ためる" }, { l: "🌋 冒険の 道", sub: "大もうけ か 大そん" }]),
-    ], 0, 46, 59);
-    for (const b of [mgr, spec, startup, mypace]) link(last(b), a2[0]);
+      FORK("たのしみ方", "人生の たのしみ方を えらぶ", [{ l: "🛤️ 安全な 道", sub: "こつこつ ためる" }, { l: "🎨 趣味に 生きる", sub: "たのしさ たっぷり" }, { l: "🌋 冒険の 道", sub: "大もうけ か 大そん" }]),
+    ], 0, 64, 77);
+    for (const b of [mgr, spec, civil, startup, mypace]) link(last(b), a2[0]);
     const safe = seq([PAY(), S("money", "積み立て", "こつこつ 積み立て +20万円", 20), Q(10), S("money", "歯医者", "歯医者さん −10万円", -10),
-      S("hbonus", "趣味の 大会", "趣味の 大会！ 趣味 1つに つき +10万円", 10), S("cert", "資格に 挑戦", "資格に 挑戦！ 合格すれば 給料 +10万円", 10), Q(10), PAY()], -1, 60, 67);
+      S("hbonus", "趣味の 大会", "趣味の 大会！ 趣味 1つに つき +10万円", 10), S("cert", "資格に 挑戦", "資格に 挑戦！ 合格すれば 給料 +10万円", 10), Q(10), PAY()], -1, 78, 85);
+    const hobbyL = seq([S("hobby", "趣味", "趣味を ふやす？（10万円）", 10), S("fun", "発表会", "発表会 たのしさ+3", [0, 3]), S("hbonus", "趣味の 大会", "趣味の 大会！ 趣味 1つに つき +15万円", 15), Q(10),
+      S("fun", "仲間と 旅行", "趣味の 仲間と 旅行 たのしさ+3（−15万円）", [15, 3]), S("hobby", "趣味", "趣味を ふやす？（10万円）", 10), S("freework", "趣味が 仕事に", "趣味が 仕事に なった！", 20), PAY()], 0, 78, 85);
     const adv0 = seq([S("casino", "カジノ", "大きな カジノ！"), S("horse", "競馬場", "競馬場：どの 馬に かける？"),
-      FORK("冒険の 道", "冒険の 道を えらぶ", [{ l: "💹 投資家に なる", sub: "投資で ふやす" }, { l: "🎰 勝負師に なる", sub: "かけごとで 勝負" }])], 1, 60, 63);
-    const investor = seq([S("invest", "投資", "投資を する？"), S("money", "配当", "配当金 +30万円", 30), S("money", "暴落", "株が 暴落… −40万円", -40), S("invest", "投資", "投資を する？")], 2, 64, 67);
-    const gambler = seq([S("casino", "カジノ", "カジノで 大勝負？"), S("lottery", "宝くじ", "宝くじを 買う？"), S("horse", "競馬場", "競馬場：どの 馬に かける？"), S("casino", "カジノ", "カジノで 大勝負？")], 1, 64, 67);
-    link(last(a2), safe[0]); link(last(a2), adv0[0]); link(last(adv0), investor[0]); link(last(adv0), gambler[0]);
-    // ---- 円熟期 ----
+      FORK("冒険の 道", "冒険の 道を えらぶ", [{ l: "💹 投資家に なる", sub: "投資で ふやす" }, { l: "🎰 勝負師に なる", sub: "かけごとで 勝負" }])], 1, 78, 81);
+    const investor = seq([S("invest", "投資", "投資を する？"), S("money", "配当", "配当金 +30万円", 30), S("money", "暴落", "株が 暴落… −40万円", -40), S("invest", "投資", "投資を する？")], 2, 82, 85);
+    const gambler = seq([S("casino", "カジノ", "カジノで 大勝負？"), S("lottery", "宝くじ", "宝くじを 買う？"), S("horse", "競馬場", "競馬場：どの 馬に かける？"), S("casino", "カジノ", "カジノで 大勝負？")], 1, 82, 85);
+    link(last(a2), safe[0]); link(last(a2), hobbyL[0]); link(last(a2), adv0[0]); link(last(adv0), investor[0]); link(last(adv0), gambler[0]);
+    // ====== 円熟期 ======
+    STAGES.push([nodes.length, "円熟期"]);
     const late = seq([
       PAY(), S("allget", "表彰式", "表彰式：みんなから 5万円ずつ", 5), Q(15), S("baby", "家族が ふえる", "家族が ふえた！"),
       S("hbonus", "趣味の 大会", "趣味の 大会！ 趣味 1つに つき +15万円", 15), S("money", "けが", "けがで 入院 −30万円", -30),
-      S("offer", "引きぬき", "ヘッドハンティング！（スキル2いじょうで 声が かかる）"), S("promote", "昇進", "昇進！ 給料 +15万円", 15),
+      S("offer", "引きぬき", "ヘッドハンティング！（スキル3いじょうで 声が かかる）"), S("promote", "昇進", "昇進！ 給料 +15万円", 15),
       S("fun", "世界一周", "世界一周 たのしさ+8（−80万円）", [80, 8]), S("kids", "学費", "子どもの 学費：子ども 1人に つき −20万円", 20), Q(15),
+      EXAM("学び直し", "大学院で 学び直す？", [{ l: "🔬 受ける", base: -25, per: 3, sper: 4, cost: 50, pass: 0, fail: 0, fx: "pro_grad", need: 3, sub: "合格すると 院卒・給料 +10万円（大学卒が 必要）" }, { l: "受けない", base: 100, per: 0, cost: 0, pass: 0, fail: 0 }]),
       S("change", "最後の 転職", "定年前の 転職の 機会：うつる？"), PAY(), S("allpay", "パーティー", "パーティーを ひらく：みんなに 5万円ずつ", 5),
       S("retire", "退職金", "退職金：給料の 3回分 もらう"),
       FORK("老後の くらし", "老後の くらしを えらぶ", [{ l: "🌾 いなかで のんびり", sub: "たのしさ たっぷり" }, { l: "🏙️ 都会で 活躍", sub: "まだまだ かせぐ" }]),
-    ], 0, 68, 83);
-    for (const b of [safe, investor, gambler]) link(last(b), late[0]);
+    ], 0, 86, 102);
+    for (const b of [safe, hobbyL, investor, gambler]) link(last(b), late[0]);
     const inaka = seq([S("fun", "畑しごと", "畑しごと たのしさ+3（−5万円）", [5, 3]), S("money", "大豊作", "野菜が 大豊作 +20万円", 20), S("fun", "温泉", "温泉旅行 たのしさ+3（−10万円）", [10, 3]),
-      S("hbonus", "趣味の 発表会", "趣味の 発表会！ 趣味 1つに つき +10万円", 10), Q(15), S("money", "年金", "年金 +40万円", 40)], -1, 84, 89);
+      S("hbonus", "趣味の 発表会", "趣味の 発表会！ 趣味 1つに つき +10万円", 10), Q(15), S("money", "年金", "年金 +40万円", 40)], -1, 103, 108);
     const tokai = seq([S("money", "再雇用", "再雇用で はたらく +40万円", 40), S("casino", "カジノ", "カジノで かけてみる？"), S("fun", "美術館めぐり", "美術館めぐり たのしさ+2（−5万円）", [5, 2]),
-      S("money", "講演会", "講演会の 講師 +20万円", 20), Q(15), S("money", "年金", "年金 +40万円", 40)], 1, 84, 89);
+      S("money", "講演会", "講演会の 講師 +20万円", 20), Q(15), S("money", "年金", "年金 +40万円", 40)], 1, 103, 108);
     link(last(late), inaka[0]); link(last(late), tokai[0]);
-    const fin = seq([S("allget", "孫の 誕生日", "孫の お祝い：みんなから 3万円ずつ", 3), Q(20), S("goal", "ゴール", "ゴール！ のんびり 老後", null, true)], 0, 90, 92);
+    // ====== ゴール（生き方で かわる）======
+    STAGES.push([nodes.length, "ゴール"]);
+    const fin = seq([S("allget", "孫の 誕生日", "孫の お祝い：みんなから 3万円ずつ", 3), Q(20), S("auto", "人生の 行き先", "これまでの 生き方で ゴールが きまる")], 0, 109, 111);
     link(last(inaka), fin[0]); link(last(tokai), fin[0]);
+    const gl = [["ceo", -2], ["hall", -1], ["free", 1], ["town", 2]].map(([k, lane]) => seq([S("goal", GOALS[k].n, GOALS[k].x, k, true)], lane, 113, 113)[0]);
+    for (const g of gl) link(last(fin), g);
+    nodes[last(fin)].v = ["ceo", "hall", "free", "town"];
     return nodes;
   }
   const BOARD = build();
   const ICON = { start: "🚩", money: "💰", quiz: "📝", hobby: "🎨", fun: "🎡", allget: "🎁", allpay: "🍽️", lottery: "🎟️", fork: "🔀", job: "💼", pay: "💴", marry: "💍",
                  baby: "👶", horse: "🏇", house: "🏠", promote: "📈", casino: "🎰", invest: "📊", adv: "🚀", hbonus: "🏆", kids: "🎒", retire: "🎉", goal: "🏁",
-                 skill: "📚", cert: "📜", offer: "🤝", change: "🔁", freework: "💻", mgr: "👔" };
+                 skill: "🛠️", cert: "📜", offer: "🤝", change: "🔁", freework: "💻", mgr: "👔", study: "📚", juku: "✏️", exam: "📝", auto: "🧭" };
+  const goalIcon = nd => nd.t === "goal" ? GOALS[nd.v].e : ICON[nd.t];
 
   // 決まった 乱数：手の 番号 mi と salt から 0〜1
   const rnd = (seed, mi, salt = 0) => rng((seed + mi * 7919 + salt * 104729) >>> 0)();
   const yen = v => (v < 0 ? "−" : "") + Math.abs(Math.round(v)) + "万円";
+  const passRate = (o, me) => Math.max(o.base >= 100 ? 100 : 5, Math.min(o.base >= 100 ? 100 : 95, Math.round(o.base + o.per * me.study + (o.sper || 0) * me.skill)));
 
   // ---------------------------------------------------------------- ルール（手を はじめから 並べなおす）
   function lifeState(room) {
@@ -150,8 +239,9 @@
     const P = {};
     players.forEach((p, k) => {
       const c = (room.chars || {})[p];
-      P[p] = { name: p, chr: c !== undefined ? +c : freeChars.length ? freeChars.shift() : k, pos: 0, money: 10, sal: 0, job: null, college: false, free: false,
-               married: false, kids: 0, pets: 0, house: -1, hobbies: [], fun: 0, skill: 0, branch: {}, done: false, place: 0, age: info[p].age, cpu: !!info[p].cpu, bonus: 0 };
+      P[p] = { name: p, chr: c !== undefined ? +c : freeChars.length ? freeChars.shift() : k, pos: 0, money: 10, sal: 0, job: null, edu: 0, study: 0, skill: 0,
+               free: false, civil: false, ceo: false, mgr: 0, married: false, kids: 0, pets: 0, house: -1, loan: 0, repay: 0, hobbies: [], fun: 0,
+               branch: {}, done: false, place: 0, goal: "", age: info[p].age, cpu: !!info[p].cpu, bonus: 0 };
     });
     const order = [];
     let turn = players[0], pend = null, ev = [], evN = 0;
@@ -161,16 +251,17 @@
       const i = players.indexOf(turn);
       for (let k = 1; k <= n; k++) { const q = players[(i + k) % n]; if (!P[q].done) { turn = q; return; } }
     };
-    const usedQ = new Set();                          // この ゲームで もう 出た 問題（くりかえさない）
+    const usedQ = new Set();
     const quizFor = (p, mi) => {
       const age = P[p].cpu ? 10 : P[p].age;
       const qz = window.LIFE_QUIZ_MAKE(age, rng((seed + mi * 7919 + 555) >>> 0), usedQ);
       usedQ.add(qz.key);
       return qz;
     };
-    const jobName = me => (me.free ? "フリーランスの " : "") + me.job.n;
+    const jobName = me => (me.free ? "フリーランスの " : me.civil ? "公務員の " : "") + me.job.n;
     const pickJobs = (mi, salt, pool, k) => pool.map((_, i) => i).sort((a, b) => rnd(seed, mi, salt + a) - rnd(seed, mi, salt + b)).slice(0, k).map(i => pool[i]);
-    // 止まった マスの 効き目。えらぶ ものが あれば pend を 作って true
+    const salFor = (me, j) => Math.round((j.s + (me.edu >= 4 ? 8 : 0) + me.skill * 2) * (me.free ? 0.7 : me.civil ? 0.9 : 1));
+    const loanLimit = me => me.job ? me.sal * LOAN_X : 0;
     function land(p, node, mi, out) {
       const me = P[p], v = node.v;
       const add = (who, d) => { P[who].money += d; out.delta[who] = (out.delta[who] || 0) + d; };
@@ -178,20 +269,21 @@
       switch (node.t) {
         case "money": add(p, v); say(node.x); break;
         case "fun": if (v[0]) add(p, -v[0]); me.fun += v[1]; say(node.x); break;
+        case "study": me.study += v; say(`${node.x}・止まって ボーナス（通った 分も あわせて 学力 ${me.study}）`); break;
         case "allget": for (const q of others(p)) { add(q, -v); add(p, v); } say(node.x); break;
         case "allpay": for (const q of others(p)) { add(q, v); add(p, -v); } say(node.x); break;
         case "promote": case "mgr":
-          if (me.job) { me.sal += v; if (node.t === "mgr") me.fun = Math.max(0, me.fun - 1); say(node.x + `（給料 ${me.sal}万円）`); }
+          if (me.job) { me.sal += v; if (node.t === "mgr") { me.fun = Math.max(0, me.fun - 1); me.mgr++; } say(node.x + `（給料 ${me.sal}万円）`); }
           else { add(p, v); say(`まだ しごとが ないので おこづかい +${v}万円`); }
           break;
         case "hbonus": { const k = me.hobbies.length; add(p, k * v); say(k ? `${node.l}！ 趣味 ${k}つで +${k * v}万円` : `${node.l}… 趣味が ないので なにも なし`); break; }
         case "kids": { const k = me.kids; if (k) add(p, -k * v); say(k ? `子どもの 学費 ${k}人分 −${k * v}万円` : "学費… 子どもが いないので なし"); break; }
         case "retire": add(p, me.sal * 3); say(`退職金 +${me.sal * 3}万円`); break;
-        case "skill": if (v) add(p, -v); me.skill++; say(`${node.l}！ スキル+1（スキル ${me.skill}）`); break;
+        case "skill": if (v) add(p, -v); me.skill += node.x.includes("スキル+2") ? 2 : 1; say(`${node.l}！ スキル アップ（スキル ${me.skill}）`); break;
         case "cert": {
-          const ok = rnd(seed, mi, 7) < 0.35 + me.skill * 0.15;
-          if (ok) { if (me.job) { me.sal += v; say(`資格に 合格！ 給料 +${v}万円（給料 ${me.sal}万円）`); } else { add(p, v); say(`資格に 合格！ +${v}万円`); } me.skill++; }
-          else { add(p, -5); say("資格は 不合格… 受験料 −5万円（スキルを みがくと 合格しやすい）"); }
+          const ok = rnd(seed, mi, 7) < 0.3 + me.skill * 0.08 + me.study * 0.03;
+          if (ok) { me.skill++; if (me.job) { me.sal += v; say(`${node.l} 合格！ 給料 +${v}万円（給料 ${me.sal}万円）`); } else { add(p, v); say(`${node.l} 合格！ +${v}万円`); } }
+          else { add(p, -5); say(`${node.l}は 不合格… 受験料 −5万円（スキルを みがくと 合格しやすい）`); }
           break;
         }
         case "freework": { const d = Math.round(v * (me.free ? 1.6 : 0.6) + me.skill * 4 + rnd(seed, mi, 8) * 15); add(p, d); say(`${node.l}：+${d}万円${me.free ? "（フリーランスは 多め）" : ""}`); break; }
@@ -200,28 +292,34 @@
           else { me.pets++; me.fun += 2; say("ペットを 家族に むかえた！ たのしさ+2"); }
           break;
         case "pay": say(me.sal ? "給料日！" : "給料日… まだ しごとが ないので なし"); break;
-        case "adv": { const r = Math.floor(rnd(seed, mi, 3) * 10) + 1 + Math.min(2, me.skill), d = r <= 4 ? -50 : r <= 8 ? 50 : 200; add(p, d); say(`${node.l}！ ルーレット ${r} → ${d > 0 ? "大成功" : "失敗"} ${d > 0 ? "+" : ""}${yen(d)}`); out.roll2 = r; break; }
+        case "adv": { const r = Math.floor(rnd(seed, mi, 3) * 10) + 1 + Math.min(2, Math.floor(me.skill / 2)), d = r <= 4 ? -50 : r <= 8 ? 60 : 200; add(p, d); say(`${node.l}！ ルーレット ${r} → ${d > 0 ? "大成功" : "失敗"} ${d > 0 ? "+" : ""}${yen(d)}`); out.roll2 = r; break; }
         case "offer":
-          if (!me.job || me.skill < 2) { say(me.job ? `声は かからなかった…（スキル ${me.skill}／2いじょう 必要）` : "まだ しごとが ないので 声は かからない"); break; }
-          { const jobs = pickJobs(mi, 60, (me.college ? JOBS_ALL : JOBS_BASIC).filter(j => j.n !== me.job.n), 2);
-            const boost = 8 + me.skill * 3;
-            pend = { kind: "offer", p, node: node.id, opts: [...jobs.map(j => ({ l: `${j.e} ${j.n} に うつる`, sub: `給料 ${Math.max(j.s, me.sal) + boost}万円（いい 条件！）`, job: { ...j, s: Math.max(j.s, me.sal) + boost } })), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }] };
+          if (!me.job || me.skill < 3) { say(me.job ? `声は かからなかった…（スキル ${me.skill}／3いじょう 必要）` : "まだ しごとが ないので 声は かからない"); break; }
+          { const jobs = pickJobs(mi, 60, poolFor(Math.max(me.edu, 3)).filter(j => j.n !== me.job.n), 2);
+            const boost = 8 + me.skill * 2;
+            pend = { kind: "offer", p, node: node.id, opts: [...jobs.map(j => { const s = Math.max(salFor(me, j), me.sal) + boost; return { l: `${j.e} ${j.n} に うつる`, sub: `給料 ${s}万円（いい 条件！）`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }] };
             say(`スキル ${me.skill} が みとめられて 引きぬきの 話が きた！`); return true; }
-        case "start": case "goal": break;
+        case "start": case "goal": case "auto": break;
         default: {
-          // えらぶ マス
           let opts = [], kind = node.t;
           if (kind === "job") {
-            const jobs = pickJobs(mi, 20, me.college ? JOBS_ALL : JOBS_BASIC, 3); if (me.college) jobs.sort((a, b) => b.s - a.s);
-            opts = jobs.map(j => ({ l: `${j.e} ${j.n}`, sub: `給料 ${j.s}万円`, job: j }));
+            const jobs = pickJobs(mi, 20, poolFor(me.edu), 3).sort((a, b) => b.s - a.s);
+            opts = jobs.map(j => ({ l: `${j.e} ${j.n}`, sub: `給料 ${salFor(me, j)}万円`, job: j, s: salFor(me, j) }));
           } else if (kind === "change") {
             if (!me.job) { say("まだ しごとが ないので 転職は なし"); return false; }
-            const jobs = pickJobs(mi, 80, (me.college ? JOBS_ALL : JOBS_BASIC).filter(j => j.n !== me.job.n), 3);
-            opts = [...jobs.map(j => { const s = j.s + me.skill * 2; return { l: `${j.e} ${j.n}`, sub: `給料 ${s}万円${s > me.sal ? "（アップ）" : "（ダウン）"}`, job: { ...j, s } }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }];
-          } else if (kind === "fork") opts = v.map(o => ({ ...o }));
+            const jobs = pickJobs(mi, 80, poolFor(me.edu).filter(j => j.n !== me.job.n), 3);
+            opts = [...jobs.map(j => { const s = salFor(me, j); return { l: `${j.e} ${j.n}`, sub: `給料 ${s}万円${s > me.sal ? "（アップ）" : "（ダウン）"}`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}万円` }];
+          } else if (kind === "exam") {
+            opts = v.map(o => { const r = passRate(o, me), dis = (o.need || 0) > me.edu;
+              return { ...o, rate: r, dis, sub: dis ? `${EDU[o.need]}が 必要です` : (o.base >= 100 ? "" : `合格率 ${r}%（学力 ${me.study}）・`) + (o.cost ? `合格したら ${o.cost}万円（落ちたら ${Math.ceil(o.cost / 4)}万円）・` : "") + (o.sub || "") }; });
+          } else if (kind === "juku") opts = [{ l: `✏️ かよう（${v}万円）`, sub: "学力+2", j: 1 }, { l: "かよわない" }];
           else if (kind === "marry") opts = [{ l: "💍 結婚する", sub: "式 −20万円・みんなから 5万円ずつ・たのしさ+5" }, { l: "🙂 まだ しない" }];
-          else if (kind === "house") opts = [...HOUSES.map((h, i) => ({ l: `${h.e} ${h.n}`, sub: `${h.p}万円（さいごに ${h.v}万円で 売れる）`, i })), { l: "買わない" }];
-          else if (kind === "hobby") {
+          else if (kind === "house") {
+            const lim = loanLimit(me), can = Math.max(0, me.money) + lim;
+            opts = [...HOUSES.map((h, i) => { const loan = Math.max(0, h.p - Math.max(0, me.money)); const ok = h.p <= can && !(me.house >= 0);
+              return { l: `${h.e} ${h.n}`, sub: ok ? `${h.p}万円` + (loan ? `（ローン ${loan}万円 → 給料日に ${Math.ceil(loan * LOAN_RATE / LOAN_TIMES)}万円ずつ 返す）` : "（現金で 買える）") : `${h.p}万円・借りられる 上限を こえています`, i, dis: !ok }; }),
+              { l: "買わない", sub: me.job ? `借りられる 上限 ${lim}万円（給料×${LOAN_X}）` : "しごとが ないと ローンは 組めない" }];
+          } else if (kind === "hobby") {
             const left = HOBBIES.map((_, i) => i).filter(i => !me.hobbies.includes(i)).sort((a, b) => rnd(seed, mi, 40 + a) - rnd(seed, mi, 40 + b)).slice(0, 3);
             opts = [...left.map(i => ({ l: `${HOBBIES[i].e} ${HOBBIES[i].n}`, sub: `${v}万円・たのしさ+2`, h: i })), { l: "やめておく" }];
           } else if (kind === "casino") opts = [0, 10, 30, 50, 100].map(b => ({ l: b ? `${b}万円 かける` : "かけない", b }));
@@ -236,35 +334,48 @@
       }
       return false;
     }
-    // r マス すすむ（給料日は 通っても もらえる）。分かれ道・止まる マスで 止まる → { at, remain }
+    // r マス すすむ。給料日は 通っても もらえる（ローンも ここで 返す）。自動の 分かれ道は そのまま、えらぶ 分かれ道・止まる マスで 止まる
     function walk(p, r, out) {
       const me = P[p];
       let cur = me.pos, left = r;
       while (left > 0) {
         const nd = BOARD[cur];
-        if (nd.next.length > 1 && me.branch[cur] === undefined) break;          // 分かれ道（まだ えらんで いない）
+        if (nd.next.length > 1 && me.branch[cur] === undefined) {
+          if (nd.t !== "auto") break;
+          me.goal = goalOf(me); me.branch[cur] = nd.v.indexOf(me.goal);
+        }
         const nx = nd.next.length > 1 ? nd.next[me.branch[cur]] : nd.next[0];
         if (nx === undefined) break;
         cur = nx; left--; out.path.push(cur);
-        if (BOARD[cur].t === "pay" && me.sal) { me.money += me.sal; out.delta[p] = (out.delta[p] || 0) + me.sal; out.paid = (out.paid || 0) + me.sal; }
+        if (BOARD[cur].t === "study") { me.study++; out.studied = (out.studied || 0) + 1; }
+        if (BOARD[cur].t === "pay" && me.sal) {
+          me.money += me.sal; out.delta[p] = (out.delta[p] || 0) + me.sal; out.paid = (out.paid || 0) + me.sal;
+          if (me.loan > 0) { const r2 = Math.min(me.loan, me.repay); me.loan -= r2; me.money -= r2; out.delta[p] -= r2; out.repaid = (out.repaid || 0) + r2; }
+        }
         if (BOARD[cur].stop) break;
       }
       me.pos = cur;
       return { at: cur, remain: left };
     }
-    // すすんだ あとの こと：分かれ道なら えらぶ（のこりを おぼえる）、ゴール、マスの 効き目。手番が おわるなら true
     function arrive(p, res, mi, out) {
       const me = P[p], node = BOARD[res.at];
-      if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}万円`;
+      if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}万円` + (out.repaid ? `（ローン −${out.repaid}万円）` : "");
+      if (out.studied && BOARD[res.at].t !== "study") out.msg = (out.msg ? out.msg + "／" : "") + `勉強マスを 通って 学力+${out.studied}`;
       if (node.t === "fork") {
         pend = { kind: "fork", p, node: node.id, remain: res.remain, opts: node.v.map(o => ({ ...o })) };
         out.msg = (out.msg ? out.msg + "／" : "") + `分かれ道！ ${node.x}` + (res.remain ? `（のこり ${res.remain}マス）` : "");
         return false;
       }
       if (node.t === "goal") {
-        order.push(p); me.done = true; me.place = order.length; me.bonus = GOAL_BONUS[order.length - 1] || 0;
-        me.money += me.bonus; out.delta[p] = (out.delta[p] || 0) + me.bonus;
-        out.msg = (out.msg ? out.msg + "／" : "") + `ゴール！ ${order.length}ばんめ（ボーナス +${me.bonus}万円）`;
+        const g = node.v, G = GOALS[g];
+        order.push(p); me.done = true; me.place = order.length; me.goal = g;
+        let b = GOAL_BONUS[order.length - 1] || 0, extra = "";
+        if (g === "ceo") { b += me.sal * 5; extra = `社長ボーナス +${me.sal * 5}万円`; }
+        else if (g === "hall") { b += 100; me.fun += 3; extra = "名誉ボーナス +100万円・たのしさ+3"; }
+        else if (g === "free") { me.fun += 8; extra = "たのしさ+8"; }
+        else { b += 50 + (me.kids + me.pets) * 20; extra = `しあわせボーナス +${50 + (me.kids + me.pets) * 20}万円`; }
+        me.bonus = b; me.money += b; out.delta[p] = (out.delta[p] || 0) + b;
+        out.msg = (out.msg ? out.msg + "／" : "") + `${G.e} ${G.n} に ゴール！ ${order.length}ばんめ（${extra}・ゴール順 +${GOAL_BONUS[order.length - 1] || 0}万円）`;
         return true;
       }
       return !land(p, node, mi, out);
@@ -273,16 +384,22 @@
       const me = P[p], k = pend.kind, o = pend.opts[i], node = BOARD[pend.node];
       const add = (who, d) => { P[who].money += d; out.delta[who] = (out.delta[who] || 0) + d; };
       const spin = salt => Math.floor(rnd(seed, mi, salt) * 10) + 1;
-      if (k === "job") { me.job = o.job; me.sal = o.job.s; if (me.free) me.sal = Math.round(me.sal * 0.7); out.msg = `${o.job.e} ${o.job.n} に なった！ 給料 ${me.sal}万円`; }
+      if (k === "job") { me.job = o.job; me.sal = o.s; out.msg = `${o.job.e} ${jobName(me)} に なった！ 給料 ${me.sal}万円`; }
       else if (k === "change" || k === "offer") {
-        if (o.job) { me.job = o.job; me.sal = me.free ? Math.round(o.job.s * 0.7) : o.job.s; out.msg = `${k === "offer" ? "引きぬかれて " : "転職して "}${o.job.e} ${jobName(me)} に！ 給料 ${me.sal}万円`; }
+        if (o.job) { me.job = o.job; me.sal = o.s; out.msg = `${k === "offer" ? "引きぬかれて " : "転職して "}${o.job.e} ${jobName(me)} に！ 給料 ${me.sal}万円`; }
         else out.msg = "いまの しごとを つづける";
+      } else if (k === "juku") {
+        if (o.j) { add(p, -node.v); me.study += 2; out.msg = `塾で がんばった！ 学力+2（学力 ${me.study}）`; } else out.msg = "塾には かよわない";
       } else if (k === "marry") {
         if (i === 0) { me.married = true; me.fun += 5; add(p, -20); for (const q of others(p)) { add(q, -5); add(p, 5); } out.msg = "結婚！ おめでとう！ みんなから お祝い 5万円ずつ"; }
         else out.msg = "まだ 結婚は しない。自分の ペースで！";
       } else if (k === "house") {
-        if (o.i !== undefined) { me.house = o.i; add(p, -HOUSES[o.i].p); out.msg = `${HOUSES[o.i].e} ${HOUSES[o.i].n} を 買った！`; }
-        else out.msg = "家は 買わない";
+        if (o.i !== undefined && !o.dis) {
+          const h = HOUSES[o.i], cash = Math.min(h.p, Math.max(0, me.money)), loan = h.p - cash;
+          me.house = o.i; add(p, -cash);
+          if (loan > 0) { me.loan += Math.ceil(loan * LOAN_RATE); me.repay = Math.ceil(me.loan / LOAN_TIMES); }
+          out.msg = `${h.e} ${h.n} を 買った！` + (loan ? `（ローン ${loan}万円・給料日に ${me.repay}万円ずつ 返す）` : "");
+        } else out.msg = "家は 買わない";
       } else if (k === "hobby") {
         if (o.h !== undefined) { me.hobbies.push(o.h); me.fun += 2; add(p, -node.v); out.msg = `趣味 ${HOBBIES[o.h].e} ${HOBBIES[o.h].n} を はじめた！ たのしさ+2`; }
         else out.msg = "今回は やめておく";
@@ -306,14 +423,41 @@
         if (!o.b) out.msg = "投資は しない";
         else { const r = spin(4), mul = r <= 3 ? 0 : r <= 7 ? 1.5 : 3; const d = Math.round(o.b * mul - o.b); add(p, d); out.roll2 = r; out.msg = `ルーレット ${r} → ${mul}倍 ${d >= 0 ? "+" : ""}${yen(d)}`; }
       } else if (k === "quiz") {
-        // こたえた 人には 答えまで、ほかの 人には 正解か どうかだけ（同じ 問題で 答えが わからないように）
-        if (i === pend.ans) { add(p, pend.reward); out.msg = `せいかい！ +${pend.reward}万円`; out.ok = true; }
+        if (i === pend.ans) { add(p, pend.reward); me.study++; out.msg = `せいかい！ +${pend.reward}万円・学力+1`; out.ok = true; }
         else { out.msg = `ざんねん… 答えは「${pend.opts[pend.ans].l}」`; out.ok = false; }
         out.pub = out.ok ? `クイズに せいかい！ +${pend.reward}万円` : "クイズは ざんねん…";
         out.q = pend.q;
       }
       pend = null;
     }
+    // 受験：合格率で 合否 → 行き先（分かれ道）を きめる
+    function exam(p, i, mi, out) {
+      const me = P[p], o = pend.opts[i], node = BOARD[pend.node];
+      const rate = o.rate, r = rnd(seed, mi, 9) * 100, ok = r < rate;
+      const cost = ok ? o.cost : Math.ceil(o.cost / 4);                      // 落ちたら 受験料だけ
+      if (cost) { me.money -= cost; out.delta[p] = (out.delta[p] || 0) - cost; }
+      me.branch[node.id] = ok ? o.pass : o.fail;
+      const fx = ok ? o.fx : null;
+      if (fx === "hs" || fx === "night_hs") me.edu = Math.max(me.edu, 1);
+      if (fx === "senmon") me.edu = Math.max(me.edu, 2);
+      if (fx === "uni" || fx === "night_uni") me.edu = Math.max(me.edu, 3);
+      if (fx === "grad") me.edu = 4;
+      if (fx === "pro_grad") { me.edu = 4; if (me.job) me.sal += 10; }
+      // 行き先が「はたらく 道」なら 見習い・新人として はたらきはじめる。落ちて 公立高校へ 行く ときは 高校卒あつかい
+      const dest = node.v.find(x => x.pass === me.branch[node.id]) || {};
+      if ((dest.fx === "work0" || dest.fx === "work1") && !me.job) { me.job = J(dest.fx === "work0" ? "見習い" : "新人", 0, "🔰"); me.sal = dest.fx === "work0" ? 12 : 16; }
+      if (!ok && dest.fx === "hs") me.edu = Math.max(me.edu, 1);
+      out.exam = { l: o.l, rate, ok: o.base >= 100 ? null : ok };
+      out.msg = o.base >= 100 ? `${o.l} を えらんだ` : ok ? `🌸 ${o.l} に 合格！（合格率 ${rate}%）` : `💧 ${o.l} は 不合格…（合格率 ${rate}%）` + failText(node, o);
+      pend = null;
+    }
+    const failText = (node, o) => {
+      if (node.l === "高校受験") return o.fail === 2 ? " → 公立高校へ" : " → はたらく 道へ";
+      if (node.l === "大学受験") return " → 浪人して もう一度 チャレンジ";
+      if (node.l === "再チャレンジ") return " → はたらく 道へ（夜間大学の チャンスも あるよ）";
+      if (node.l === "大学院受験") return " → 就職活動へ";
+      return "（また チャンスが あるよ）";
+    };
     room.moves.forEach((m, mi) => {
       const d = m.d || {};
       if (!turn || m.by !== turn) return;
@@ -324,46 +468,67 @@
         out.roll = r;
         if (arrive(p, walk(p, r, out), mi, out)) nextTurn();
         ev.push(out);
-      } else if (d.k === "pick" && pend && pend.p === p && d.i >= 0 && d.i < pend.opts.length) {
+      } else if (d.k === "pick" && pend && pend.p === p && d.i >= 0 && d.i < pend.opts.length && !pend.opts[d.i].dis) {
         out.kind = pend.kind;
         if (pend.kind === "fork") {
-          // 分かれ道を えらんで、のこりの マスを すすむ
           const o = pend.opts[d.i], node = pend.node, remain = pend.remain;
           me.branch[node] = d.i;
-          if (o.fx === "college") me.college = true;
           if (o.fx === "free") { me.free = true; if (me.sal) me.sal = Math.round(me.sal * 0.7); }
+          if (o.fx === "civil") { me.civil = true; if (me.sal) me.sal = Math.round(me.sal * 0.9); }
+          if (o.fx === "ceo") me.ceo = true;
           pend = null;
           out.msg = `${o.l} を えらんだ` + (remain ? ` → のこり ${remain}マス すすむ` : "");
           if (!remain || arrive(p, walk(p, remain, out), mi, out)) nextTurn();
-        } else {
-          choose(p, d.i, mi, out);
-          nextTurn();
-        }
+        } else if (pend.kind === "exam") { exam(p, d.i, mi, out); nextTurn(); }
+        else { choose(p, d.i, mi, out); nextTurn(); }
         ev.push(out);
       }
     });
-    // 点数：お金（借金は 1.2倍）＋家＋家族＋たのしさ
     const score = p => {
       const me = P[p];
-      const money = me.money < 0 ? Math.round(me.money * 1.2) : me.money, house = me.house >= 0 ? HOUSES[me.house].v : 0;
+      const m0 = me.money - me.loan;
+      const money = m0 < 0 ? Math.round(m0 * 1.2) : m0, house = me.house >= 0 ? HOUSES[me.house].v : 0;
       return { money, house, family: me.kids * 20 + me.pets * 5, fun: me.fun * 10, total: money + house + me.kids * 20 + me.pets * 5 + me.fun * 10 };
     };
     let over = null;
     if (order.length === n && n) {
       const ranks = [...players].sort((a, b) => score(b).total - score(a).total);
-      over = { winners: [ranks[0]], ranks, text: ranks.map((p, i) => `${i + 1}位 ${p}（${score(p).total}万円ぶん）`).join("・") };
+      over = { winners: [ranks[0]], ranks, text: ranks.map((p, i) => `${i + 1}位 ${p}（${GOALS[P[p].goal] ? GOALS[P[p].goal].n : ""}・${score(p).total}万円ぶん）`).join("・") };
     }
     return { players, P, turn, pend, ev, over, order, score: Object.fromEntries(players.map(p => [p, score(p)])) };
   }
 
+  // ---------------------------------------------------------------- 背景の かざり（場所ごとに テーマ）
+  const DECOR_THEMES = [
+    [0, 11, ["🌳", "🏫", "🚲", "⚽", "🎒", "🌷", "🐦"]],
+    [12, 22, ["🏫", "📚", "🌸", "🚲", "🏀", "🌳", "🚌"]],
+    [23, 43, ["🎓", "🏛️", "📖", "🌸", "☕", "🏭", "🚚", "👷", "🧪"]],
+    [44, 63, ["🏢", "🧑‍💼", "👩‍💼", "🚗", "🚕", "🏦", "🌳", "💼", "🏬"]],
+    [64, 85, ["🏠", "🛝", "🌳", "🐕", "🚙", "🎡", "🎰", "🌻", "🏪"]],
+    [86, 108, ["🌾", "♨️", "🏞️", "⛩️", "🌲", "🚃", "🏙️", "🌅"]],
+    [109, 115, ["🏰", "🏛️", "🏝️", "🏡", "🌈", "🎆"]],
+  ];
   // ---------------------------------------------------------------- 画面
-  const COLW = 84, LANE = 98, PAD = 60;
+  const COLW = 84, LANE = 96, PAD = 60;
   const posOf = id => { const nd = BOARD[id]; return { x: PAD + nd.col * COLW, y: 270 + nd.lane * LANE + Math.sin(nd.col * 0.8) * 16 }; };
   const WORLD_W = PAD * 2 + Math.max(...BOARD.map(n => n.col)) * COLW, WORLD_H = 540;
+  const DECOR = (() => {
+    const r = rng(20261204), out = [], pts = BOARD.map(nd => posOf(nd.id));
+    for (let x = 30; x < WORLD_W - 20; x += 44) for (let y = 40; y < WORLD_H - 10; y += 44) {
+      const jx = x + (r() - 0.5) * 22, jy = y + (r() - 0.5) * 22;
+      if (pts.some(q => Math.abs(q.x - jx) < 60 && Math.abs(q.y - jy) < 60) || r() > 0.3) continue;
+      const col = (jx - PAD) / COLW, th = DECOR_THEMES.find(t => col >= t[0] - 0.5 && col <= t[1] + 0.5) || DECOR_THEMES[0];
+      out.push({ x: jx, y: jy, e: th[2][Math.floor(r() * th[2].length)], s: 18 + Math.floor(r() * 14), car: false });
+    }
+    // 走る 車（社会人・家族の あたり）
+    for (const [c, e] of [[47, "🚗"], [56, "🚕"], [68, "🚙"], [75, "🚌"], [96, "🚃"]]) out.push({ x: PAD + c * COLW, y: WORLD_H - 22, e, s: 26, car: true });
+    return out;
+  })();
+  const STAGE_LABELS = STAGES.map(([id, l]) => ({ l, x: posOf(id).x - 30 }));
   const LINES = BOARD.flatMap(n => n.next.map(m => { const a = posOf(n.id), b = posOf(m); return { x1: a.x, y1: a.y, x2: b.x, y2: b.y }; }));
 
   const life = {
-    name: "みらいすごろく", emoji: "🎲", desc: "ルーレットで 進んで、しごと・転職・独立・結婚・家・趣味・かけごと…。分かれ道が いっぱい！ゴールで いちばん ゆたかな 人の 勝ち（30〜40分）",
+    name: "みらいすごろく", emoji: "🎲", desc: "中学生から スタート。受験・しごと・転職・独立・結婚・家（ローン）・趣味・かけごと…。生き方で ゴールも かわる！（40分くらい）",
     options: [],
     chars: true,
     state: lifeState,
@@ -454,11 +619,13 @@
           let i = pd.opts.length - 1;
           switch (pd.kind) {
             case "job": i = 0; { let b = -1; pd.opts.forEach((o, k) => { if (o.job.s > b) { b = o.job.s; i = k; } }); } break;
-            case "fork": i = pd.opts[0].fx === "college" ? (me.money >= 25 && R < 0.65 ? 0 : 1) : R < 0.5 ? 0 : 1; break;
+            case "fork": i = Math.floor(R * pd.opts.length); break;
+            case "exam": { i = pd.opts.length - 1; for (let k = 0; k < pd.opts.length; k++) { const o = pd.opts[k]; if (o.base < 100 && o.rate >= 55 && o.cost <= me.money + 120) { i = k; break; } } if (pd.opts.length === 2 && pd.opts[0].rate < 40) i = 1; break; }
+            case "juku": i = me.money > BOARD[pd.node].v + 5 && R < 0.7 ? 0 : 1; break;
             case "offer": i = R < 0.85 ? 0 : pd.opts.length - 1; break;
             case "change": { i = pd.opts.length - 1; let b = me.sal + 2; pd.opts.forEach((o, k) => { if (o.job && o.job.s > b) { b = o.job.s; i = k; } }); break; }
             case "marry": i = R < 0.8 ? 0 : 1; break;
-            case "house": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && HOUSES[o.i].p <= me.money - 30 && HOUSES[o.i].p > best) { best = HOUSES[o.i].p; i = k; } }); break; }
+            case "house": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && !o.dis && HOUSES[o.i].p <= me.money + me.sal * 5 && HOUSES[o.i].p > best) { best = HOUSES[o.i].p; i = k; } }); break; }
             case "hobby": i = me.money > BOARD[pd.node].v + 20 && R < 0.7 ? 0 : pd.opts.length - 1; break;
             case "casino": i = me.money > 80 && R < 0.5 ? 1 : 0; break;
             case "lottery": i = me.money > 5 && R < 0.5 ? 1 : 0; break;
@@ -480,20 +647,21 @@
         };
         const sqStyle = nd => { const q = posOf(nd.id); return { left: q.x - 32 + "px", top: q.y - 32 + "px" }; };
         const stageOf = id => { let s = STAGES[0][1]; for (const [i, l] of STAGES) if (id >= i && BOARD[id].lane === 0) s = l; return s; };
-        const jobText = me => (me.job ? `${me.job.e}${me.free ? "フリー" : ""}${me.job.n}（${me.sal}万）` : me.college ? "🎓大学生" : "（しごと まだ）") + (me.skill ? ` 📚${me.skill}` : "");
+        const jobText = me => (me.job ? `${me.job.e}${me.free ? "フリー" : me.civil ? "公務員" : ""}${me.job.n}（${me.sal}万）・${EDU[me.edu]}` : me.pos < 12 ? "🎒中学生" : `🎒学生（${EDU[me.edu]}）`);
+        const statText = me => `📚学力${me.study} 🛠️スキル${me.skill}` + (me.loan ? ` 🏦ローン${me.loan}` : "");
         const turnText = computed(() => {
           const s = st.value;
           if (s.over) return "全員 ゴール！";
           if (busy.value) return "…";
           const who = s.turn === props.me ? "あなた" : s.turn + " さん";
-          if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : "えらんでね")
+          if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : s.pend.kind === "exam" ? "どこを 受ける？（合格率を 見て えらぼう）" : "えらんでね")
                                                    : s.pend.kind === "quiz" ? `${who}が クイズに 挑戦中…` : `${who}が えらんでいます…`;
           return s.turn === props.me ? "あなたの 番！ ルーレットを 回そう" : `${who}の 番`;
         });
         const nodeTitle = nd => nd.x;
         const fmt = yen;
         return { st, map, disp, mood, hop, busy, pop, wheel, ready, hideWheel, myTurn, pendMine, spin, pick, isCpu, CHARS, chrSvg, seat, pieceStyle, sqStyle,
-                 BOARD, ICON, LINES, WORLD_W, WORLD_H, jobText, turnText, nodeTitle, fmt, HOBBIES, HOUSES, stageOf };
+                 BOARD, ICON, goalIcon, LINES, WORLD_W, WORLD_H, jobText, statText, turnText, nodeTitle, fmt, HOBBIES, HOUSES, stageOf, DECOR, STAGE_LABELS, GOALS };
       },
       template: `
       <div class="lf">
@@ -502,15 +670,17 @@
             <div class="lf-av" v-html="chrSvg(st.P[p].chr)"></div>
             <div class="lf-pi"><b>{{ p === me ? 'あなた' : p }}</b>
               <span class="lf-money" :class="{ neg: st.P[p].money < 0 }">{{ fmt(st.P[p].money) }}</span>
-              <small>{{ jobText(st.P[p]) }}</small>
-              <small class="lf-tags"><span v-if="st.P[p].married">💍</span><span v-for="k in st.P[p].kids" :key="'k'+k">👶</span><span v-for="k in st.P[p].pets" :key="'p'+k">🐶</span><span v-if="st.P[p].house >= 0">{{ HOUSES[st.P[p].house].e }}</span><span v-for="h in st.P[p].hobbies" :key="'h'+h">{{ HOBBIES[h].e }}</span><span v-if="st.P[p].fun">😊{{ st.P[p].fun }}</span><span v-if="st.P[p].done">🏁{{ st.P[p].place }}位</span></small></div>
+              <small>{{ jobText(st.P[p]) }}</small><small>{{ statText(st.P[p]) }}</small>
+              <small class="lf-tags"><span v-if="st.P[p].married">💍</span><span v-for="k in st.P[p].kids" :key="'k'+k">👶</span><span v-for="k in st.P[p].pets" :key="'p'+k">🐶</span><span v-if="st.P[p].house >= 0">{{ HOUSES[st.P[p].house].e }}</span><span v-for="h in st.P[p].hobbies" :key="'h'+h">{{ HOBBIES[h].e }}</span><span v-if="st.P[p].fun">😊{{ st.P[p].fun }}</span><span v-if="st.P[p].done">{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e : '🏁' }}{{ st.P[p].place }}着</span></small></div>
           </div>
         </div>
         <div class="lf-map" ref="map">
           <div class="lf-world" :style="{ width: WORLD_W + 'px', height: WORLD_H + 'px' }">
+            <div v-for="(sl, i) in STAGE_LABELS" :key="'sl' + i" class="lf-stage" :style="{ left: sl.x + 'px' }">{{ sl.l }}</div>
+            <span v-for="(d, i) in DECOR" :key="'d' + i" class="lf-deco" :class="{ car: d.car }" :style="{ left: d.x + 'px', top: d.y + 'px', fontSize: d.s + 'px', animationDelay: (i % 7) * -1.3 + 's' }">{{ d.e }}</span>
             <svg class="lf-lines" :width="WORLD_W" :height="WORLD_H"><line v-for="(l, i) in LINES" :key="i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2"/></svg>
             <div v-for="nd in BOARD" :key="nd.id" class="lf-sq" :class="['t-' + nd.t, { stop: nd.stop }]" :style="sqStyle(nd)" :title="nodeTitle(nd)">
-              <span class="ic">{{ ICON[nd.t] }}</span><span class="lb">{{ nd.l }}</span></div>
+              <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span></div>
             <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :style="pieceStyle(p)">
               <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
               <span class="lf-tag" :class="{ me: p === me }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
@@ -545,13 +715,13 @@
           <template v-else-if="!busy && st.pend">
             <div class="lf-ask">{{ st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain" class="lf-remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small></div>
             <div class="lf-opts">
-              <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-opt" :disabled="!pendMine" @click="pick(i)"><b>{{ o.l }}</b><small v-if="o.sub">{{ o.sub }}</small></button>
+              <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-opt" :class="{ dis: o.dis }" :disabled="!pendMine || o.dis" @click="pick(i)"><b>{{ o.l }}</b><small v-if="o.sub">{{ o.sub }}</small></button>
             </div>
           </template>
           <button v-else-if="!busy && !st.over" class="btn pri lf-spin" :disabled="!myTurn" @click="hideWheel = false">🎡 ルーレットを 出す</button>
           <div v-if="st.over" class="lf-final">
             <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
-              <small>お金 {{ fmt(st.score[p].money) }}・家 {{ st.score[p].house }}・家族 {{ st.score[p].family }}・たのしさ {{ st.score[p].fun }} ＝ <b>{{ st.score[p].total }}万円ぶん</b></small></div>
+              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}お金（ローン 引いた あと） {{ fmt(st.score[p].money) }}・家 {{ st.score[p].house }}・家族 {{ st.score[p].family }}・たのしさ {{ st.score[p].fun }} ＝ <b>{{ st.score[p].total }}万円ぶん</b></small></div>
           </div>
         </div>
       </div>`,
