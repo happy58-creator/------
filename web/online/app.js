@@ -10,16 +10,25 @@
   const app = createApp({
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
-                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null });
+                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null, wstep: {} });
       function send(v) { S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000); }
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
+      // いま 画面に 見えている ところの まんなか（iframe が 長い ときも、見えている 場所の 中央に 出す）
+      function visibleMid() {
+        try {
+          const fe = window.frameElement, r = fe.getBoundingClientRect(), vh = window.parent.innerHeight;
+          const top = Math.max(0, -r.top), bottom = Math.min(r.height, vh - r.top);
+          if (bottom > top) return Math.round((top + bottom) / 2);
+        } catch (e) { /* 別の ページの 中 */ }
+        return Math.round(window.innerHeight / 2);
+      }
       function act(op, body, ask) {
         const go = () => {
           if (!S.room) return;                     // もう 部屋を 出ている
           if (op === "free") send({ op: "move", room: S.room.id, ply: S.room.moves.length, ...body });
           else send({ op, room: S.room.id, ...body });
         };
-        if (ask) S.confirm = { msg: ask, go }; else go();
+        if (ask) S.confirm = { msg: ask, go, y: visibleMid() }; else go();
       }
       Streamlit.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
@@ -111,6 +120,11 @@
 
       // ---- 部屋 ----
       const G = computed(() => S.room && GAMES[S.room.game]);
+      // 待っている 部屋を 2つの 画面に 分ける ゲーム（① 期・設定 → ② キャラクターと はじめる）
+      const wkey = () => S.room ? S.room.id + "-" + S.room.no : "";
+      const twoStep = computed(() => !!(G.value && G.value.waitView));
+      const step2 = computed(() => !twoStep.value || S.wstep[wkey()] === "char");
+      const goStep = n => { S.wstep[wkey()] = n === 2 ? "char" : ""; window.scrollTo && window.scrollTo(0, 0); };
       const st = computed(() => {
         if (!G.value) return null;
         try { return G.value.state(S.room, S.me); } catch (e) { console.error(e); return null; }
@@ -144,7 +158,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { twoStep, step2, goStep, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -211,7 +225,12 @@
           <div v-if="S.inviteOpen" class="chips">
             <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
             <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
-          <component v-if="G && G.waitView" :is="'w-' + S.room.game" :room="S.room" :me="S.me" :act="act"></component>
+          <template v-if="!step2">
+            <component :is="'w-' + S.room.game" :room="S.room" :me="S.me" :act="act"></component>
+            <button class="btn pri wide" @click="goStep(2)">つぎへ：キャラクターを えらぶ ›</button>
+          </template>
+          <template v-else>
+          <button v-if="twoStep" class="btn wstep-back" @click="goStep(1)">‹ もどる（{{ optText(S.room) || '設定' }}）</button>
           <div v-if="S.meta[S.room.game] && S.meta[S.room.game].chars && window.LIFE_CHAR_PICKER" class="chrpick">
             <div class="h3s">キャラクターを えらんでね</div>
             <div class="chrgrid">
@@ -228,6 +247,7 @@
           <template v-if="S.order && S.order.op === 'start'"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
           <button v-else-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="begin('start')">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
           <div v-else class="note">{{ S.room.host }} さんが はじめるのを 待っています…</div>
+          </template>
         </div>
 
         <div v-else class="card game">
@@ -246,7 +266,7 @@
         <div class="floats"><div v-for="x in stampsNow" :key="x.t + x.by" class="float"><span>{{ x.s }}</span><small>{{ x.by }}</small></div></div>
       </template>
 
-      <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet"><p>{{ S.confirm.msg }}</p>
+      <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet confirm" :style="{ top: S.confirm.y + 'px' }"><p>{{ S.confirm.msg }}</p>
         <div class="btns"><button class="btn" @click="S.confirm = null">やめる</button><button class="btn pri" @click="S.confirm.go(); S.confirm = null">はい</button></div></div></div>
       <div v-if="S.toast" class="toast">{{ S.toast }}</div>
     </div>`,

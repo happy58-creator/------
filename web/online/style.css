@@ -496,3 +496,8 @@ body.ovl .err{position:fixed;top:calc(58px + env(safe-area-inset-top));left:8px;
 body.ovl .toast{z-index:85}
 @media (max-width:520px){body.ovl .top>b{display:none}}
 body.ovl .lf-map{padding:104px 0 120px;box-sizing:border-box}
+/* 確認の 画面は まんなかに */
+.modal{align-items:center;padding:16px}
+.modal .sheet{max-width:360px;width:100%;text-align:center}
+.wstep-back{align-self:flex-start;margin-bottom:4px}
+.modal .sheet.confirm{position:absolute;left:50%;transform:translate(-50%,-50%);width:calc(100% - 32px)}
