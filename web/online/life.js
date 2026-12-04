@@ -903,6 +903,14 @@
         const tipOpen = ref(""), tipList = ref(false);
         const myAge = computed(() => { const me = props.room.players.find(x => x.name === props.me); return me && +me.age; });
         const kidText = ref(!(myAge.value > 12));               // 12さいまで（わからない ときも）は やさしい 文
+        // ---- はじまりの アニメーション（ゲームが 始まった ときに 1回だけ。タップで とばせる）----
+        const introKey = "lf-intro-" + (props.room.seed || 0);
+        window.__lfIntro = window.__lfIntro || {};
+        const intro = ref(!props.room.moves.length && !window.__lfIntro[introKey]), introOut = ref(false), introT = [];
+        const skipIntro = () => { if (!intro.value || introOut.value) return; introOut.value = true; introT.push(setTimeout(() => { intro.value = false; }, 550)); };
+        if (intro.value) { window.__lfIntro[introKey] = 1; introT.push(setTimeout(skipIntro, 5200)); }
+        Vue.onUnmounted(() => introT.forEach(clearTimeout));
+        const TITLE = [..."みらいすごろく"];
         // 途中で おわる（いまの 状態で 順位）
         const finishNow = () => props.act("move", { ply: props.room.moves.length, d: { k: "finish" }, save: true }, "ここで ゲームを おわって、いまの 状態で 順位を 出しますか？（みんなの ゲームが おわります）");
         const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0, trans: false, who: "", out: false });
@@ -1064,7 +1072,7 @@
         }
         const fmt = yen;
         const stageName = computed(() => { const me = st.value.P[props.me]; if (!me) return ""; let n = STAGES[0][1]; for (const [id, l] of STAGES) if ((disp[props.me] ?? me.pos) >= id) n = l; return n; });
-        return { titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1172,6 +1180,24 @@
             </div>
           </div>
 
+          <!-- はじまりの アニメーション -->
+          <div v-if="intro" class="lf-intro" :class="{ out: introOut }" @click="skipIntro">
+            <div class="lfi-sun"></div><div class="lfi-cloud c1"></div><div class="lfi-cloud c2"></div><div class="lfi-cloud c3"></div>
+            <div class="lfi-title"><span v-for="(ch, k) in TITLE" :key="k" :style="{ animationDelay: (0.2 + k * 0.09) + 's' }">{{ ch }}</span></div>
+            <div class="lfi-sub">あなたの みらいは どうなる？</div>
+            <div class="lfi-stage">
+              <div class="lfi-road"></div>
+              <div class="lfi-cast">
+                <div v-for="(p, k) in st.players" :key="p" class="lfi-m" :style="{ animationDelay: (1.1 + k * 0.22) + 's' }">
+                  <div class="chr lfi-walk" v-html="chrSvg(st.P[p].chr)"></div>
+                  <b :style="{ background: colorOf(p) }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</b>
+                </div>
+              </div>
+            </div>
+            <div class="lfi-go">🎒 中学生から スタート！</div>
+            <div class="lfi-conf"><i v-for="k in 18" :key="k" :style="{ left: (k * 5.5) + '%', animationDelay: (3 + (k % 6) * 0.12) + 's', background: ['#ff7a59', '#ffd23f', '#4fc3f7', '#7bd88f', '#c792ea'][k % 5] }"></i></div>
+            <small class="lfi-skip">タップで とばす</small>
+          </div>
           <!-- まめちしき -->
           <div v-if="tipOpen && TIPS[tipOpen]" class="lf-tipbox" @click.self="tipOpen = ''">
             <div class="lf-tipcard"><b>📖 {{ TIPS[tipOpen].t }}</b><p>{{ kidText ? TIPS[tipOpen].k : TIPS[tipOpen].a }}</p>
