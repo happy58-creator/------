@@ -523,3 +523,12 @@ body.ovl .lf-map{padding:104px 0 120px;box-sizing:border-box}
 .waitbox.compact .lfw-box .opt{grid-template-columns:78px 1fr;margin:0;gap:4px}
 .waitbox.compact .lfw-box .opt>span{white-space:nowrap}
 .waitbox.compact .lfw-box>small{font-size:11px}
+/* 人物タイプの カード（くじで 5枚） */
+.lfw-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;width:100%}
+.lfw-type{border:2px solid var(--line);background:#fffdf8;border-radius:12px;padding:8px 8px 6px;display:grid;grid-template-columns:auto 1fr;column-gap:6px;align-items:center;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.lfw-type .e{grid-row:span 3;font-size:26px}
+.lfw-type b{font-size:13px}.lfw-type small{font-size:10.5px;color:var(--sub);line-height:1.35}.lfw-type em{font-style:normal;font-size:10.5px;color:#c06a2b;font-weight:800}
+.lfw-type.on{border-color:#ff7a59;background:#fff1ea;box-shadow:0 0 0 3px rgba(255,122,89,.15)}
+.lfi-me{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;background:rgba(255,255,255,.9);border-radius:14px;padding:8px 14px;max-width:92vw;text-align:center;opacity:0;animation:lfi-fade .5s ease-out 2.4s forwards}
+.lfi-me b{font-size:15px}.lfi-me span{font-size:12px;color:#4a3a3a}
+body.ovl .lf{z-index:auto}

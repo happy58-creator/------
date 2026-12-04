@@ -12,7 +12,7 @@
   const CH = window.LIFE_CHARS;
 
   function make(pack) {
-  const { EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
+  const { ARCHETYPES = [], EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
   const U = pack.unit, LEN = pack.LEN, LOAN_X = pack.LOAN.x, LOAN_RATE = pack.LOAN.rate, LOAN_TIMES = pack.LOAN.times;
 
   const J = (n, s, e) => ({ n, s, e, edu: 0, need: 0, lad: "company" });
@@ -133,11 +133,42 @@
       if (ph === 4 && a.ret === "retired") { me.retired = true; me.sal = Math.round(me.sal * 0.4) + 5; me.money += me.sal; }
     }
   }
+  // ---- 人物タイプ：くじで 5枚（部屋・回・名前で きまる）→ 1つ えらぶ → 学歴などは ゲームが きめる
+  const hashStr = t => { let h = 2166136261; for (const ch of String(t)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
+  function drawTypes(room, name) {
+    const r = rng(hashStr(room.id + "|" + (room.no || 1) + "|" + name)), ids = ARCHETYPES.map((_, i) => i);
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    return ids.slice(0, 5);
+  }
+  const wpick = (r, w) => { const ks = Object.keys(w), tot = ks.reduce((a, k) => a + w[k], 0); let x = r() * tot; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[0]; };
+  const pointsOf = me => { const m0 = me.money - me.loan + (me.house >= 0 ? HOUSES[me.house].v : 0); const h = me.fun + me.kids * 3 + me.pets + (me.married ? 3 : 0) + me.hobbies.length + (me.house >= 0 ? 2 : 0);
+    return (m0 < 0 ? Math.round(m0 * 1.2) : m0) + (h + me.fame) * 10; };
+  const blank = () => ({ money: 10, sal: 0, job: null, edu: 0, study: 0, skill: 0, free: false, civil: false, ceo: false, mgr: 0, married: false, kids: 0, pets: 0, house: -1, loan: 0, repay: 0, hobbies: [], fun: 0, rank: 0, fame: 0, retired: false });
+  const TARGET = {};
+  const targetOf = ph => TARGET[ph] ?? (TARGET[ph] = (() => { const me = blank(); applyPreset(me, ph, { edu: 3, type: "bal", work: "company", fam: "married", ret: "retired" }, rng(7)); return pointsOf(me); })());
+  const COMP = { 2: 60, 3: 120, 4: 150 };     // 学歴が ひくい ほど 少し お金を たして、のびしろの 差を うめる
+  function applyType(me, ph, t, r) {
+    const T = ARCHETYPES[t] || ARCHETYPES[0];
+    const edu = +wpick(r, Object.fromEntries(T.edu.map((w, i) => [i, w])));
+    const a = { edu, type: "bal", work: wpick(r, T.work), fam: wpick(r, T.fam), ret: r() < T.ret ? "retired" : "active" };
+    applyPreset(me, ph, a, r);
+    const tl = T.tilt || {};
+    me.study = Math.max(0, me.study + (tl.study || 0)); me.skill = Math.max(0, me.skill + (tl.skill || 0));
+    me.fun = Math.max(0, me.fun + (tl.fun || 0)); me.fame = Math.max(0, me.fame + (tl.fame || 0));
+    if (tl.hob) { const more = HOBBIES.map((_, i) => i).filter(i => !me.hobbies.includes(i)); me.hobbies = tl.hob > 0 ? [...me.hobbies, ...more.slice(0, tl.hob)] : me.hobbies.slice(0, Math.max(0, me.hobbies.length + tl.hob)); }
+    if (ph >= 3 && T.jobs.length) { const pool = poolFor(me).filter(j => T.jobs.includes(j.lad)); if (pool.length && !me.retired) me.job = pool[Math.floor(r() * pool.length)]; else if (pool.length) me.job = pool[0]; }
+    me.money += targetOf(ph) - pointsOf(me) + (3 - edu) * (COMP[ph] || 0) + (ph === 4 && me.retired ? 400 : 0);   // はじめの ポイントを そろえる（老後の 引退組は 給料が ない ぶん 少し たす）
+    me.typ = t;
+    const fam = me.kids ? `子ども ${me.kids}人` : me.married ? "夫婦" : "ひとり";
+    me.intro = `${EDU[edu]}・` + (me.retired ? "年金ぐらし" : me.job ? `${me.civil ? "公務員の " : me.free ? (me.ceo ? "社長の " : "フリーの ") : ""}${me.job.n}` : "しごとを さがし中") + `・${fam}` + (me.house >= 0 ? `・${HOUSES[me.house].n}` : "");
+  }
   function startAs(me, ph, su, seed, k) {
     if (su && su.mode === "save" && su.data && +su.data.phase === ph - 1) { loadSave(me, su.data); me.from = "save"; return; }
     const r = rng((seed + k * 977 + 31) >>> 0);
-    const a = su && su.mode === "preset" && su.a ? su.a : robotAnswers(r);
-    applyPreset(me, ph, a, r); me.from = "preset";
+    if (su && su.mode === "preset" && su.a) { applyPreset(me, ph, su.a, r); me.from = "preset"; return; }
+    const t = su && su.mode === "type" ? +su.t : Math.floor(r() * ARCHETYPES.length);       // えらばなかった 人と ロボは くじ
+    if (ARCHETYPES.length) { applyType(me, ph, t, r); me.from = "type"; }
+    else { applyPreset(me, ph, robotAnswers(r), r); me.from = "preset"; }
   }
   // つぎの 期に もっていく セーブ
   function saveOf(st, p) {
@@ -719,12 +750,16 @@
         const setPhase = k => props.act("opts", { opts: { ...(props.room.opts || {}), phase: k } });
         const useSave = () => props.act("setup", { mode: "save" }, "セーブの ステータスで 参加する？");
         const usePreset = () => props.act("setup", { mode: "preset", a: { ...ans } }, "この 設定で 参加する？");
+        const cards = computed(() => drawTypes(props.room, props.me).map(i => ({ ...ARCHETYPES[i], i })));
+        const useType = c => props.act("setup", { mode: "type", t: c.i }, `「${c.e} ${c.n}」で 参加する？`);
+        const SN = { study: "学問", skill: "スキル", fun: "たのしさ", fame: "名声", hob: "趣味" };
+        const strong = c => Object.entries(c.tilt || {}).filter(([, v]) => v > 0).map(([k]) => SN[k]).join("・") + (Object.values(c.tilt || {}).some(v => v > 0) ? "が とくい" : "");
         // セーブが ある ときは、さきに「セーブで つづける／最初から」を えらぶ
         const pickNew = ref(!!(mine.value && mine.value.mode === "preset"));
         const startNew = () => { pickNew.value = true; };
         const back = () => { pickNew.value = false; };
         const who = computed(() => props.room.players.filter(p => !p.cpu).map(p => ({ n: p.name, s: (props.room.setup || {})[p.name] })));
-        return { pickNew, startNew, back, ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU };
+        return { cards, useType, strong, pickNew, startNew, back, ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU };
       },
       template: `
       <div class="lfw">
@@ -742,15 +777,16 @@
               <button class="lfw-big" @click="startNew"><b>🆕 最初から</b><small>設定を えらんで「ふつう」の ステータスから</small></button>
             </div>
           </template>
-          <div v-else class="lfw-box" :class="{ on: mine && mine.mode === 'preset' }">
-            <b>🎛️ 設定を えらんで はじめる</b>
-            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}えらんだ 設定の「ふつう」から スタート</small>
-            <div v-for="k in SETUP_FOR[ph]" :key="k" class="opt"><span>{{ SETUP_Q[k].q }}</span>
-              <div class="chips"><button v-for="o in SETUP_Q[k].o" :key="o[0]" class="chip" :class="{ on: ans[k] === o[0] }" @click="ans[k] = o[0]">{{ o[1] }}</button></div></div>
-            <button class="btn" :class="{ pri: !(mine && mine.mode === 'preset') }" @click="usePreset">{{ mine && mine.mode === 'preset' ? '✅ この 設定に かえる' : 'この 設定で 参加する' }}</button>
+          <div v-else class="lfw-box" :class="{ on: mine && mine.mode === 'type' }">
+            <b>🃏 人物タイプを 1つ えらぶ</b>
+            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}くじで 引いた 5枚から えらんでね。学歴・しごと・家族などは タイプに あわせて ゲームが きめるよ（はじまる ときに 発表）</small>
+            <div class="lfw-types">
+              <button v-for="c in cards" :key="c.i" class="lfw-type" :class="{ on: mine && mine.mode === 'type' && +mine.t === c.i }" @click="useType(c)">
+                <span class="e">{{ c.e }}</span><b>{{ c.n }}</b><small>{{ c.x }}</small><em>{{ strong(c) }}</em></button>
+            </div>
             <button v-if="canSave" class="lf-peek" @click="back">← セーブで つづける ほうに もどる</button>
           </div>
-          <div class="lfw-who"><span v-for="w in who" :key="w.n">{{ w.n }}：{{ w.s ? (w.s.mode === 'save' ? '💾 セーブ' : '🎛️ 設定') : 'まだ（おまかせ）' }}</span></div>
+          <div class="lfw-who"><span v-for="w in who" :key="w.n">{{ w.n }}：{{ w.s ? (w.s.mode === 'save' ? '💾 セーブ' : '🃏 タイプ') : 'まだ（くじで きまる）' }}</span></div>
         </template>
         <small v-else class="muted">第1期が おわると ステータスが セーブされて、第2期で つづきから あそべます</small>
       </div>`,
@@ -803,7 +839,7 @@
         window.__lfIntro = window.__lfIntro || {};
         const intro = ref(!props.room.moves.length && !window.__lfIntro[introKey]), introOut = ref(false), introT = [];
         const skipIntro = () => { if (!intro.value || introOut.value) return; introOut.value = true; introT.push(setTimeout(() => { intro.value = false; }, 550)); };
-        if (intro.value) { window.__lfIntro[introKey] = 1; introT.push(setTimeout(skipIntro, 5200)); }
+        if (intro.value) { window.__lfIntro[introKey] = 1; introT.push(setTimeout(skipIntro, PH > 1 ? 7000 : 5200)); }   // 途中の 期は タイプの 発表が あるので 少し 長く
         Vue.onUnmounted(() => introT.forEach(clearTimeout));
         const TITLE = [..."みらいすごろく"];
         // 途中で おわる（いまの 状態で 順位）
@@ -1006,7 +1042,7 @@
         }, { immediate: true });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
-        return { PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1022,6 +1058,7 @@
         </div>
         <div v-if="detail && st.P[detail]" class="lf-detail" @click="detail = ''">
           <div class="lf-dh"><span class="lf-av" v-html="chrSvg(st.P[detail].chr)"></span><b>{{ detail === me ? 'あなた' : detail }}</b><small>（タップで とじる）</small></div>
+          <div v-if="st.P[detail].from === 'type' && ARCHETYPES[st.P[detail].typ]">{{ ARCHETYPES[st.P[detail].typ].e }} {{ ARCHETYPES[st.P[detail].typ].n }}</div>
           <div>{{ jobText(st.P[detail]) }}・{{ EDU[st.P[detail].edu] }}</div>
           <div>📚学問 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}　🌟名声 {{ st.P[detail].fame }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
@@ -1129,6 +1166,9 @@
                 </div>
               </div>
             </div>
+            <div v-if="PH > 1 && st.P[me] && st.P[me].from === 'type' && ARCHETYPES[st.P[me].typ]" class="lfi-me">
+              <b>{{ ARCHETYPES[st.P[me].typ].e }} あなたは「{{ ARCHETYPES[st.P[me].typ].n }}」</b><span>{{ st.P[me].intro }}</span></div>
+            <div v-else-if="PH > 1 && st.P[me] && st.P[me].from === 'save'" class="lfi-me"><b>💾 セーブで つづきから</b><span>{{ jobText(st.P[me]) }}・{{ EDU[st.P[me].edu] }}</span></div>
             <div class="lfi-go">スタート！</div>
             <div class="lfi-conf"><i v-for="k in 18" :key="k" :style="{ left: (k * 5.5) + '%', animationDelay: (3 + (k % 6) * 0.12) + 's', background: ['#ff7a59', '#ffd23f', '#4fc3f7', '#7bd88f', '#c792ea'][k % 5] }"></i></div>
             <small class="lfi-skip">タップで とばす</small>

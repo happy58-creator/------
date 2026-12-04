@@ -326,6 +326,8 @@ def act(me, a):
                 if not sv or int(sv.get("phase") or 0) != _phase(room) - 1:
                     return rid, "つかえる セーブが ありません"
                 setup[me] = {"mode": "save", "data": sv}
+            elif a.get("mode") == "type" and isinstance(a.get("t"), int) and 0 <= a["t"] < 100:
+                setup[me] = {"mode": "type", "t": a["t"]}
             elif a.get("mode") == "preset" and isinstance(a.get("a"), dict):
                 setup[me] = {"mode": "preset", "a": {k: v for k, v in a["a"].items() if k in ok_keys and isinstance(v, (int, str))}}
             _touch(room, save=False)

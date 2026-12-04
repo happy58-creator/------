@@ -413,6 +413,31 @@
     fam: { q: "家族は？", o: [["single", "🙂 ひとり"], ["married", "💍 夫婦"], ["kids", "👨‍👩‍👧 子どもも いる"]] },
     ret: { q: "いまは？", o: [["retired", "🎉 引退して いる"], ["active", "💼 まだ 現役"]] },
   };
+  // 人物タイプ（20）：途中の 期から はじめる 人は、くじで 5枚 引いて 1つ えらぶ。学歴・はたらき方・家族・引退は タイプに あわせて ゲームが きめる
+  //   edu：学歴の 出やすさ（中卒〜院卒）・work：はたらき方・fam：家族・ret：老後に 引退している 確率・tilt：とくい（学問 study・スキル skill・たのしさ fun・名声 fame・趣味 hob）・jobs：つきやすい しごとの 種類
+  const T = (e, n, x, edu, work, fam, ret, tilt, jobs = []) => ({ e, n, x, edu, work, fam, ret, tilt, jobs });
+  const ARCHETYPES = [
+    T("📚", "がり勉の 秀才", "勉強が だいすき。学歴が 高く なりやすい", [0, 1, 1, 4, 5], { company: 3, civil: 2 }, { single: 2, married: 1, kids: 1 }, 0.5, { study: 6 }, ["research", "prof", "it", "doctor", "lawyer", "judge"]),
+    T("🛠️", "たたき上げの 職人", "現場で うでを みがいた。スキルが 高い", [4, 4, 3, 1, 0], { company: 3, free: 2, ceo: 1 }, { single: 1, married: 1, kids: 2 }, 0.5, { skill: 5 }, ["build", "craft", "mech", "food"]),
+    T("🚀", "夢見る 起業家", "自分の 会社で 世界を かえたい", [1, 2, 2, 3, 1], { free: 2, ceo: 5 }, { single: 2, married: 1, kids: 1 }, 0.2, { fame: 2, skill: 2 }, ["it", "creator", "consult", "design"]),
+    T("🏛️", "堅実な 公務員", "あんていが いちばん。こつこつ まじめ", [0, 3, 2, 4, 1], { civil: 1 }, { single: 1, married: 3, kids: 3 }, 0.7, { study: 2 }, ["civil", "fire", "police", "teacher"]),
+    T("🎨", "自由な 芸術家", "好きな ことを 好きな ように", [1, 2, 4, 2, 1], { company: 1, free: 4 }, { single: 3, married: 1, kids: 1 }, 0.4, { fun: 4, fame: 2, hob: 1 }, ["creator", "design", "food"]),
+    T("👨‍👩‍👧", "家族思い", "家族と すごす 時間が たからもの", [1, 2, 2, 2, 1], { company: 3, civil: 2 }, { married: 1, kids: 6 }, 0.6, { fun: 3 }),
+    T("🌟", "人気者", "どこに いても みんなの 中心", [1, 2, 2, 4, 1], { company: 2, free: 2 }, { single: 2, married: 1, kids: 1 }, 0.4, { fame: 5 }, ["announcer", "creator", "store", "press"]),
+    T("💰", "倹約家", "むだづかいは しない。お金が たまる", [1, 2, 2, 2, 1], { company: 3, civil: 2 }, { single: 3, married: 2, kids: 1 }, 0.6, { fun: -3, study: 1, skill: 1 }, ["bank", "audit", "company"]),
+    T("⚽", "スポーツマン", "体力なら だれにも まけない", [1, 3, 3, 3, 0], { company: 2, civil: 2, free: 1 }, { single: 1, married: 2, kids: 2 }, 0.5, { fun: 2, fame: 2, skill: 1 }, ["fire", "police", "sdf", "care", "rehab"]),
+    T("🩺", "医者の 家系", "代々 お医者さん。勉強は きびしかった", [0, 0, 0, 2, 6], { company: 4, free: 1 }, { single: 1, married: 2, kids: 2 }, 0.4, { study: 5 }, ["doctor", "med", "nurse", "pharm"]),
+    T("✈️", "旅好き", "世界中を 見て まわりたい", [1, 2, 2, 3, 1], { company: 2, free: 2 }, { single: 4, married: 2, kids: 1 }, 0.8, { fun: 3, hob: 1 }, ["pilot", "cabin", "diplomat"]),
+    T("🎰", "勝負師", "人生は 大きく 張って こそ", [2, 3, 2, 2, 1], { company: 1, free: 2, ceo: 2 }, { single: 3, married: 1, kids: 1 }, 0.3, { fun: 2, skill: 1 }),
+    T("🤝", "ボランティア好き", "だれかの 役に 立つのが うれしい", [1, 2, 3, 2, 1], { company: 2, civil: 2 }, { single: 1, married: 2, kids: 2 }, 0.6, { fame: 2, fun: 2 }, ["carehome", "care", "nurse", "teacher"]),
+    T("🔄", "転職の 達人", "いろんな 会社で 経験を つんだ", [1, 2, 2, 3, 1], { company: 4, free: 1 }, { single: 2, married: 2, kids: 1 }, 0.4, { skill: 3, study: 1 }),
+    T("🏘️", "地元の 名士", "町の だれもが 知っている 顔", [1, 3, 2, 3, 1], { civil: 2, ceo: 2, company: 1 }, { married: 1, kids: 3 }, 0.5, { fame: 4 }, ["civil", "store", "farm", "build"]),
+    T("🌱", "遅咲きの 人", "学歴は ないけど、ここから 花ひらく", [3, 4, 2, 1, 0], { company: 3, free: 1 }, { single: 2, married: 2, kids: 1 }, 0.4, { skill: 2, study: 2 }),
+    T("👔", "二代目 社長", "親の 会社を ついだ", [0, 1, 1, 4, 2], { ceo: 5, company: 1 }, { married: 2, kids: 3 }, 0.2, { fame: 2 }, ["company", "store", "consult"]),
+    T("😌", "のんびり屋", "あせらず、ゆっくり、たのしく", [1, 3, 2, 2, 0], { company: 2, civil: 2 }, { single: 1, married: 3, kids: 1 }, 0.8, { fun: 5, hob: 1, study: -1 }),
+    T("💡", "発明家", "ひらめきで 世の中を べんりに", [0, 1, 2, 3, 3], { company: 2, free: 2, ceo: 1 }, { single: 3, married: 1, kids: 1 }, 0.3, { study: 3, skill: 3 }, ["research", "it", "mech", "arch"]),
+    T("🔥", "負けず嫌い", "出世レースで いちばんを めざす", [1, 2, 2, 3, 2], { company: 5 }, { single: 2, married: 2, kids: 1 }, 0.2, { skill: 2, study: 2, fame: 1 }, ["company", "bank", "consult", "it"]),
+  ];
   const SETUP_FOR = { 2: ["edu", "type"], 3: ["edu", "type", "work", "fam"], 4: ["edu", "type", "work", "fam", "ret"] };
   // その 期の はじめの「ふつう」（ロボで 4つの 期を 通しで あそんだ 結果の 中央値。学歴ごと）。cards/phsim.js で 作りなおせる
   const PRESET_BASE = {"2":[{"money":110,"study":9,"skill":3,"fun":14,"hob":1,"fame":3,"sal":0,"rank":0,"house":-1,"loan":0},{"money":140,"study":11,"skill":3,"fun":11,"hob":1,"fame":1,"sal":0,"rank":0,"house":-1,"loan":0},{"money":50,"study":19,"skill":4,"fun":15,"hob":1,"fame":2,"sal":0,"rank":0,"house":-1,"loan":0},{"money":-60,"study":24,"skill":2,"fun":18,"hob":1,"fame":3,"sal":0,"rank":0,"house":-1,"loan":0},{"money":-70,"study":32,"skill":3,"fun":14,"hob":1,"fame":4,"sal":0,"rank":0,"house":-1,"loan":0}],"3":[{"money":450,"study":10,"skill":10,"fun":20,"hob":1,"fame":3,"sal":55,"rank":1,"house":2,"loan":100},{"money":480,"study":14,"skill":10,"fun":20,"hob":1,"fame":4,"sal":65,"rank":1,"house":2,"loan":100},{"money":520,"study":19,"skill":9,"fun":25,"hob":1,"fame":5,"sal":70,"rank":1,"house":2,"loan":100},{"money":560,"study":26,"skill":7,"fun":30,"hob":1,"fame":6,"sal":80,"rank":2,"house":2,"loan":100},{"money":650,"study":36,"skill":8,"fun":28,"hob":2,"fame":8,"sal":95,"rank":2,"house":2,"loan":100}],"4":[{"money":1800,"study":12,"skill":12,"fun":30,"hob":2,"fame":6,"sal":50,"rank":2,"house":3,"loan":0},{"money":2000,"study":16,"skill":12,"fun":32,"hob":2,"fame":6,"sal":60,"rank":2,"house":3,"loan":0},{"money":2400,"study":20,"skill":14,"fun":34,"hob":2,"fame":8,"sal":80,"rank":2,"house":3,"loan":0},{"money":2500,"study":27,"skill":12,"fun":40,"hob":2,"fame":9,"sal":90,"rank":3,"house":3,"loan":0},{"money":2600,"study":39,"skill":10,"fun":39,"hob":2,"fame":11,"sal":95,"rank":3,"house":3,"loan":0}]};
@@ -467,7 +492,7 @@
     EDU: ["中学卒", "高校卒", "専門学校卒", "大学卒", "大学院卒"],
     JOBS, FREETER, LADDER, PUBLIC_LADDERS, RAISE: [0, 6, 8, 10, 12, 15], HOBBIES, HOUSES, LOAN: { x: 8, rate: 1.1, times: 8 }, HORSES,
     GOALS, GOAL_BONUS: [100, 60, 40, 20, 10, 5], FIN_BONUS: [30, 20, 10, 5, 0, 0], CARDS,
-    PHASES, board, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS,
+    PHASES, board, ARCHETYPES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS,
   };
   window.LIFE_PACKS = window.LIFE_PACKS || {};
   window.LIFE_PACKS[pack.key] = pack;
