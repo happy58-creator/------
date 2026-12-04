@@ -287,3 +287,7 @@ body.full .lf-wover{position:fixed;border-radius:0}
 .lf-econ{display:inline-block;margin-right:8px;border-radius:999px;padding:1px 10px;font-size:12px;font-weight:800;background:#eef3f7;color:#4a5a6a}
 .lf-econ.up{background:#e3f7e8;color:#2a7a4a}.lf-econ.down{background:#eceaf2;color:#6a5a7a}
 .lf-sq.t-promo{background:#fff0f0;border:3px solid #e07070}.lf-sq.t-keiki{background:#eef3f7;border:3px solid #7a9ab8}
+/* 橋（ほかの コースを またぐ 道）*/
+.lf-lines .lf-bridge line.deck{stroke:#b07a4a;stroke-width:16;stroke-linecap:butt;opacity:1}
+.lf-lines .lf-bridge line.plank{stroke:#d9a777;stroke-width:12;stroke-dasharray:3 5;stroke-linecap:butt;opacity:1}
+.lf-lines .lf-bridge line.rail{stroke:#7a4f2a;stroke-width:3;stroke-linecap:round;opacity:1}
