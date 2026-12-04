@@ -114,3 +114,81 @@ window.LIFE_QUIZ = {
   ],
 };
 window.LIFE_QUIZ_TIER = age => { const a = +age; if (!a) return "小"; return a <= 8 ? "幼" : a <= 12 ? "小" : a <= 15 ? "中" : "大"; };
+
+/* 問題を えらぶ・作る（年齢に あわせて）。r は 0〜1 の 乱数（全員 同じ 数が 出る もの）、used は この ゲームで もう 出た 問題の key
+   ・計算：その場で 作る（毎回 ちがう）
+   ・漢字の 音読み：この アプリの 漢字データ（学年は 年齢から）
+   ・一般問題：上の LIFE_QUIZ から（同じ ゲームの 中では くりかえさない）
+   かえす もの：{ q, opts:[3つ], ans（正解の 番号）, key, kind } */
+window.LIFE_QUIZ_MAKE = function (age, r, used) {
+  const a = +age || 10, tier = window.LIFE_QUIZ_TIER(age);
+  const ri = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+  const pick = xs => xs[Math.floor(r() * xs.length)];
+  const three = (ans, wrongs, fmt = x => String(x)) => {   // 正解＋ちがう 2つを まぜる
+    const ws = [...new Set(wrongs.filter(w => w !== ans && w !== undefined))].slice(0, 2);
+    let k = 1; while (ws.length < 2) { const w = typeof ans === "number" ? ans + k * (ws.length ? -1 : 1) * (k + 1) : ans + "？"; if (w !== ans && !ws.includes(w)) ws.push(w); k++; }
+    const opts = [ans, ...ws].map(x => ({ x, s: r() })).sort((p, q) => p.s - q.s).map(o => o.x);
+    return { opts: opts.map(fmt), ans: opts.indexOf(ans) };
+  };
+  function math() {
+    let q, ans, wr, unit = "";
+    if (tier === "幼") {
+      const t = ri(0, 3);
+      if (t === 0) { const x = ri(1, 9), y = ri(1, 9); q = `${x} + ${y} は？`; ans = x + y; }
+      else if (t === 1) { const x = ri(5, 18), y = ri(1, Math.min(9, x)); q = `${x} − ${y} は？`; ans = x - y; }
+      else if (t === 2) { const x = ri(2, 6), y = ri(2, 6); q = `あめが ${x}こ。${y}こ もらうと 何こ？`; ans = x + y; unit = "こ"; }
+      else { const x = ri(1, 5); q = `10円玉 ${x}まいで 何円？`; ans = x * 10; unit = "円"; }
+      wr = [ans + 1, ans - 1, ans + 2, ans + 10];
+    } else if (tier === "小") {
+      const t = ri(0, 5);
+      if (t === 0) { const x = ri(2, 9), y = ri(2, 9); q = `${x} × ${y} は？`; ans = x * y; wr = [ans + x, ans - y, (x + 1) * y]; }
+      else if (t === 1) { const y = ri(2, 9), z = ri(2, 9); q = `${y * z} ÷ ${y} は？`; ans = z; wr = [z + 1, z - 1, z + 2]; }
+      else if (t === 2) { const x = ri(12, 89), y = ri(11, 79); q = `${x} + ${y} は？`; ans = x + y; wr = [ans + 10, ans - 10, ans + 1]; }
+      else if (t === 3) { const w = ri(3, 12), h = ri(2, 9); q = `たて ${h}cm、よこ ${w}cm の 長方形の 面積は？`; ans = w * h; unit = "cm²"; wr = [2 * (w + h), ans + w, ans - h]; }
+      else if (t === 4) { const p = pick([10, 20, 25, 50]), base = pick([200, 400, 600, 800, 1000]); q = `${base}円の ${p}% は？`; ans = base * p / 100; unit = "円"; wr = [ans * 2, ans / 2, ans + 10]; }
+      else { const d = pick([4, 5, 6, 8]), x = ri(1, d - 2), y = ri(1, d - 1 - x); q = `${x}/${d} + ${y}/${d} は？`; return { q, ...three(`${x + y}/${d}`, [`${x + y}/${d * 2}`, `${x * y}/${d}`, `${x + y + 1}/${d}`]), kind: "計算" }; }
+    } else if (tier === "中") {
+      const t = ri(0, 4);
+      if (t === 0) { const x = ri(-6, 9), k = ri(2, 6), b = ri(-9, 9); q = `${k}x ${b < 0 ? "−" : "+"} ${Math.abs(b)} = ${k * x + b} の とき、x は？`; ans = x; wr = [x + 1, -x, x - 2]; }
+      else if (t === 1) { const x = ri(-9, -2), y = ri(-9, 9); q = `(${x}) × (${y}) は？`; ans = x * y; wr = [-ans, ans + x, x + y]; }
+      else if (t === 2) { const x = ri(11, 19); q = `${x}² は？`; ans = x * x; wr = [ans + 2 * x, ans - x, x * 2]; }
+      else if (t === 3) { const n = ri(5, 12); q = `正${n}角形の 外角の 和は？`; ans = 360; unit = "°"; wr = [180, (n - 2) * 180, 540]; }
+      else { const k = ri(2, 5), x = ri(2, 8); q = `y = ${k}x で x = ${x} の とき、y は？`; ans = k * x; wr = [k + x, ans + k, ans - x]; }
+    } else {
+      const t = ri(0, 3);
+      if (t === 0) { const p = pick([800, 1200, 1500, 2400, 3000]); q = `${p}円の 品物。消費税 10% こみで？`; ans = p * 1.1; unit = "円"; wr = [p * 1.08, p + 10, p * 1.2]; }
+      else if (t === 1) { const p = pick([2000, 3000, 4500, 6000]), d = pick([20, 30, 40]); q = `${p}円の ${d}% 引きは？`; ans = p * (100 - d) / 100; unit = "円"; wr = [p * d / 100, p - d, ans - 100]; }
+      else if (t === 2) { const x = ri(12, 49), y = ri(3, 9); q = `暗算：${x} × ${y} は？`; ans = x * y; wr = [ans + y, ans - x, ans + 10]; }
+      else { const m = pick([100, 200, 500]), rt = pick([1, 2, 3, 5]); q = `${m}万円を 年利${rt}%で 1年 預けると 利息は？`; ans = m * rt / 100; unit = "万円"; wr = [ans * 10, ans / 10, m * rt]; }
+    }
+    return { q, ...three(ans, wr, x => (Math.round(x * 100) / 100) + unit), kind: "計算" };
+  }
+  function kanji() {
+    const K = window.LIFE_KANJI; if (!K) return null;
+    const g = Math.max(1, Math.min(6, a - 6 + (tier === "中" || tier === "大" ? 0 : 0)));
+    const grade = tier === "幼" ? Math.min(2, Math.max(1, a - 6)) : tier === "中" ? ri(4, 6) : g;
+    const list = K[String(grade)]; if (!list || list.length < 3) return null;
+    for (let t = 0; t < 8; t++) {
+      const [k, on] = pick(list), key = "k" + k;
+      if (used.has(key)) continue;
+      const wr = []; for (let u = 0; u < 20 && wr.length < 2; u++) { const o = pick(list)[1]; if (o !== on && !wr.includes(o)) wr.push(o); }
+      return { q: `「${k}」の 音読みは？（${grade}年生の 漢字）`, ...three(on, wr), key, kind: "漢字" };
+    }
+    return null;
+  }
+  function bank() {
+    const B = window.LIFE_QUIZ[tier];
+    const free = B.map((_, i) => i).filter(i => !used.has("b" + tier + i));
+    const i = free.length ? free[Math.floor(r() * free.length)] : Math.floor(r() * B.length);
+    const [q, opts, ans] = B[i];
+    const o = opts.map((x, j) => ({ x, j, s: r() })).sort((p, q2) => p.s - q2.s);
+    return { q, opts: o.map(v => v.x), ans: o.findIndex(v => v.j === ans), key: "b" + tier + i, kind: "いろいろ" };
+  }
+  const mix = { 幼: [0.4, 0.3], 小: [0.35, 0.3], 中: [0.4, 0.15], 大: [0.35, 0] }[tier];
+  const x = r();
+  let res = x < mix[0] ? math() : x < mix[0] + mix[1] ? kanji() : null;
+  if (!res) res = bank();
+  if (!res.key) res.key = "m" + res.q;
+  res.tier = tier;
+  return res;
+};

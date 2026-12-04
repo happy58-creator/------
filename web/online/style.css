@@ -263,4 +263,11 @@ body.full .lf-wover{position:fixed;border-radius:0}
 .lf-wmsg{background:#fff;border-radius:999px;padding:6px 18px;font-weight:900;font-size:18px;box-shadow:0 3px 10px rgba(0,0,0,.2)}
 .lf-wsvg text{font-size:30px}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
+.lf-wheel.tap{cursor:pointer;animation:wh-wiggle 1.6s ease-in-out infinite}
+@keyframes wh-wiggle{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+.lf-wheel.tap .lf-wsvg:active{filter:brightness(1.08) drop-shadow(0 6px 14px rgba(0,0,0,.25))}
+.lf-wmsg.tapme{cursor:pointer;animation:tap-pulse 1s ease-in-out infinite;background:#ff7a59;color:#fff}
+@keyframes tap-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.lf-wpeek{border:0;background:rgba(255,255,255,.85);border-radius:999px;padding:5px 14px;font-weight:800;font-size:13px;cursor:pointer}
+.lf-wover.ready{background:rgba(40,30,40,.25)}
 

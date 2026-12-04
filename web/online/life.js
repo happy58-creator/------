@@ -192,12 +192,12 @@
       const i = players.indexOf(turn);
       for (let k = 1; k <= n; k++) { const q = players[(i + k) % n]; if (!P[q].done) { turn = q; return; } }
     };
+    const usedQ = new Set();                          // この ゲームで もう 出た 問題（くりかえさない）
     const quizFor = (p, mi) => {
-      const tier = P[p].cpu ? "小" : TIER(P[p].age), bank = QUIZ[tier];
-      const q = bank[Math.floor(rnd(seed, mi, 5) * bank.length)];
-      // 選択肢の 順番も まぜる
-      const ord = [0, 1, 2].sort((a, b) => rnd(seed, mi, 10 + a) - rnd(seed, mi, 10 + b));
-      return { q: q[0], opts: ord.map(i => q[1][i]), ans: ord.indexOf(q[2]), tier };
+      const age = P[p].cpu ? 10 : P[p].age;
+      const qz = window.LIFE_QUIZ_MAKE(age, rng((seed + mi * 7919 + 555) >>> 0), usedQ);
+      usedQ.add(qz.key);
+      return qz;
     };
     // 止まった マスの 効き目。えらぶ ものが あれば pend を 作って true
     function land(p, node, mi, out) {
@@ -237,7 +237,7 @@
           else if (kind === "lottery") opts = [0, 1, 3, 5].map(b => ({ l: b ? `${b}万円 かける` : "やらない", b }));
           else if (kind === "horse") opts = [...HORSES.map((h, i) => ({ l: `${h.e} ${h.n}`, sub: `10万円 かけて 当たれば ${h.o}倍`, i })), { l: "かけない" }];
           else if (kind === "invest") opts = [0, 30, 100].map(b => ({ l: b ? `${b}万円 投資` : "しない", b, sub: b ? "1〜3：0倍 / 4〜7：1.5倍 / 8〜10：3倍" : "" }));
-          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, tier: qz.tier, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })) }; out.msg = "勉強マス！ クイズに こたえてね"; return true; }
+          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, tier: qz.tier, qkind: qz.kind, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })) }; out.msg = "勉強マス！ クイズに こたえてね"; return true; }
           pend = { kind, p, node: node.id, opts };
           out.msg = node.x;
           return true;
@@ -388,7 +388,7 @@
           wheel.deg = wheel.deg + 360 * 2 + ((target - (wheel.deg % 360)) + 360) % 360;
           await sleep(1900); wheel.val = v; await sleep(1000);
           wheel.out = true; await sleep(250);
-          wheel.show = false; wheel.trans = false; wheel.deg = wheel.deg % 360;
+          wheel.show = false; wheel.out = false; wheel.trans = false; wheel.deg = wheel.deg % 360;
         }
         async function run() {
           if (running) return; running = true; busy.value = true;
@@ -420,6 +420,10 @@
         const pendMine = computed(() => myTurn.value && st.value.pend && st.value.pend.p === props.me);
         const send = d => props.act("move", { ply: props.room.moves.length, d, save: roundSave(props.room, st.value.players.length * 2) });
         const spin = () => { if (myTurn.value && !st.value.pend && !wheel.show) { freeSpin(props.me); send({ k: "spin" }); } };
+        // 自分の 番に なったら、真ん中に ルーレットを 出して「タップして 回そう」（盤面を 見たい ときは しまえる）
+        const hideWheel = ref(false);
+        watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = false; });
+        const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value);
         const pick = i => { if (pendMine.value) send({ k: "pick", i }); };
 
         // ---- ロボ ----
@@ -467,7 +471,7 @@
         });
         const nodeTitle = nd => nd.x;
         const fmt = yen;
-        return { st, map, disp, mood, hop, busy, pop, wheel, myTurn, pendMine, spin, pick, isCpu, CHARS, chrSvg, seat, pieceStyle, sqStyle,
+        return { st, map, disp, mood, hop, busy, pop, wheel, ready, hideWheel, myTurn, pendMine, spin, pick, isCpu, CHARS, chrSvg, seat, pieceStyle, sqStyle,
                  BOARD, ICON, LINES, WORLD_W, WORLD_H, jobText, turnText, nodeTitle, fmt, HOBBIES, HOUSES, stageOf };
       },
       template: `
@@ -492,19 +496,20 @@
             </div>
           </div>
         </div>
-        <div v-if="wheel.show" class="lf-wover" :class="{ out: wheel.out }">
+        <div v-if="wheel.show || ready" class="lf-wover" :class="{ out: wheel.out, ready }">
           <div class="lf-wbox">
-            <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[wheel.who] ? st.P[wheel.who].chr : 0)"></span>{{ wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
-            <div class="lf-wheel">
+            <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[ready ? me : wheel.who] ? st.P[ready ? me : wheel.who].chr : 0)"></span>{{ ready || wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
+            <div class="lf-wheel" :class="{ tap: ready }">
               <div class="lf-ptr">▼</div>
-              <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg">
+              <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg" @click="ready && spin()">
                 <circle r="99" fill="#fff"/>
                 <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]" stroke="#fff" stroke-width="2"/>
                   <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 10" text-anchor="middle">{{ k }}</text></g>
                 <circle r="16" fill="#fff" stroke="#e8ddd2" stroke-width="3"/></svg>
               <div v-if="wheel.val" class="lf-wval">{{ wheel.val }}</div>
             </div>
-            <div class="lf-wmsg">{{ wheel.val ? wheel.val + ' マス すすむ！' : 'くるくる…' }}</div>
+            <div class="lf-wmsg" :class="{ tapme: ready }" @click="ready && spin()">{{ ready ? '👆 タップして 回そう！' : wheel.val ? wheel.val + ' マス すすむ！' : 'くるくる…' }}</div>
+            <button v-if="ready" class="lf-wpeek" @click="hideWheel = true">盤面を 見る</button>
           </div>
         </div>
         <div class="lf-panel">
@@ -521,7 +526,7 @@
               <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-opt" :disabled="!pendMine" @click="pick(i)"><b>{{ o.l }}</b><small v-if="o.sub">{{ o.sub }}</small></button>
             </div>
           </template>
-          <button v-else-if="!busy && !st.over" class="btn pri lf-spin" :disabled="!myTurn" @click="spin">🎡 ルーレットを 回す</button>
+          <button v-else-if="!busy && !st.over" class="btn pri lf-spin" :disabled="!myTurn" @click="hideWheel = false">🎡 ルーレットを 出す</button>
           <div v-if="st.over" class="lf-final">
             <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
               <small>お金 {{ fmt(st.score[p].money) }}・家 {{ st.score[p].house }}・家族 {{ st.score[p].family }}・たのしさ {{ st.score[p].fun }} ＝ <b>{{ st.score[p].total }}万円ぶん</b></small></div>
