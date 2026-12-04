@@ -15,13 +15,14 @@
   const { EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
   const U = pack.unit, LEN = pack.LEN, LOAN_X = pack.LOAN.x, LOAN_RATE = pack.LOAN.rate, LOAN_TIMES = pack.LOAN.times;
 
-  const J = (n, s, e) => ({ n, s, e, edu: 0, need: 0, lad: "craft" });
+  const J = (n, s, e) => ({ n, s, e, edu: 0, need: 0, lad: "company" });
   // その 学歴・学問で 受けられる しごと（学問が 高ければ、資格の いらない しごとは 学歴が 1つ 足りなくても 受けられる）
   const canApply = (me, j) => me.edu >= j.edu || (!j.lic && j.edu - me.edu === 1 && me.study >= j.need + 6);
   const poolFor = me => JOBS.filter(j => canApply(me, j));
   // 内定率：学問が ほしい 学問より 高いほど 上がる（スキルも 少し）
   const offerRate = (me, j) => Math.max(10, Math.min(95, Math.round(55 + (me.study - j.need) * 4 + me.skill * 0.5 + (me.edu - j.edu) * 4)));
-  const ladderOf = me => me.civil ? LADDER.civil : LADDER[(me.job && me.job.lad) || "company"] || LADDER.company;
+  // 肩書きの 並びは しごとごと。公務員の 道を えらんだ ときは 公務員の 肩書き（消防・警察・先生 などは その まま）
+  const ladderOf = me => { const l = (me.job && me.job.lad) || "company"; return me.civil && !(pack.PUBLIC_LADDERS || []).includes(l) ? LADDER.civil : LADDER[l] || LADDER.company; };
   const titleOf = me => me.retired || !me.job || me.free || me.job.n === "見習い" || me.job.n === "新人" ? "" : ladderOf(me)[me.rank || 0];
   const goalPreview = (me, g) => { const r = GOALS[g].b(me); return `いまなら +${r.m}${U}` + (r.f ? `・たのしさ+${r.f}` : ""); };
 
@@ -198,6 +199,7 @@
       usedQ.add(qz.key);
       return qz;
     };
+    const titleTag = me => { const t = titleOf(me) || (me.free ? "フリー" : ""); return t && t !== me.job.n ? `（${t}）` : ""; };
     const jobName = me => (me.free ? "フリーランスの " : me.civil ? "公務員の " : "") + me.job.n;
     const pickJobs = (mi, salt, pool, k) => pool.map((_, i) => i).sort((a, b) => rnd(seed, mi, salt + a) - rnd(seed, mi, salt + b)).slice(0, k).map(i => pool[i]);
     const salFor = (me, j) => Math.round((j.s + (me.edu >= 4 ? 9 : me.edu === 3 ? 4 : me.edu === 2 ? 2 : 0) + me.skill * 3) * (me.free ? 0.7 : me.civil ? 0.9 : 1));
@@ -457,10 +459,10 @@
         }
         out.ok = true;
         me.job = o.job; me.sal = o.s; me.rank = k === "change" ? Math.max(0, (me.rank || 0) - 1) : 0;
-        out.msg = `🌸 内定！ ${o.job.e} ${jobName(me)}（${titleOf(me) || "フリー"}）${k === "change" ? "に 転職" : "に なった"}！ 給料 ${me.sal}${U}`;
+        out.msg = `🌸 内定！ ${o.job.e} ${jobName(me)}${titleTag(me)}${k === "change" ? "に 転職" : "に なった"}！ 給料 ${me.sal}${U}`;
       }
       else if (k === "job") out.msg = "いまの しごとを つづける";
-      else if (k === "rehire") { me.job = o.job; me.sal = o.s; me.rank = Math.max(0, (me.rank || 0) - 2); out.msg = `${o.job.e} ${jobName(me)} に 再就職！（${titleOf(me) || "フリー"}）給料 ${me.sal}${U}`; }
+      else if (k === "rehire") { me.job = o.job; me.sal = o.s; me.rank = Math.max(0, (me.rank || 0) - 2); out.msg = `${o.job.e} ${jobName(me)} に 再就職！${titleTag(me)}給料 ${me.sal}${U}`; }
       else if (k === "ryunen") {
         if (i === 0) { add(p, -node.v); me.skip = 1; me.repeat++; me.play = 0; out.msg = `留年… 学費 −${node.v}${U}・1回 休み（あそびは リセット）`; }
         else {
@@ -473,7 +475,7 @@
       else if (k === "change") out.msg = "いまの しごとを つづける";
       else if (k === "offer") {
         if (o.job) { me.job = o.job; me.sal = o.s; me.rank = k === "offer" ? (me.rank || 0) : Math.max(0, (me.rank || 0) - 1);
-          out.msg = `${k === "offer" ? "引きぬかれて " : "転職して "}${o.job.e} ${jobName(me)}（${titleOf(me) || "フリー"}）に！ 給料 ${me.sal}${U}` + (k === "offer" ? "（肩書きは そのまま）" : ""); }
+          out.msg = `${k === "offer" ? "引きぬかれて " : "転職して "}${o.job.e} ${jobName(me)}${titleTag(me)}に！ 給料 ${me.sal}${U}` + (k === "offer" ? "（肩書きは そのまま）" : ""); }
         else out.msg = "いまの しごとを つづける";
       } else if (k === "juku") {
         if (o.j) { add(p, -node.v); me.study += 2; out.msg = `塾で がんばった！ 学問+2（学問 ${me.study}）`; } else out.msg = "塾には かよわない";
