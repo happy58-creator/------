@@ -12,7 +12,7 @@
   const CH = window.LIFE_CHARS;
 
   function make(pack) {
-  const { ARCHETYPES = [], EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
+  const { ARCHETYPES = [], HOME_EVENTS = [], EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
   const U = pack.unit, LEN = pack.LEN, LOAN_X = pack.LOAN.x, LOAN_RATE = pack.LOAN.rate, LOAN_TIMES = pack.LOAN.times;
 
   const J = (n, s, e) => ({ n, s, e, edu: 0, need: 0, lad: "company" });
@@ -76,7 +76,7 @@
   const phaseOf = room => BOARDS[+((room.opts || {}).phase)] ? +room.opts.phase : 1;
   const ICON = { start: "🚩", money: "💰", quiz: "📝", hobby: "🎨", fun: "🎡", allget: "🎁", allpay: "🍽️", lottery: "🎟️", fork: "🔀", job: "💼", pay: "💴", marry: "💍",
                  baby: "👶", horse: "🏇", house: "🏠", promote: "📈", casino: "🎰", invest: "📊", adv: "🚀", hbonus: "🏆", kids: "🎒", retire: "🎉", goal: "🏁",
-                 skill: "🛠️", fin: "🏁", fame: "🌟", baito: "🧺", koen: "🎤", health: "🩺", hire: "🧑‍🤝‍🧑", promo: "🎒", rival: "⚔️", joint: "🤝", chance: "🃏", jobev: "🏷️", keiki: "📉", cert: "📜", offer: "🤝", change: "🔁", freework: "💻", mgr: "👔", study: "📚", juku: "✏️", exam: "📝", auto: "🧭" };
+                 skill: "🛠️", home: "🏠", fin: "🏁", fame: "🌟", baito: "🧺", koen: "🎤", health: "🩺", hire: "🧑‍🤝‍🧑", promo: "🎒", rival: "⚔️", joint: "🤝", chance: "🃏", jobev: "🏷️", keiki: "📉", cert: "📜", offer: "🤝", change: "🔁", freework: "💻", mgr: "👔", study: "📚", juku: "✏️", exam: "📝", auto: "🧭" };
   const goalIcon = nd => nd.t === "goal" ? GOALS[nd.v].e : ICON[nd.t];
 
   // 決まった 乱数：手の 番号 mi と salt から 0〜1
@@ -92,11 +92,12 @@
 
   // ---------------------------------------------------------------- 期の はじめの ステータス
   // セーブ（前の 期の おわりの ステータス）で つづける か、えらんだ 設定の「ふつう（中央値）」から はじめる
-  const SAVE_KEYS = ["money", "sal", "job", "edu", "study", "skill", "free", "civil", "ceo", "mgr", "married", "kids", "pets", "house", "loan", "repay", "hobbies", "fun", "rank", "retired", "fame"];
+  const SAVE_KEYS = ["money", "sal", "job", "edu", "study", "skill", "free", "civil", "ceo", "mgr", "married", "kids", "pets", "house", "loan", "repay", "hobbies", "fun", "rank", "retired", "fame", "reno"];
   const num = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+v || 0)));
   function loadSave(me, d) {
     for (const k of ["money", "sal", "loan", "repay"]) me[k] = num(d[k], -99999, 99999);
     for (const k of ["study", "skill", "fun", "mgr", "kids", "pets", "fame"]) me[k] = num(d[k], 0, 999);
+    me.reno = num(d.reno, 0, 3);
     me.edu = num(d.edu, 0, 4); me.rank = num(d.rank, 0, 5); me.house = num(d.house, -1, HOUSES.length - 1);
     for (const k of ["free", "civil", "ceo", "married", "retired"]) me[k] = !!d[k];
     // しごとは 名前で パックから さがしなおす（肩書きの 種類 lad・できごと ev も もどる）
@@ -197,7 +198,7 @@
     const happy = me => me.fun + me.kids * 3 + me.pets + (me.married ? 3 : 0) + me.hobbies.length + (me.house >= 0 ? 2 : 0);
     const score = p => {
       const me = P[p];
-      const m0 = me.money - me.loan + (me.house >= 0 ? HOUSES[me.house].v : 0);
+      const m0 = me.money - me.loan + hValue(me);
       const money = m0 < 0 ? Math.round(m0 * 1.2) : m0, h = happy(me);
       return { money, happy: h, fame: me.fame, total: money + (h + me.fame) * 10 };
     };
@@ -222,6 +223,10 @@
     };
     // 景気：3周ごとに かわる（好景気・ふつう・不景気）。全員 同じ
     const ECON = [{ k: "down", n: "不景気", e: "☁️", m: 0.8 }, { k: "flat", n: "ふつう", e: "🌤️", m: 1 }, { k: "up", n: "好景気", e: "📈", m: 1.2 }];
+    const HMUL = { up: 1.2, flat: 1, down: 0.8 };
+    function hMul() { try { return HMUL[econAt().k] || 1; } catch (e) { return 1; } }      // はじめ（econAt が できる 前）は 1
+    const hPrice = i => Math.round(HOUSES[i].p * hMul());
+    function hValue(me) { return me.house >= 0 ? Math.round(HOUSES[me.house].v * hMul() * (1 + 0.1 * (me.reno || 0))) : 0; }
     const econAt = () => { const idx = Math.floor(spins / Math.max(1, n) / 3); if (!idx) return ECON[1]; const r = rnd(seed, idx, 77); return r < 0.33 ? ECON[0] : r < 0.66 ? ECON[1] : ECON[2]; };
     const usedQ = new Set();
     const quizFor = (p, mi) => {
@@ -314,6 +319,14 @@
           me.retired = true; me.sal = me.job ? Math.round(me.sal * 0.4) + 5 : 6;
           say(`退職金 +${got}${U}！ これからは 年金ぐらし（年金 ${me.sal}${U}・給料日に もらえる）`); out.tip = "taishoku"; break;
         }
+        case "home": {          // 家の できごと（家が ない 人は 友だちの 家へ）
+          if (me.house < 0 || !HOME_EVENTS.length) { me.fun++; say("友だちの 家で ホームパーティ たのしさ+1（家が あると いろんな ことが おきるよ）"); break; }
+          const e = HOME_EVENTS[Math.floor(rnd(seed, mi, 83) * HOME_EVENTS.length)];
+          if (e.m) add(p, e.m); if (e.f) me.fun += e.f; if (e.fa) me.fame += e.fa;
+          const reno = e.reno && (me.reno || 0) < 3; if (reno) me.reno = (me.reno || 0) + 1;
+          say(`🏠 ${HOUSES[me.house].n}で ${e.x}` + (e.m ? ` ${e.m > 0 ? "+" : ""}${e.m}${U}` : "") + (e.f ? `・たのしさ${e.f > 0 ? "+" : ""}${e.f}` : "") + (e.fa ? `・名声+${e.fa}` : "") + (reno ? `・家の 値段が 1わり アップ（いま ${hValue(me)}${U}）` : e.reno ? "（リフォームは もう 3回 した）" : ""));
+          break;
+        }
         case "health": {
           const sick = rnd(seed, mi, 81) < Math.max(0.15, 0.45 - me.fun * 0.01 - me.hobbies.length * 0.03);
           if (sick) { add(p, -v); say(`体調を くずして 入院… −${v}${U}（たのしく すごすと 病気に なりにくい）`); }
@@ -396,9 +409,9 @@
           else if (kind === "marry" && me.married) { say("もう 結婚して いる。家族で なかよく たのしさ+1"); me.fun++; return false; }
           else if (kind === "marry") opts = [{ l: "💍 結婚する", sub: `式 −20${U}・みんなから 5${U}ずつ・たのしさ+5` }, { l: "🙂 まだ しない" }];
           else if (kind === "house") {
-            const sell = me.house >= 0 ? HOUSES[me.house].v : 0, lim = Math.max(0, loanLimit(me) - me.loan), cash0 = Math.max(0, me.money) + sell, can = cash0 + lim;
-            opts = [...HOUSES.map((h, i) => { const loan = Math.max(0, h.p - cash0); const ok = h.p <= can && i > me.house;
-              return { l: `${h.e} ${h.n}`, sub: i <= me.house ? (i === me.house ? "いまの 家" : "いまより 小さい 家") : ok ? `${h.p}${U}` + (sell ? `（いまの 家を ${sell}${U}で 売る）` : "") + (loan ? `（ローン ${loan}${U} → 給料日に ${Math.ceil(loan * LOAN_RATE / LOAN_TIMES)}${U}ずつ 返す）` : "（現金で 買える）") : `${h.p}${U}・借りられる 上限を こえています`, i, dis: !ok }; }),
+            const sell = hValue(me), lim = Math.max(0, loanLimit(me) - me.loan), cash0 = Math.max(0, me.money) + sell, can = cash0 + lim, ec = econAt();
+            opts = [...HOUSES.map((h, i) => { const price = hPrice(i), loan = Math.max(0, price - cash0); const ok = price <= can && i > me.house;
+              return { l: `${h.e} ${h.n}`, sub: i <= me.house ? (i === me.house ? "いまの 家" : "いまより 小さい 家") : ok ? `${price}${U}${ec.k === "up" ? "（好景気で 高め）" : ec.k === "down" ? "（不景気で 安め）" : ""}` + (sell ? `（いまの 家を ${sell}${U}で 売る）` : "") + (loan ? `（ローン ${loan}${U} → 給料日に ${Math.ceil(loan * LOAN_RATE / LOAN_TIMES)}${U}ずつ 返す）` : "（現金で 買える）") : `${h.p}${U}・借りられる 上限を こえています`, i, dis: !ok }; }),
               { l: me.house >= 0 ? "いまの 家に すむ" : "買わない", sub: me.job ? `借りられる 上限 ${lim}${U}（給料×${LOAN_X}${me.loan ? "−のこりの ローン" : ""}）` : "しごとが ないと ローンは 組めない" }];
           } else if (kind === "hobby") {
             const left = HOBBIES.map((_, i) => i).filter(i => !me.hobbies.includes(i)).sort((a, b) => rnd(seed, mi, 40 + a) - rnd(seed, mi, 40 + b)).slice(0, 3);
@@ -435,6 +448,7 @@
           const got = me.civil || me.retired ? me.sal : Math.round(me.sal * econAt().m);
           me.money += got; out.delta[p] = (out.delta[p] || 0) + got; out.paid = (out.paid || 0) + got;
           if (me.loan > 0) { const r2 = Math.min(me.loan, me.repay); me.loan -= r2; me.money -= r2; out.delta[p] -= r2; out.repaid = (out.repaid || 0) + r2; }
+          if (me.house < 0 && ph > 1) { const rent = Math.max(2, Math.round(me.sal * 0.1)); me.money -= rent; out.delta[p] -= rent; out.rent = (out.rent || 0) + rent; }   // 家が ない 人は 家賃
         }
         // 昇格マスは 通りすぎても 35% で 昇格（会社員・公務員）
         if ((BOARD[cur].t === "promote" || BOARD[cur].t === "mgr") && left > 0 && me.job && !me.free && titleOf(me) && (me.rank || 0) < ladderOf(me).length - 1 && rnd(seed, mi, 70 + cur) < 0.35) {
@@ -446,10 +460,10 @@
       return { at: cur, remain: left };
     }
     // のこりを すすむ 前に「通った」きろくを 0に（メッセージが 2回 出ないように）
-    const fresh = out => Object.assign(out, { paid: 0, repaid: 0, studied: 0, promo: "", played: 0 });
+    const fresh = out => Object.assign(out, { paid: 0, repaid: 0, rent: 0, studied: 0, promo: "", played: 0 });
     function arrive(p, res, mi, out) {
       const me = P[p], node = BOARD[res.at];
-      if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}${U}` + (out.repaid ? `（ローン −${out.repaid}${U}）` : "");
+      if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}${U}` + (out.repaid ? `（ローン −${out.repaid}${U}）` : "") + (out.rent ? `（家賃 −${out.rent}${U}）` : "");
       if (out.studied && BOARD[res.at].t !== "study") out.msg = (out.msg ? out.msg + "／" : "") + `勉強マスを 通って 学問+${out.studied}`;
       if (out.promo) out.msg = (out.msg ? out.msg + "／" : "") + `通りがけに ${out.promo}！`;
       if (out.played) out.msg = (out.msg ? out.msg + "／" : "") + `あそびマスを 通って あそび+${out.played}`;
@@ -515,10 +529,10 @@
         else out.msg = "まだ 結婚は しない。自分の ペースで！";
       } else if (k === "house") {
         if (o.i !== undefined && !o.dis) {
-          const sell = me.house >= 0 ? HOUSES[me.house].v : 0, old = me.house;
+          const sell = hValue(me), old = me.house;
           if (sell) add(p, sell);
-          const h = HOUSES[o.i], cash = Math.min(h.p, Math.max(0, me.money)), loan = h.p - cash;
-          me.house = o.i; add(p, -cash);
+          const h = HOUSES[o.i], price = hPrice(o.i), cash = Math.min(price, Math.max(0, me.money)), loan = price - cash;
+          me.house = o.i; me.reno = 0; add(p, -cash);
           if (loan > 0) { me.loan += Math.ceil(loan * LOAN_RATE); me.repay = Math.ceil(me.loan / LOAN_TIMES); out.tip = "loan"; }
           out.msg = (sell ? `${HOUSES[old].n}を ${sell}${U}で 売って ` : "") + `${h.e} ${h.n} を 買った！` + (loan ? `（ローン ${loan}${U}・給料日に ${me.repay}${U}ずつ 返す）` : "");
         } else out.msg = me.house >= 0 ? "いまの 家に すみつづける" : "家は 買わない";
@@ -663,6 +677,7 @@
                      + (ph > 1 ? "／通算：" + totalRanks.map(p => `${p} ${score(p).total}`).join("・") : "") };
     }
     if (stopped) turn = null;
+    for (const p of players) P[p].hval = hValue(P[p]);
     return { phase: ph, players, P, turn, pend, ev, over, order, base, econ: econAt(), score: Object.fromEntries(players.map(p => [p, score(p)])) };
   }
 
@@ -674,7 +689,7 @@
                 fun: "f", hobby: "f", hbonus: "f", casino: "f", lottery: "f", horse: "f",
                 pay: "w", job: "w", promote: "w", mgr: "w", offer: "w", change: "w", keiki: "w", adv: "w",
                 marry: "l", baby: "l", house: "l", kids: "l",
-                exam: "x", fork: "x", promo: "x", auto: "x", start: "g", goal: "g", fin: "g", health: "l", hire: "w", baito: "s", fame: "n", koen: "n" };
+                exam: "x", fork: "x", promo: "x", auto: "x", start: "g", goal: "g", fin: "g", health: "l", home: "l", hire: "w", baito: "s", fame: "n", koen: "n" };
   const LEGEND = [["m", "お金"], ["s", "学問・スキル"], ["n", "名声"], ["f", "あそび・趣味"], ["w", "しごと"], ["l", "家族・家"], ["x", "受験・分かれ道"]];
   // 下の バーの ルーレットボタン（本物の ルーレットと 同じ 6色）
   const WHEEL_ICON = `<svg viewBox="-112 -122 224 234" width="100%" height="100%" aria-hidden="true"><circle r="104" fill="#fff"/><path d="M0 0 L0.0 -95.0 A95 95 0 0 1 82.3 -47.5 Z" fill="#ff8a65" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 -47.5 A95 95 0 0 1 82.3 47.5 Z" fill="#ffd54f" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 47.5 A95 95 0 0 1 0.0 95.0 Z" fill="#81c784" stroke="#fff" stroke-width="5"/><path d="M0 0 L0.0 95.0 A95 95 0 0 1 -82.3 47.5 Z" fill="#64b5f6" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 47.5 A95 95 0 0 1 -82.3 -47.5 Z" fill="#ba68c8" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 -47.5 A95 95 0 0 1 -0.0 -95.0 Z" fill="#f06292" stroke="#fff" stroke-width="5"/><circle r="22" fill="#fff"/><path d="M-20 -118 L20 -118 L0 -84 Z" fill="#e2582f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></svg>`;
@@ -981,7 +996,7 @@
             case "offer": i = R < 0.85 ? 0 : pd.opts.length - 1; break;
             case "change": { i = pd.opts.length - 1; let b = me.sal + 2; pd.opts.forEach((o, k) => { if (o.job && o.rate >= 50 && o.s > b) { b = o.s; i = k; } }); break; }
             case "marry": i = R < 0.8 ? 0 : 1; break;
-            case "house": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && !o.dis && HOUSES[o.i].p <= me.money + me.sal * 5 && HOUSES[o.i].p > best) { best = HOUSES[o.i].p; i = k; } }); break; }
+            case "house": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && !o.dis && HOUSES[o.i].p <= me.money + me.sal * 5 && o.i > best) { best = o.i; i = k; } }); break; }
             case "hobby": i = me.money > BOARD[pd.node].v + 20 && R < 0.7 ? 0 : pd.opts.length - 1; break;
             case "casino": i = me.money > 80 && R < 0.5 ? 1 : 0; break;
             case "lottery": i = me.money > 5 && R < 0.5 ? 1 : 0; break;
@@ -1062,7 +1077,7 @@
           <div>{{ jobText(st.P[detail]) }}・{{ EDU[st.P[detail].edu] }}</div>
           <div>📚学問 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}　🌟名声 {{ st.P[detail].fame }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
-          <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
+          <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}（いま {{ st.P[detail].hval }}${U}）</span><span v-else-if="PH > 1">🏢 賃貸（家賃あり）</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
         </div>
 
         <!-- 地図 -->
