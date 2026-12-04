@@ -501,3 +501,25 @@ body.ovl .lf-map{padding:104px 0 120px;box-sizing:border-box}
 .modal .sheet{max-width:360px;width:100%;text-align:center}
 .wstep-back{align-self:flex-start;margin-bottom:4px}
 .modal .sheet.confirm{position:absolute;left:50%;transform:translate(-50%,-50%);width:calc(100% - 32px)}
+/* 待っている 部屋（2画面の ゲーム）を 1画面に おさめる */
+.waitbox.compact{padding:10px 12px;gap:6px}
+.waitbox.compact .big{font-size:22px;margin:0}
+.waitbox.compact>p.small{margin:0;font-size:11px}
+.waitbox.compact>.btns .btn{padding:6px 12px;font-size:13px}
+.waitbox.compact .lfw{gap:4px;margin:4px 0 0}
+.waitbox.compact .lfw .h3s{margin:2px 0}
+.waitbox.compact .lfw>.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%;max-width:460px}
+.waitbox.compact .lfw>.chips .chip{padding:5px 2px;font-size:12px;white-space:nowrap}
+.waitbox.compact .lfw-box{padding:8px 10px;gap:4px}
+.waitbox.compact .lfw-box .opt{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:6px;width:100%}
+.waitbox.compact .lfw-box .opt>span{text-align:right;font-size:11px}
+.waitbox.compact .lfw-box .opt .chips{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;gap:4px;padding:2px 0;scrollbar-width:none}
+.waitbox.compact .lfw-box .opt .chips::-webkit-scrollbar{display:none}
+.waitbox.compact .lfw-box .opt .chip{padding:4px 9px;font-size:12px;flex:none}
+.waitbox.compact .lfw-box .btn{padding:7px 14px}
+.waitbox.compact .lfw-big{padding:8px}
+.waitbox.compact .lf-peek{font-size:11px;padding:3px 10px}
+.waitbox.compact .btn.wide{margin-top:4px}
+.waitbox.compact .lfw-box .opt{grid-template-columns:78px 1fr;margin:0;gap:4px}
+.waitbox.compact .lfw-box .opt>span{white-space:nowrap}
+.waitbox.compact .lfw-box>small{font-size:11px}

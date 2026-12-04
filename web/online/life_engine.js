@@ -744,7 +744,7 @@
           </template>
           <div v-else class="lfw-box" :class="{ on: mine && mine.mode === 'preset' }">
             <b>🎛️ 設定を えらんで はじめる</b>
-            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、設定を えらんでね。' }}えらんだ 設定の「ふつう（ロボで たくさん あそんだ 結果の 中央値）」から スタート</small>
+            <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}えらんだ 設定の「ふつう」から スタート</small>
             <div v-for="k in SETUP_FOR[ph]" :key="k" class="opt"><span>{{ SETUP_Q[k].q }}</span>
               <div class="chips"><button v-for="o in SETUP_Q[k].o" :key="o[0]" class="chip" :class="{ on: ans[k] === o[0] }" @click="ans[k] = o[0]">{{ o[1] }}</button></div></div>
             <button class="btn" :class="{ pri: !(mine && mine.mode === 'preset') }" @click="usePreset">{{ mine && mine.mode === 'preset' ? '✅ この 設定に かえる' : 'この 設定で 参加する' }}</button>

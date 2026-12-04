@@ -217,7 +217,7 @@
           <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
         </div>
 
-        <div v-if="S.room.status === 'wait'" class="card waitbox">
+        <div v-if="S.room.status === 'wait'" class="card waitbox" :class="{ compact: twoStep }">
           <div class="big">{{ S.room.players.length }} / {{ S.room.max }} 人</div>
           <div class="muted">{{ optText(S.room) }}</div>
           <p class="small">相手に 部屋番号 <b>{{ S.room.id }}</b> を 伝えるか、招待リンクを 送ってね。</p>
