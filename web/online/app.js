@@ -72,6 +72,8 @@
         if (!r) { exitFull(); return; }
         if (r.status === "play" && BIG[r.game] && !S.small[r.id + "-" + r.no]) enterFull();
       }, { immediate: true });
+      // 画面いっぱいの とき、地図の 上に ボタンを のせる ゲーム（みらいすごろく など）
+      watch(() => !!(S.full && S.room && GAMES[S.room.game] && GAMES[S.room.game].overlay), on => document.body.classList.toggle("ovl", on), { immediate: true });
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
       // 部屋を 出る：ゲームが おわって いれば そのまま 出る（負けの 注意は 出さない）
       const leave = () => {

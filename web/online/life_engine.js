@@ -702,6 +702,7 @@
     options: [{ key: "phase", label: "どの 期を あそぶ？", def: 1, choices: Object.keys(PHASES).map(Number).map(k => [k, "①②③④"[k - 1] + " " + PHASES[k].n]) }],
     chars: true,
     state: lifeState,
+    overlay: true,          // 画面いっぱいの とき、ボタンを 地図の 上に のせる
     // おわった あと：同じ メンバーで つぎの 期へ（ボタンの 文字。つぎが ないときは 空）
     nextPhase: room => { const ph = phaseOf(room); return PHASES[ph + 1] ? `同じ メンバーで 第${ph + 1}期 ${PHASES[ph + 1].n}へ` : ""; },
     // 待っている 部屋：期の えらびなおし・セーブで つづける か 設定を えらぶ か
@@ -1152,7 +1153,7 @@
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
             <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" :disabled="room.status !== 'end'" @click="nextPhase">{{ room.status === 'end' ? '▶ 同じ メンバーで 第' + (PH + 1) + '期 ' + PHASES[PH + 1].n + 'へ' : '結果を まとめています…' }}</button>
-            <div class="btns lf-endbtns"><button class="btn" @click="act('lobby', {})">‹ ロビーへ もどる</button></div>
+            <div class="btns lf-endbtns"><button class="btn" @click="act('rematch', { order: room.players.map(x => x.name) }, 'もう一回 第' + PH + '期を あそぶ？')">🔁 もう一回</button><button class="btn" @click="act('lobby', {})">‹ ロビーへ もどる</button></div>
           </div>
         </div>
 
