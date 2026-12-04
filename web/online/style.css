@@ -271,3 +271,6 @@ body.full .lf-wover{position:fixed;border-radius:0}
 .lf-wpeek{border:0;background:rgba(255,255,255,.85);border-radius:999px;padding:5px 14px;font-weight:800;font-size:13px;cursor:pointer}
 .lf-wover.ready{background:rgba(40,30,40,.25)}
 
+.lf-secret{display:flex;flex-direction:column;gap:2px;color:var(--sub)}.lf-secret small{font-weight:600;font-size:11px}
+.lf-remain{display:block;font-size:12px;color:#c2492b;margin-top:2px}
+.lf-sq.t-fork{background:#fff;border:3px dashed #8a4fd8}.lf-sq.t-skill,.lf-sq.t-cert,.lf-sq.t-offer,.lf-sq.t-change{background:#e6f7f4}.lf-sq.t-freework,.lf-sq.t-mgr{background:#eef0ff}
