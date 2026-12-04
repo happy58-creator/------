@@ -73,7 +73,7 @@ def _load(s):
 
 def _saves(s):
     """みらいすごろくの セーブ（名前 → {phase, data}）。はじめて 使う ときに スプレッドシートから 読む"""
-    if s["saves"] is None:
+    if s.get("saves") is None:
         s["saves"] = {}
         try:
             for r in datastore.read(SAVE_TAB, SAVE_COLS, fresh=True):
@@ -396,8 +396,11 @@ def act(me, a):
         now = time.time()
         if op == "live":          # 指の 位置など（メモリだけ）
             mine = live.setdefault(me, {})
-            mine["f"] = a.get("f") if isinstance(a.get("f"), int) else None
-            mine["ft"] = now
+            if "pop" in a:        # みらいすごろく：できごとの カードを とじた（ほかの 人の 画面も とじる）
+                mine["pop"] = a.get("pop") if isinstance(a.get("pop"), int) else None
+            else:
+                mine["f"] = a.get("f") if isinstance(a.get("f"), int) else None
+                mine["ft"] = now
             _touch(room, save=False)
             return rid, ""
         if op == "matta":         # 待った（引かれる 側が 止める）／どうぞ（止めるのを やめる）

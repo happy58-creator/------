@@ -590,10 +590,10 @@
     room.moves.forEach((m, mi) => {
       const d = m.d || {};
       if (stopped) return;
-      if (d.k === "finish") { stopped = m.by; pend = null; ev.push({ n: ++evN, by: m.by, k: "finish", delta: {}, msg: "ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] }); return; }
+      if (d.k === "finish") { stopped = m.by; pend = null; ev.push({ n: ++evN, mi, by: m.by, k: "finish", delta: {}, msg: "ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] }); return; }
       if (!turn || m.by !== turn) return;
       const p = turn, me = P[p];
-      const out = { n: ++evN, by: p, k: d.k, delta: {}, msg: "", path: [] };
+      const out = { n: ++evN, mi, by: p, k: d.k, delta: {}, msg: "", path: [] };
       if (d.k === "spin" && !pend) {
         spins++;
         const r = Math.floor(rnd(seed, mi, 0) * 6) + 1;
@@ -716,8 +716,8 @@
         if (mine.value && mine.value.mode === "preset" && mine.value.a) Object.assign(ans, mine.value.a);
         const isHost = computed(() => props.room.host === props.me);
         const setPhase = k => props.act("opts", { opts: { ...(props.room.opts || {}), phase: k } });
-        const useSave = () => props.act("setup", { mode: "save" });
-        const usePreset = () => props.act("setup", { mode: "preset", a: { ...ans } });
+        const useSave = () => props.act("setup", { mode: "save" }, "セーブの ステータスで 参加する？");
+        const usePreset = () => props.act("setup", { mode: "preset", a: { ...ans } }, "この 設定で 参加する？");
         // セーブが ある ときは、さきに「セーブで つづける／最初から」を えらぶ
         const pickNew = ref(!!(mine.value && mine.value.mode === "preset"));
         const startNew = () => { pickNew.value = true; };
@@ -809,6 +809,21 @@
         const finishNow = () => props.act("move", { ply: props.room.moves.length, d: { k: "finish" }, save: true }, "ここで ゲームを おわって、いまの 状態で 順位を 出しますか？（みんなの ゲームが おわります）");
         const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0, trans: false, who: "", out: false });
         let seen = -1, queue = [], running = false;
+        const vsMoves = ref(null);
+        const vs = computed(() => vsMoves.value === null ? st.value : lifeState({ ...props.room, moves: props.room.moves.slice(0, vsMoves.value) }));
+        // できごとの カード：自分の 番の 人が タップするまで 出しておく（その 人が とじると みんなの 画面も とじる）
+        let popDone = null, popN = 0;
+        const closePop = (fromMe) => {
+          if (!pop.value) return;
+          if (fromMe && pop.value.by === props.me && popN) props.act("live", { pop: popN });
+          pop.value = null; if (popDone) { const f = popDone; popDone = null; f(); }
+        };
+        watch(() => { const p = pop.value && pop.value.by; return p ? ((props.room.live || {})[p] || {}).pop : null; }, v => { if (v && v >= popN && pop.value && pop.value.by !== props.me) closePop(false); });
+        const waitPop = e => new Promise(res => {
+          popDone = res;
+          const bot = st.value.P[e.by] && st.value.P[e.by].cpu;
+          if (bot) setTimeout(() => { if (popDone === res) closePop(false); }, 2200);         // ロボの カードは 少し して 自動で とじる
+        });
         const sleep = ms => new Promise(r => setTimeout(r, ms));
         // ---- 真ん中の 大きな ルーレット（1タップ目で 回る、2タップ目で ゆっくり 止まる）----
         let raf = 0, freeTimer = 0;
@@ -837,17 +852,21 @@
           if (running) return; running = true; busy.value = true;
           while (queue.length) {
             const e = queue.shift();
+            if (e.mi !== undefined) vsMoves.value = e.mi;          // まだ この 手の 前の 状態を 見せる
             if (e.roll) await spinWheel(e.roll, e.by);
             else if (e.path.length) { pop.value = { by: e.by, msg: e.msg.split("／")[0], delta: {} }; await sleep(1100); pop.value = null; }
             for (const id of e.path) { disp[e.by] = id; hop[e.by] = (hop[e.by] || 0) + 1; camera(id); await sleep(330); }
             const d = e.delta[e.by] || 0;
             mood[e.by] = d > 0 || e.ok ? "cheer" : d < 0 || e.ok === false ? "sad" : "";
             // クイズは、こたえた 人いがいには 正解か どうかだけ
-            pop.value = { by: e.by, msg: e.by === props.me || !e.pub ? e.msg : e.pub, delta: e.delta, roll2: e.roll2, q: e.by === props.me ? e.q : "", tip: e.tip };
+            if (e.mi !== undefined) vsMoves.value = e.mi + 1;      // うごき おわってから お金や ゴールを 反映
+            popN = e.n;
+            pop.value = { by: e.by, msg: e.by === props.me || !e.pub ? e.msg : e.pub, delta: e.delta, roll2: e.roll2, q: e.by === props.me ? e.q : "", tip: e.tip, n: e.n };
             if (e.tip) seenTips[e.tip] = 1;
-            await sleep(e.k === "pick" ? 2200 : 1900);
-            mood[e.by] = ""; pop.value = null;
+            if (queue.length) await sleep(1200); else await waitPop(e);
+            mood[e.by] = ""; pop.value = null; popDone = null;
           }
+          vsMoves.value = null;
           busy.value = false; running = false;
           if (st.value.turn) camera(st.value.P[st.value.turn].pos);
         }
@@ -857,7 +876,9 @@
             seen = n; nextTick(() => camera(st.value.turn ? st.value.P[st.value.turn].pos : 0, false)); return;
           }
           if (n < seen) { seen = n; for (const p of st.value.players) disp[p] = st.value.P[p].pos; return; }
-          queue.push(...st.value.ev.slice(seen)); seen = n; run();
+          queue.push(...st.value.ev.slice(seen)); seen = n;
+          if (popDone) closePop(false);          // つぎの 手が きたら いまの カードは とじる
+          run();
         }, { immediate: true });
 
         const myTurn = computed(() => !st.value.over && st.value.turn === props.me && !busy.value);
@@ -876,7 +897,11 @@
         const hideWheel = ref(true), hideSheet = ref(false);
         watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = true; hideSheet.value = false; });
         const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value);
-        const pick = i => { if (pendMine.value) send({ k: "pick", i }); };
+        const pick = i => {
+          if (!pendMine.value) return;
+          const o = st.value.pend.opts[i], lbl = o.l || "これ";
+          props.act("move", { ply: props.room.moves.length, d: { k: "pick", i }, save: roundSave(props.room, st.value.players.length * 2) }, `「${lbl}」に する？`);
+        };
         // 分かれ道を えらぶ ときは、少し 引いて 両方の 道を 見せる
         let zBefore = null;
         watch(() => pendMine.value && st.value.pend && st.value.pend.kind === "fork" ? st.value.pend.node : -1, (node) => {
@@ -979,8 +1004,8 @@
           props.act("lifesave", { data: saveOf(st.value, props.me) });
         }, { immediate: true });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
-        const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) });
-        return { PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
+        return { PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1044,10 +1069,11 @@
           <div v-if="legend" class="lf-legend" @click="legend = false"><span v-for="g in LEGEND" :key="g[0]" class="lg" :class="'c-' + g[0]">{{ g[1] }}</span><small>赤い 枠は 止まる マス</small></div>
 
           <!-- できごと（まんなかの カード）-->
-          <div v-if="pop" class="lf-pop" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
+          <div v-if="pop" class="lf-pop" @click="closePop(true)" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
             <div class="lf-pop-who"><span class="lf-av sm" v-html="chrSvg(st.P[pop.by].chr)"></span>{{ pop.by === me ? 'あなた' : pop.by }}</div>
             <div v-if="pop.q" class="lf-q">Q. {{ pop.q }}</div>
             <div class="lf-pop-msg">{{ pop.msg }}</div>
+            <small class="lf-pop-tap">{{ pop.by === me ? 'タップで つぎへ' : pop.by + ' さんが タップすると すすむよ（自分でも とじられる）' }}</small>
             <button v-if="pop.tip && TIPS[pop.tip]" class="lf-tipbtn" @click.stop="tipOpen = pop.tip">📖 まめちしき：{{ TIPS[pop.tip].t }}</button>
             <div class="lf-deltas"><span v-for="(d, p) in pop.delta" :key="p" :class="d > 0 ? 'up' : 'down'">{{ p === me ? 'あなた' : p }} {{ d > 0 ? '+' : '' }}{{ fmt(d) }}</span></div>
           </div>
@@ -1125,7 +1151,7 @@
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
-            <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" @click="nextPhase">▶ 同じ メンバーで 第{{ PH + 1 }}期 {{ PHASES[PH + 1].n }}へ</button>
+            <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" :disabled="room.status !== 'end'" @click="nextPhase">{{ room.status === 'end' ? '▶ 同じ メンバーで 第' + (PH + 1) + '期 ' + PHASES[PH + 1].n + 'へ' : '結果を まとめています…' }}</button>
           </div>
         </div>
 

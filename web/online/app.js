@@ -207,7 +207,7 @@
             <div class="h3s">キャラクターを えらんでね</div>
             <div class="chrgrid">
               <button v-for="c in window.LIFE_CHAR_PICKER.list" :key="c.id" class="chrbtn" :class="{ on: S.room.chars[S.me] === c.id, taken: takenBy(c.id) && takenBy(c.id) !== S.me }"
-                      :disabled="!!takenBy(c.id) && takenBy(c.id) !== S.me" @click="act('char', { c: c.id })">
+                      :disabled="!!takenBy(c.id) && takenBy(c.id) !== S.me" @click="act('char', { c: c.id }, '「' + c.name + '」に する？')">
                 <span class="chrsv" v-html="window.LIFE_CHAR_PICKER.svg(c.id)"></span><b>{{ c.name }}</b><small>{{ takenBy(c.id) ? (takenBy(c.id) === S.me ? 'あなた' : takenBy(c.id)) : c.kind }}</small></button>
             </div>
             <div class="muted small">えらばなかった 人と ロボには、あいている キャラが つきます</div>
