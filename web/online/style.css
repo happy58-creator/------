@@ -466,3 +466,4 @@ body.full .lf-mapwrap .lf-map{height:auto}
 .lf-pop{cursor:pointer}
 .lf-pop-tap{display:block;margin-top:6px;font-size:11px;color:var(--sub);opacity:.85}
 .err{position:sticky;top:6px;z-index:80}
+.lf-endbtns{margin-top:8px;justify-content:center}

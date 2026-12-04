@@ -1152,6 +1152,7 @@
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
             <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" :disabled="room.status !== 'end'" @click="nextPhase">{{ room.status === 'end' ? '▶ 同じ メンバーで 第' + (PH + 1) + '期 ' + PHASES[PH + 1].n + 'へ' : '結果を まとめています…' }}</button>
+            <div class="btns lf-endbtns"><button class="btn" @click="act('lobby', {})">‹ ロビーへ もどる</button></div>
           </div>
         </div>
 

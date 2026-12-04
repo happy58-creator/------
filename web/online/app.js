@@ -73,7 +73,14 @@
         if (r.status === "play" && BIG[r.game] && !S.small[r.id + "-" + r.no]) enterFull();
       }, { immediate: true });
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
-      const leave = () => act("leave", {}, S.room.status === "play" && S.room.players.filter(p => !p.cpu).length <= 2 ? "たいせん中に 出ると 負けに なります。出ますか？" : "部屋を 出ますか？（ロビーに もどるだけなら「‹ ロビー」）");
+      // 部屋を 出る：ゲームが おわって いれば そのまま 出る（負けの 注意は 出さない）
+      const leave = () => {
+        const r = S.room, over = r.status === "end" || !!(st.value && st.value.over);
+        if (r.status === "wait" || over) { act("leave", {}, over ? "部屋を 出て ロビーに もどりますか？（ゲームは もう おわって います）" : "部屋を 出て ロビーに もどりますか？"); return; }
+        const cpu = S.meta[r.game] && S.meta[r.game].cpu;
+        act("leave", {}, cpu ? "とちゅうで 部屋を 出ますか？（あなたの 席は ロボが ひきついで、ゲームは つづきます）"
+          : r.players.filter(p => !p.cpu).length <= 2 ? "たいせん中に 出ると 負けに なります。出ますか？" : "とちゅうで 部屋を 出ますか？");
+      };
       // ---- 回る 順番を きめてから はじめる（順番の ある ゲームだけ。いちばん 上の 人から スタート）----
       function begin(op) {
         const r = S.room, m = S.meta[r.game] || {};
