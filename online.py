@@ -426,7 +426,8 @@ def act(me, a):
             _touch(room, save=not lazy or now - room.get("saved_at", 0) > 60)
             return rid, ""
         if op == "move":
-            if int(a.get("ply", -1)) != len(moves):
+            is_reply = isinstance(a.get("d"), dict) and a["d"].get("k") == "reply"     # みらいすごろくの へんじは 順番に 関係ないので 重なっても OK
+            if int(a.get("ply", -1)) != len(moves) and not is_reply:
                 return rid, "相手の 手と 重なりました。もう一度 どうぞ"
             d = a.get("d") if isinstance(a.get("d"), dict) else {}
             frm = d.get("from")

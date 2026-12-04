@@ -537,3 +537,16 @@ body.ovl .lf{z-index:auto}
 .lfw-type{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:8px 4px}
 .lfw-type .e{font-size:28px;line-height:1.1}
 .lfw-type b{font-size:12.5px;line-height:1.25}
+/* 友だちへの 相談（お金・共同経営・旅行・趣味） */
+.lf-nego .lf-ask small{display:block;font-size:11px;color:var(--sub);font-weight:700;margin-top:2px}
+.lf-negl{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.lf-neg{display:flex;align-items:center;gap:8px;border:2px solid var(--line);background:#fff;border-radius:12px;padding:6px 10px;text-align:left;font:inherit;color:inherit}
+.lf-neg .w{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;font-size:13px;font-weight:700}
+.lf-neg .w small{font-size:10.5px;color:var(--sub);font-weight:600}.lf-neg .w i{font-style:normal}
+.lf-neg.yes{border-color:#9bd3a8;background:#f2fbf4}.lf-neg.no{opacity:.6}.lf-neg.sel{border-color:#2aa267;box-shadow:0 0 0 3px rgba(42,162,103,.15)}
+.lf-neg:disabled{cursor:default;color:inherit}
+.lf-negsum{font-size:12px;font-weight:800;color:#2f6b35;text-align:center;margin:4px 0}.lf-negsum.bad{color:#c0392b}
+.lf-negq{font-size:12.5px;font-weight:800;margin:6px 0 4px;text-align:center}
+.lf-nego .chips{justify-content:center}
+.lf-negwait{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:34;background:rgba(255,255,255,.9);border-radius:999px;padding:6px 14px;font-size:12px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.12);white-space:nowrap}
+.lf-negwait:empty{display:none}
