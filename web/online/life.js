@@ -1091,7 +1091,7 @@
                   <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span>
                   <span v-if="reach[nd.id] !== undefined" class="lf-reach" :class="{ stopfork: reach[nd.id] === 'stop' }">{{ reach[nd.id] === 'stop' ? '止まって えらぶ' : reach[nd.id] }}</span>
                 </div>
-                <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :style="pieceStyle(p)">
+                <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :class="{ turn: st.turn === p && !st.over }" :style="pieceStyle(p)">
                   <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
                   <span class="lf-tag" :style="{ background: colorOf(p) }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
                 </div>

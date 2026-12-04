@@ -358,6 +358,43 @@ body.full .lf-mapwrap .lf-map{height:auto}
 /* 人の キャラ：まばたきは 目の まんなかで、コマは 少し 大きく */
 .chr .eye,.chrsv .eye,.lf-av .eye{transform-box:fill-box;transform-origin:50% 50%}
 /* 人の キャラ（画像）*/
-.chr-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none}
-.lf-piece .chr:has(.chr-img){width:58px;height:60px;margin-left:-5px;margin-top:-12px}
+/* 人キャラ（SVG・部品ごとに 動く） */
+.person{width:100%;height:100%;display:block;overflow:visible}
+.person .p-eyes{transform-box:fill-box;transform-origin:50% 50%;animation:pp-blink 4.2s infinite}
+.person .mo-o,.person .mo-s{display:none}
+.person .p-arm-l{transform-origin:-17px 44px;animation:pp-sway 2.4s ease-in-out infinite}
+.person .p-arm-r{transform-origin:17px 44px;animation:pp-sway 2.4s ease-in-out infinite reverse}
+.person .p-leg-l{transform-origin:-9px 86px}.person .p-leg-r{transform-origin:9px 86px}
+.person .p-head{transform-origin:0 32px}
+@keyframes pp-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes pp-sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes pp-walkA{0%,100%{transform:rotate(0)}50%{transform:rotate(-16deg)}}
+@keyframes pp-walkB{0%,100%{transform:rotate(0)}50%{transform:rotate(16deg)}}
+@keyframes pp-upL{0%,100%{transform:rotate(105deg)}50%{transform:rotate(128deg)}}
+@keyframes pp-upR{0%,100%{transform:rotate(-105deg)}50%{transform:rotate(-128deg)}}
+@keyframes pp-wave{0%,100%{transform:rotate(-122deg)}50%{transform:rotate(-92deg)}}
+@keyframes pp-down{to{transform:translateY(3px) rotate(-8deg)}}
+@keyframes pp-limp{to{transform:rotate(0)}}
+/* 歩く（マスを すすむ たび） */
+.chr.h0 .person .p-leg-l,.chr.h1 .person .p-leg-r{animation:pp-walkA .3s ease-in-out}
+.chr.h0 .person .p-leg-r,.chr.h1 .person .p-leg-l{animation:pp-walkB .3s ease-in-out}
+.chr.h0 .person .p-arm-l,.chr.h1 .person .p-arm-r{animation:pp-walkB .3s ease-in-out,pp-sway 2.4s ease-in-out .3s infinite}
+.chr.h0 .person .p-arm-r,.chr.h1 .person .p-arm-l{animation:pp-walkA .3s ease-in-out,pp-sway 2.4s ease-in-out .3s infinite reverse}
+/* 喜ぶ：両手を あげて 口を あける */
+.chr.cheer .person .p-arm-l{animation:pp-upL .3s ease-in-out 6}
+.chr.cheer .person .p-arm-r{animation:pp-upR .3s ease-in-out 6}
+.chr.cheer .person .mo-n{display:none}.chr.cheer .person .mo-o{display:inline}
+/* しょんぼり：うつむく */
+.chr.sad .person .p-head{animation:pp-down .8s ease-out forwards}
+.chr.sad .person .p-arm-l,.chr.sad .person .p-arm-r{animation:pp-limp .5s forwards}
+.chr.sad .person .mo-n{display:none}.chr.sad .person .mo-s{display:inline}
+/* 手を ふる：えらぶ 画面で ゆびを のせた とき・自分の 番 */
+.chrbtn:not(:disabled):hover .person .p-arm-r,.lf-piece.turn .chr:not(.cheer):not(.sad) .person .p-arm-r{animation:pp-wave .45s ease-in-out infinite}
+.chrbtn:not(:disabled):hover .person .mo-n{display:none}.chrbtn:not(:disabled):hover .person .mo-o{display:inline}
+/* コマの 大きさ（たて長） */
+.lf-piece .chr:has(.person){height:70px;margin-top:-20px}
+/* 丸い アイコンでは 顔の アップ */
+.lf-av:has(.person){overflow:hidden;border-radius:50%;background:#eef4f8}
+.lf-av .person{width:160%;height:auto;margin-left:-30%;margin-top:-12%}
+@media (prefers-reduced-motion:reduce){.person *{animation:none!important}}
 .chrgrid{grid-template-columns:repeat(5,1fr)}
