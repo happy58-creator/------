@@ -8,7 +8,7 @@
   try { on = localStorage.getItem("sfx-on") !== "0"; bgmOn = localStorage.getItem("bgm-on") !== "0"; } catch (e) {}
   // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
   // iPhone・iPad は <audio> の 音量を 変えられないので、Web Audio の ゲインで 大きさを きめる
-  const BGM_VOL = 0.02, JINGLE_VOL = 0.45;
+  const BGM_VOL = 0.33, JINGLE_VOL = 0.45;
   let bgm = null, bgmGain = null, want = false, duck = 0;
   const route = (el, vol) => {           // 音声ファイルを ゲインに つなぐ（つなげない ときは el.volume）
     const c = ensure();
