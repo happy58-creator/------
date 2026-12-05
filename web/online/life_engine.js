@@ -1547,7 +1547,8 @@
         const colorOf = p => CHR_COLORS[st.value.players.indexOf(p) % CHR_COLORS.length];
         const pieceStyle = p => {
           const id = disp[p] ?? 0, q = fly[p] || L.value.pos(id);
-          const same = st.value.players.filter(x => (disp[x] ?? 0) === id), k = same.indexOf(p), m = same.length;
+          if (fly[p]) return { left: q.x - 24 + "px", top: q.y - 66 + "px", zIndex: 30 };      // 移動中は 道の まん中を
+          const same = st.value.players.filter(x => (disp[x] ?? 0) === id && !fly[x]), k = same.indexOf(p), m = same.length;
           const dx = m > 1 ? (k - (m - 1) / 2) * 20 : 0;
           return { left: q.x - 24 + dx + "px", top: q.y - 66 - (k % 2) * 6 + "px", zIndex: 10 + k };
         };
