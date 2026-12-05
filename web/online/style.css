@@ -579,3 +579,5 @@ body.ovl .lf{z-index:auto}
 .lf-dust i{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;opacity:.9;animation:lf-dust .45s ease-out forwards}
 .lf-dust i:nth-child(1){--dx:-18px}.lf-dust i:nth-child(2){--dx:0px;--dy:-6px}.lf-dust i:nth-child(3){--dx:18px}
 @keyframes lf-dust{from{transform:translate(0,0) scale(.5);opacity:.9}to{transform:translate(var(--dx),var(--dy,-2px)) scale(1.4);opacity:0}}
+.lf-scene{position:absolute;width:210px;height:150px;transform:translate(-50%,-50%);pointer-events:none;z-index:0}
+.lf-scene svg{display:block;overflow:visible}

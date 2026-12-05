@@ -12,7 +12,7 @@
   const CH = window.LIFE_CHARS;
 
   function make(pack) {
-  const { ARCHETYPES = [], HOME_EVENTS = [], EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
+  const { ARCHETYPES = [], HOME_EVENTS = [], SCENES = null, EDU, JOBS, FREETER, LADDER, RAISE, HOBBIES, HOUSES, HORSES, GOALS, GOAL_BONUS, FIN_BONUS, CARDS, PHASES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS } = pack;
   const U = pack.unit, LEN = pack.LEN, LOAN_X = pack.LOAN.x, LOAN_RATE = pack.LOAN.rate, LOAN_TIMES = pack.LOAN.times;
 
   const J = (n, s, e) => ({ n, s, e, edu: 0, need: 0, lad: "company" });
@@ -1103,14 +1103,41 @@
     });
     // コースの 横の かざり
     const allPts = Object.values(edgePts).flat();
-    const nearRoad = (q, d) => allPts.some(o => Math.abs(o.x - q.x) < d && Math.abs(o.y - q.y) < d && Math.hypot(o.x - q.x, o.y - q.y) < d);
-    const decor = [], pts = BOARD.map(nd => pos(nd.id)), r = rng(20261204);
+    // 道の 点を 40px の ます目に わけて おく（近くを さがすのを はやく）
+    const GC = 40, grid = new Map(), gk = (i, j) => i * 100003 + j;
+    for (const o of allPts) { const k2 = gk(Math.floor(o.x / GC), Math.floor(o.y / GC)); (grid.get(k2) || grid.set(k2, []).get(k2)).push(o); }
+    const inBox = (x, y, hx, hy) => { for (let i = Math.floor((x - hx) / GC); i <= Math.floor((x + hx) / GC); i++) for (let j = Math.floor((y - hy) / GC); j <= Math.floor((y + hy) / GC); j++) { const g = grid.get(gk(i, j)); if (g && g.some(o => Math.abs(o.x - x) < hx && Math.abs(o.y - y) < hy)) return true; } return false; };
+    const nearRoad = (q, d) => inBox(q.x, q.y, d, d) && allPts.some(o => Math.abs(o.x - q.x) < d && Math.abs(o.y - q.y) < d && Math.hypot(o.x - q.x, o.y - q.y) < d);
+    const pts = BOARD.map(nd => pos(nd.id));
+    // 期に あった 場面イラスト：道の そばの あいている 所に、すすむ 方向へ 均等に
+    const scenes = [];
+    if (SCENES && SCENES.byPhase[ph]) {
+      const ids = SCENES.byPhase[ph].slice(), rs = rng(ph * 4111 + 3);
+      for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rs() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+      const SW = SCENES.W, SH = SCENES.H, every = 700, n = Math.floor((along - PAD * 2) / every);
+      const free = (x, y) => { if (x - SW / 2 < 8 || y - SH / 2 < 8 || x + SW / 2 > W - 8 || y + SH / 2 > H - 8) return false;
+        const hx = SW / 2 + 22, hy = SH / 2 + 22;
+        if (inBox(x, y, hx, hy)) return false;
+        if (pts.some(o => Math.abs(o.x - x) < SW / 2 + 44 && Math.abs(o.y - y) < SH / 2 + 44)) return false;
+        return !scenes.some(o => Math.abs(o.x - x) < SW + 30 && Math.abs(o.y - y) < SH + 30); };
+      const dRoad = (x, y) => { for (let r = 1; r < 12; r++) if (inBox(x, y, SW / 2 + 22 + r * 20, SH / 2 + 22 + r * 20)) return r; return 99; };
+      for (let k = 0; k < n; k++) {
+        const a = PAD + (k + 0.5) * every; let best = null;
+        for (const da of [0, -90, 90, -180, 180]) for (let c = 60; c < across - 60; c += 24) {
+          const q = AC0(a + da, c); if (!free(q.x, q.y)) continue;
+          const sc = dRoad(q.x, q.y) + Math.abs(da) * 0.4;
+          if (!best || sc < best.sc) best = { ...q, sc };
+        }
+        if (best) scenes.push({ x: r2(best.x), y: r2(best.y), id: ids[scenes.length % ids.length] });
+      }
+    }
+    const decor = [], r = rng(20261204);
     BOARD.forEach((nd, i) => {
       if (i % 2 || r() < 0.35) return;
       const th = [0, 0, DECOR_THEMES[stageAt(nd.id)[2]] || DECOR_THEMES.park];
       for (const dc of r() < 0.5 ? [-1, 1] : [1, -1]) {
         const q = AC(aOf(nd.id) + (r() - 0.5) * 16, cOf(nd.id) + dc * (SQ / 2 + 30));
-        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || nearRoad(q, 40) || pts.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
+        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || nearRoad(q, 40) || scenes.some(o => Math.abs(o.x - q.x) < 92 && Math.abs(o.y - q.y) < 72) || pts.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
         decor.push({ ...q, a: th[2][Math.floor(r() * th[2].length)] }); break;
       }
     });
@@ -1118,11 +1145,11 @@
     const trees = [], rt = rng(7 + ph);
     for (let i = 0; i < Math.round(W * H / 26000); i++) {
       const x = 16 + rt() * (W - 32), y = 16 + rt() * (H - 32);
-      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || nearRoad({ x, y }, 34) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
+      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || nearRoad({ x, y }, 34) || scenes.some(o => Math.abs(o.x - x) < 80 && Math.abs(o.y - y) < 60) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
       if (!near) trees.push({ x: r2(x), y: r2(y), s: r2(0.8 + rt() * 0.5), c: ["#76c062", "#6ab45a", "#86cc6c"][i % 3] });
     }
     const along2 = (from, to) => edgePts[from + ">" + to] || (edgePts[to + ">" + from] ? edgePts[to + ">" + from].slice().reverse() : [pos(from), pos(to)]);
-    return { vert, pos, W, H, bands, roads, paths, bridges, decor, rivers, rails, trees, along: along2 };
+    return { vert, pos, W, H, bands, roads, paths, bridges, decor, rivers, rails, trees, scenes, along: along2 };
   }
   const LAYOUTS = {};
   const layoutFor = ph => LAYOUTS[ph] || (LAYOUTS[ph] = { h: makeLayout(ph, false), v: makeLayout(ph, true) });
@@ -1516,6 +1543,7 @@
 
         // ---- 表示 ----
         const chrSvg = id => CH.svg(id);
+        const sceneSvg = id => SCENES ? SCENES.list[id] : "";
         const colorOf = p => CHR_COLORS[st.value.players.indexOf(p) % CHR_COLORS.length];
         const pieceStyle = p => {
           const id = disp[p] ?? 0, q = fly[p] || L.value.pos(id);
@@ -1563,7 +1591,7 @@
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
         return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
-                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, jobText, turnText, detail, legend, mini, miniJump, fmt,
+                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
       },
       template: `
@@ -1592,6 +1620,7 @@
             <div class="lf-zoombox" :style="{ width: L.W * zoom + 'px', height: L.H * zoom + 'px' }">
               <div class="lf-world" :style="{ width: L.W + 'px', height: L.H + 'px', transform: 'scale(' + zoom + ')' }">
                 <div v-for="(b, i) in L.bands" :key="'bd' + i" class="lf-band" :style="{ ...b.s, background: b.c }"><span>{{ b.l }}</span></div>
+                <span v-for="(d, i) in L.scenes" :key="'sc' + i" class="lf-scene" :style="{ left: d.x + 'px', top: d.y + 'px' }" v-html="sceneSvg(d.id)"></span>
                 <span v-for="(d, i) in L.decor" :key="'d' + i" class="lf-art" :style="{ left: d.x + 'px', top: d.y + 'px' }" v-html="artSvg(d.a)"></span>
                 <svg class="lf-lines" :width="L.W" :height="L.H">
                   <g class="river"><path v-for="(d, i) in L.rivers" :key="'rv' + i" class="water" :d="d"/><path v-for="(d, i) in L.rivers" :key="'rw' + i" class="shine" :d="d"/></g>

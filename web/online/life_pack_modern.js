@@ -502,7 +502,7 @@
     EDU: ["中学卒", "高校卒", "専門学校卒", "大学卒", "大学院卒"],
     JOBS, FREETER, LADDER, PUBLIC_LADDERS, HOME_EVENTS, RAISE: [0, 6, 8, 10, 12, 15], HOBBIES, HOUSES, LOAN: { x: 8, rate: 1.1, times: 8 }, HORSES,
     GOALS, GOAL_BONUS: [100, 60, 40, 20, 10, 5], FIN_BONUS: [30, 20, 10, 5, 0, 0], CARDS,
-    PHASES, board, ARCHETYPES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS,
+    PHASES, board, ARCHETYPES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS, SCENES: window.LIFE_SCENES,
   };
   window.LIFE_PACKS = window.LIFE_PACKS || {};
   window.LIFE_PACKS[pack.key] = pack;
