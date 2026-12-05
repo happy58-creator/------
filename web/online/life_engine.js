@@ -272,6 +272,11 @@
     }
     const jobOpt = (me, j) => { const s = salFor(me, j), r = offerRate(me, j); return { l: `${j.e} ${j.n}`, sub: `給料 ${s}${U}${me.sal ? (s > me.sal ? "（アップ）" : "（ダウン）") : ""}・内定率 ${r}%`, job: j, s, rate: r }; };
     const loanLimit = me => me.job ? me.sal * LOAN_X : 0;
+    const bankLeft = me => Math.max(0, loanLimit(me) - me.loan);
+    // その えらびで 出て いく お金（ギャンブル・投資）
+    const costOf = (pd, j) => { const o = pd.opts[j] || {};
+      switch (pd.kind) { case "casino": case "lottery": return o.co ? 0 : o.b || 0; case "casino2": return j === 0 ? pd.b2 : 0;
+        case "horse": return o.i !== undefined ? 10 : 0; case "invest2": case "invest": return o.b || 0; default: return 0; } };       // 銀行で あと いくら 借りられるか（家・ギャンブル・投資の 借金 ぜんぶで 共通）
     function applyFx(p, r, out, isBiz) {       // isBiz：しごとや チャンスの お金（共同経営なら 相手と わける）
       const me = P[p], tail = [];
       if (r.m) { if (isBiz && me.partner) biz(p, r.m, out, t => tail.push(t)); else { me.money += r.m; out.delta[p] = (out.delta[p] || 0) + r.m; } }
@@ -462,12 +467,15 @@
           else if (kind === "marry" && me.married) { say("もう 結婚して いる。家族で なかよく たのしさ+1"); me.fun++; return false; }
           else if (kind === "marry") opts = [{ l: "💍 結婚する", sub: `式 −20${U}・みんなから 5${U}ずつ・たのしさ+5` }, { l: "🙂 まだ しない" }];
           else if (kind === "house") {
-            const sell = hValue(me), lim = Math.max(0, loanLimit(me) - me.loan), cash0 = Math.max(0, me.money) + sell, can = cash0 + lim, ec = econAt();
-            const friends = others(p).reduce((a, q) => a + Math.max(0, P[q].money), 0);
-            opts = [...HOUSES.map((h, i) => { const price = hPrice(i), loan = Math.max(0, price - cash0); const ok = price <= can + friends && i > me.house;
-              if (h.rent) return { l: `${h.e} ${h.n}を 借りる`, sub: i <= me.house ? "いま 住んで いる" : `実家を 出て 一人ぐらし（給料日に 家賃 ${Math.max(2, Math.round(me.sal * 0.1))}${U}）・スキル+${2 + (h.sk || 0)}`, i, dis: i <= me.house || me.house > 0 };
-              return { l: `${h.e} ${h.n}`, sub: i <= me.house ? (i === me.house ? "いまの 家" : "いまより 小さい 家") : ok ? `${price}${U}${ec.k === "up" ? "（好景気で 高め）" : ec.k === "down" ? "（不景気で 安め）" : ""}` + (sell ? `（いまの 家を ${sell}${U}で 売る）` : "") + (price > can ? "（銀行だけでは 足りない。友だちに 借りれば 買える かも）" : "") + (loan && price <= can ? `（ローン ${loan}${U} → 給料日に ${Math.ceil(loan * LOAN_RATE / LOAN_TIMES)}${U}ずつ 返す）` : loan ? "" : "（現金で 買える）") : `${h.p}${U}・借りられる 上限を こえています`, i, dis: !ok }; }),
-              { l: me.house >= 0 ? "いまの 家に すむ" : ph > 1 ? "🏡 まだ 実家に すむ" : "買わない", sub: me.job ? `借りられる 上限 ${lim}${U}（給料×${LOAN_X}${me.loan ? "−のこりの ローン" : ""}）` : "しごとが ないと ローンは 組めない" }];
+            // 先に お金の 用意の しかたを きめる → 予算の 中で 家を えらぶ → 自分の お金を いくら 使うか
+            const lim = bankLeft(me), sell = hValue(me), cash0 = Math.max(0, me.money) + sell;
+            opts = [{ l: "🏦 銀行だけで 買う", sub: me.job ? `いまの お金 ${cash0}${U}${sell ? "（いまの 家を 売った 分 ふくむ）" : ""}・銀行は ${lim}${U}まで 貸せる` : "しごとが ないので 銀行は 貸して くれない（お金だけで 買う）", m: "bank" },
+                    { l: "🤝 友だちにも 相談する", sub: "先に いくら 貸せるか 聞いてから 家を えらぶ。足りない 分は 銀行", m: "friends", dis: !others(p).length },
+                    { l: "🖋️ 保証人を たのむ", sub: "保証人が いると 銀行の 上限が ふえる（家を 買ったら 保証料 3%。ゴールで 返せて いなければ 保証人が 肩代わり）", m: "guar", dis: !others(p).length || !me.job },
+                    { l: "🏘️ 友だちと 共同で 買う", sub: "家を えらんで 値段を 半分ずつ。2人とも 住める", m: "share", dis: !others(p).some(q => P[q].house < 1) },
+                    { l: me.house >= 0 ? "いまの 家に すむ" : ph > 1 ? "🏡 まだ 実家に すむ" : "買わない" }];
+            pend = { kind: "hfund", p, node: node.id, opts, ask: `🏠 家の お金は どう 用意する？（いま ${cash0}${U}・銀行 ${lim}${U}まで）` };
+            say(node.x); return true;
           } else if (kind === "hobby") {
             const left = HOBBIES.map((_, i) => i).filter(i => !me.hobbies.includes(i)).sort((a, b) => rnd(seed, mi, 40 + a) - rnd(seed, mi, 40 + b)).slice(0, 3);
             opts = [...left.map(i => ({ l: `${HOBBIES[i].e} ${HOBBIES[i].n}`, sub: `${v}${U}・たのしさ+2`, h: i })), { l: "やめておく" }];
@@ -575,6 +583,17 @@
       const me = P[p], k = pend.kind, o = pend.opts[i], node = BOARD[pend.node];
       const add = (who, d) => { P[who].money += d; out.delta[who] = (out.delta[who] || 0) + d; };
       const spin = salt => Math.floor(rnd(seed, mi, salt) * 10) + 1;
+      // ギャンブル・投資で お金が 足りない ときは、先に 借りるか 家を 売るか えらぶ
+      const cost = costOf(pend, i);
+      if (cost > 0 && !pend.funded && cost > Math.max(0, me.money)) {
+        const short = cost - Math.max(0, me.money), lim = bankLeft(me), hv = hValue(me);
+        pend = { kind: "gfund", p, node: pend.node, remain: pend.remain, back: pend, bi: i, short, ask: `💸 お金が ${short}${U} 足りない！ どうする？`,
+                 opts: [{ l: `🏦 銀行で ${short}${U} 借りる`, sub: !me.job ? "しごとが ないと 銀行は 貸して くれない" : short <= lim ? `ローンに なる（1.1倍を 給料日に 返す）・銀行は あと ${lim}${U}まで` : `銀行は あと ${lim}${U}までしか 貸せない`, m: "bank", dis: !me.job || short > lim },
+                        { l: "🤝 友だちに 借りる", sub: "貸して くれる 人を さがす（利息は 友だちが きめる）", m: "friends", dis: !others(p).length },
+                        { l: "🏠 家を 売る", sub: hv ? `${hv}${U}で 売れる（ローンを 返した のこりが 手に 入る・アパートへ 引っこし）` : "売れる 家が ない", m: "sell", dis: !hv },
+                        { l: "やっぱり やめる", sub: "負けたら 借金だけ のこる… やめるのも 勇気" }] };
+        out.msg = `お金が ${short}${U} 足りない…`; return true;
+      }
       if ((k === "job" || k === "change") && o.job) {
         const ok = rnd(seed, mi, 23) * 100 < o.rate;
         if (!ok) {
@@ -611,22 +630,43 @@
         if (i === 0 && others(p).length && !me.cpu) { me.married = true; me.fun += 5; add(p, -20); return startNego(p, "wedding", {}, others(p), out, `💐 ${p} さんの 結婚式に 招待された！ 出席して ご祝儀を つつむ？（出席すると たのしさ+2・名声+1）`); }
         if (i === 0) { me.married = true; me.fun += 5; add(p, -20); for (const q of others(p)) { add(q, -5); add(p, 5); } out.msg = `結婚！ おめでとう！ みんなから お祝い 5${U}ずつ`; }
         else out.msg = "まだ 結婚は しない。自分の ペースで！";
-      } else if (k === "house") {
-        if (o.i !== undefined && !o.dis && HOUSES[o.i].rent) buyHouse(p, o.i, [], out);
-        else if (o.i !== undefined && !o.dis) {
-          const price = hPrice(o.i), need = price - (Math.max(0, me.money) + hValue(me)), lim = Math.max(0, loanLimit(me) - me.loan);
-          if (need <= 0) buyHouse(p, o.i, [], out);
-          else {
-            const h = HOUSES[o.i];
-            pend = { kind: "houseloan", p, node: pend.node, remain: pend.remain, house: o.i, need, lim, ask: `${h.e} ${h.n}（${price}${U}）：あと ${need}${U} 足りない。どうやって 借りる？`,
-                     opts: [{ l: "🏦 銀行だけで 借りる", sub: need <= lim ? `ローン ${need}${U}（1.1倍を 給料日 ${LOAN_TIMES}回で 返す）` : `銀行は ${lim}${U}まで… 足りない`, dis: need > lim },
-                            { l: "🤝 友だちにも 相談する", sub: "みんなに 貸して くれるか 聞く。足りない 分は 銀行から", dis: !others(p).length },
-                            { l: "🖋️ 保証人を たのむ", sub: "保証人が いると 銀行の 上限が ふえる（保証人に 保証料 3%）。ゴールで 返せて いなければ 保証人が 肩代わり", dis: !others(p).length },
-                            { l: "🏘️ 友だちと 共同で 買う", sub: `値段を 半分ずつ（${Math.ceil(price / 2)}${U}）。2人とも この 家に 住める`, dis: !others(p).some(q => P[q].house < 1) },
-                            { l: "やっぱり 買わない" }] };
-            out.msg = `${h.e} ${h.n}に きめた。お金の 借り方を えらぼう`; return true;
-          }
-        } else out.msg = me.house >= 0 ? "いまの 家に すみつづける" : ph > 1 ? "まだ 実家ぐらし" : "家は 買わない";
+      } else if (k === "gfund") {
+        const back = pend.back, bi = pend.bi, short = pend.short;
+        if (o.m === "bank" && !o.dis) {
+          add(p, short); me.loan += Math.ceil(short * LOAN_RATE); me.repay = Math.ceil(me.loan / LOAN_TIMES); out.tip = "loan";
+          pend = { ...back, funded: 1 }; const r = choose(p, bi, mi, out); out.msg = `🏦 銀行から ${short}${U} 借りた／` + (out.msg || ""); return r;
+        }
+        if (o.m === "friends") return startNego(p, "loan", { need: short, lim: bankLeft(me), back, bi }, others(p), out, `💸 ${p} さんが ${short}${U} 足りないって。貸して あげる？（${back.kind === "invest2" ? "投資" : "かけ"}に 使う お金）`);
+        if (o.m === "sell") {
+          const v = hValue(me), pay = Math.min(me.loan, v), old = me.house;
+          add(p, v - pay); me.loan -= pay; me.repay = me.loan ? Math.ceil(me.loan / LOAN_TIMES) : 0;
+          if (me.co && P[me.co]) P[me.co].co = null; me.co = null; me.house = 0; me.reno = 0;
+          pend = { ...back, funded: 1 }; const r = choose(p, bi, mi, out);
+          out.msg = `🏠 ${HOUSES[old].n}を ${v}${U}で 売った${pay ? `（ローン ${pay}${U} 返済）` : ""}・アパートへ／` + (out.msg || ""); return r;
+        }
+        // やめる：もとの えらびに もどる（足りない えらびは えらべない ように）
+        pend = { ...back, opts: back.opts.map((x, j) => costOf(back, j) > Math.max(0, me.money) ? { ...x, dis: true, sub: "お金が 足りない" } : x) };
+        out.msg = "やっぱり やめて おく…"; return true;
+      } else if (k === "hfund") {
+        if (o.m === "bank") { housePick(p, {}); out.msg = me.job ? "🏦 銀行だけで 買う ことに した。家を えらぼう" : "お金だけで 買える 家を えらぼう"; return true; }
+        if (o.m === "friends") return startNego(p, "loan", { pre: 1, need: 5000, lim: bankLeft(me) }, others(p), out, `🏠 ${p} さんが 家を 買う お金を さがして いる。いくら 貸せる？`);
+        if (o.m === "guar") return startNego(p, "guar", { pre: 1, need: 0, lim: bankLeft(me) }, others(p), out, `🖋️ ${p} さんが 家の ローンの 保証人を さがして いる（保証人の 上限の 分だけ 銀行が 多く 貸して くれる。ゴールで 返せて いなければ 肩代わり）`);
+        if (o.m === "share") { housePick(p, { share: 1 }); out.msg = "🏘️ 共同で 買う 家を えらぼう"; return true; }
+        out.msg = me.house >= 0 ? "いまの 家に すみつづける" : ph > 1 ? "まだ 実家ぐらし" : "家は 買わない";
+      } else if (k === "hpick") {
+        const f = pend.f || {};
+        if (o.i === undefined || o.dis) out.msg = "やっぱり 家は 買わない";
+        else if (HOUSES[o.i].rent) buyHouse(p, o.i, [], out);
+        else if (f.share) return startNego(p, "share", { house: o.i, price: hPrice(o.i) }, others(p).filter(q => P[q].house < 1), out, `🏘️ ${p} さんが ${HOUSES[o.i].e} ${HOUSES[o.i].n}を いっしょに 買わないかって（${Math.ceil(hPrice(o.i) / 2)}${U}ずつ。2人で 住める）`);
+        else { houseFriends(p, o.i, f, out); return true; }
+      } else if (k === "hfriend") {
+        const offers = (pend.f.offers || []).slice().sort((a, b) => a.rate - b.rate), price = hPrice(pend.house);
+        let left = price; const loans = [];
+        for (const x of offers.slice(0, o.n || 0)) { const amt = Math.min(x.amt, left); if (amt > 0) { loans.push({ ...x, amt }); left -= amt; } }
+        houseSelf(p, pend.house, pend.f, loans, out); out.msg = loans.length ? `友だちから ${price - left}${U} 借りる ことに した` : "友だちからは 借りない"; return true;
+      } else if (k === "hself") {
+        if (o.self === undefined || o.dis) out.msg = "やっぱり 家は 買わない";
+        else buyHouse(p, pend.house, pend.loans, out, o.self, (pend.f || {}).guar);
       } else if (k === "houseloan") {
         if (i === 0) buyHouse(p, pend.house, [], out);
         else if (i === 1) return startNego(p, "loan", { house: pend.house, need: pend.need, lim: pend.lim }, others(p), out, `${HOUSES[pend.house].e} ${HOUSES[pend.house].n}を 買うのに ${pend.need}${U} 足りない`);
@@ -770,7 +810,45 @@
         else { add(p, -sum); say(`出資金 ${sum}${U}は 事業に つかって なくなった…`); }
       }
     }
-    function buyHouse(p, i, loans, out) {
+    // 家を えらぶ（予算＝お金＋友だちが 貸せる 額＋銀行の 上限）
+    function housePick(p, f) {
+      const me = P[p], sell = hValue(me), cash0 = Math.max(0, me.money) + sell, lim = bankLeft(me) + (f.extra || 0), fr = (f.offers || []).reduce((a, x) => a + x.amt, 0), can = cash0 + lim + fr, ec = econAt();
+      const opts = [...HOUSES.map((h, i) => {
+        const price = hPrice(i);
+        if (h.rent) return { l: `${h.e} ${h.n}を 借りる`, sub: i <= me.house ? "いま 住んで いる" : `実家を 出て 一人ぐらし（給料日に 家賃 ${Math.max(2, Math.round(me.sal * 0.1))}${U}）・スキル+${2 + (h.sk || 0)}`, i, dis: i <= me.house || me.house > 0 || !!f.share };
+        const cost = f.share ? Math.ceil(price / 2) : price, ok = cost <= can && i > me.house;
+        return { l: `${h.e} ${h.n}`, i, dis: !ok,
+                 sub: i <= me.house ? (i === me.house ? "いまの 家" : "いまより 小さい 家") : (ok ? `${price}${U}` : `${price}${U}・予算を こえて います`) + (f.share ? `（半分 ${cost}${U}ずつ）` : "") + (ec.k === "up" ? "（好景気で 高め）" : ec.k === "down" ? "（不景気で 安め）" : "") };
+      }), { l: "やっぱり 買わない" }];
+      pend = { kind: "hpick", p, node: pend.node, remain: pend.remain, f, opts,
+               ask: `🏠 家を えらぶ（予算 ${can}${U}＝お金 ${cash0}${U}${fr ? `＋友だち ${fr}${U}` : ""}＋銀行 ${lim}${U}${f.extra ? `（保証で +${f.extra}${U}）` : ""}）` };
+    }
+    // 友だちから いくら 借りるか（利息の 安い 順に）
+    function houseFriends(p, i, f, out) {
+      const offers = (f.offers || []).slice().sort((a, b) => a.rate - b.rate), price = hPrice(i);
+      if (!offers.length) return houseSelf(p, i, f, [], out);
+      const opts = [{ l: "友だちからは 借りない", sub: "自分の お金と 銀行だけ", n: 0 }];
+      let sum = 0;
+      offers.forEach((x, k) => { sum += x.amt; opts.push({ l: `${offers.slice(0, k + 1).map(y => y.q).join("・")} さんから ${Math.min(sum, price)}${U}`, sub: offers.slice(0, k + 1).map(y => `${y.q} ${y.amt}${U}（利息 ${y.rate}%）`).join("・"), n: k + 1 }); });
+      pend = { kind: "hfriend", p, node: pend.node, remain: pend.remain, f, house: i, opts, ask: `${HOUSES[i].e} ${HOUSES[i].n}（${price}${U}）：友だちから いくら 借りる？` };
+      out.msg = `${HOUSES[i].e} ${HOUSES[i].n}に きめた。友だちから いくら 借りるか えらぼう`;
+    }
+    // 自分の お金を いくら 使うか（最低＝家の 値段−（銀行の 上限＋友だち）。のこりは 銀行の ローン）
+    function houseSelf(p, i, f, loans, out) {
+      const me = P[p], price = hPrice(i), h = HOUSES[i], sell = hValue(me), cash0 = Math.max(0, me.money) + sell, lim = bankLeft(me) + (f.extra || 0);
+      const fr = loans.reduce((a, x) => a + x.amt, 0), lo = Math.max(0, price - fr - lim), hi = Math.min(price - fr, cash0);
+      const r10 = x => Math.round(x / 10) * 10, vals = new Set([lo, hi]);
+      if (hi > lo) for (const t of [0.25, 0.5, 0.75]) { const v = r10(lo + (hi - lo) * t); if (v > lo && v < hi) vals.add(v); }
+      const opts = [];
+      if (lo > 0) opts.push({ l: `自分の お金 ${lo > hi ? hi : 0}${U}`, sub: `⚠️ 最低 ${lo}${U} 以上に してね（家の 値段 − 銀行の 上限 − 友だち）`, dis: true });
+      if (lo <= hi) for (const v of [...vals].sort((a, b) => a - b)) { const bank = price - fr - v;
+        opts.push({ l: `自分の お金 ${v}${U}`, sub: bank > 0 ? `のこり ${bank}${U}は 銀行の ローン（給料日に ${Math.ceil(bank * LOAN_RATE / LOAN_TIMES)}${U}ずつ 返す）` : "ローン なし", self: v }); }
+      opts.push({ l: "やっぱり やめる" });
+      pend = { kind: "hself", p, node: pend.node, remain: pend.remain, f, house: i, loans, opts,
+               ask: `${h.e} ${h.n}（${price}${U}${fr ? `・友だちから ${fr}${U}` : ""}）：自分の お金を いくら 使う？` + (lo <= hi ? `（${lo}〜${hi}${U}）` : `（お金が 足りません）`) };
+      if (out && !out.msg) out.msg = `${h.e} ${h.n}に きめた。自分の お金を いくら 使うか えらぼう`;
+    }
+    function buyHouse(p, i, loans, out, self, guar) {
       const me = P[p], sell = hValue(me), old = me.house, h = HOUSES[i], price = hPrice(i);
       const add = (w, x) => { P[w].money += x; out.delta[w] = (out.delta[w] || 0) + x; };
       if (sell) add(p, sell);
@@ -781,13 +859,18 @@
         (me.debts = me.debts || []).push({ to: l.q, left: total, per: Math.ceil(total / LOAN_TIMES) });
         parts.push(`${l.q} さん ${l.amt}${U}（${l.rate}%）`);
       }
-      const cash = Math.min(price, Math.max(0, me.money)), loan = price - cash;
+      const cash = self !== undefined ? Math.min(price, self + friendsSum) : Math.min(price, Math.max(0, me.money)), loan = price - cash;
       if (me.co && P[me.co]) { P[me.co].co = null; }                 // 共同で 買った 家を 出る（のこった 人の 家に なる）
       me.co = null;
       const sk = (old < 0 ? 2 : 0) + (h.sk || 0); me.skill += sk;
       me.house = i; me.reno = 0; add(p, -cash);
       if (loan > 0) { me.loan += Math.ceil(loan * LOAN_RATE); me.repay = Math.ceil(me.loan / LOAN_TIMES); out.tip = "loan"; }
       out.msg = (sell ? `${HOUSES[old].n}を ${sell}${U}で 売って ` : "") + `${h.e} ${h.n}${h.rent ? "に 引っこした！" : " を 買った！"}` + (sk ? `（${old < 0 ? "実家を 出て " : ""}スキル+${sk}）` : "") + (parts.length ? `（友だちから ${parts.join("・")}）` : "") + (loan ? `（銀行ローン ${loan}${U}）` : "");
+      if (guar && guar.length) {
+        const fees = [];
+        for (const g of guar) { const fee = Math.max(1, Math.round(g.cap * 0.03)); add(p, -fee); add(g.q, fee); fees.push(`${g.q} さん（保証料 ${fee}${U}）`); }
+        me.guar = guar.map(g => ({ q: g.q, cap: g.cap })); out.msg += `／🖋️ 保証人：${fees.join("・")}`;
+      }
     }
     function negoAct(p, d, mi, out) {
       const me = P[p], ng = pend, reps = ng.replies, yes = ng.to.filter(q => reps[q] && reps[q].yes);
@@ -797,6 +880,7 @@
         out.msg = `💬 もう一度 考えて ほしいって（値切り ${ng.haggles + 1}/3）`; return "wait";
       }
       const add = (w, x) => { P[w].money += x; out.delta[w] = (out.delta[w] || 0) + x; };
+      if (d.a === "cancel" && ng.what === "loan" && ng.ctx.back) { out.msg = "やっぱり やめて おいた"; return "done"; }
       if (d.a === "cancel") {
         out.msg = { loan: "やっぱり 家は 買わない", guar: "やっぱり 家は 買わない", share: "やっぱり 家は 買わない", partner: "共同経営は やめておく", trip: "やっぱり ひとりで 行く", hobby: "ひとりで はじめる",
                     wedding: "家族だけで 結婚式を した", fund: "出資は 募らずに 挑戦！", shop: "開店セールは 中止", vote: "立候補は やめた", gift: "誕生日会は 家族だけで", lotto: "宝くじは ひとりで 3" + U + " 買う" }[ng.what];
@@ -808,15 +892,34 @@
       }
       if (ng.what === "loan") {
         const sel = (Array.isArray(d.sel) ? d.sel : []).filter(q => yes.includes(q)).sort((a, b) => reps[a].rate - reps[b].rate);
+        if (ng.ctx.pre) {          // 家を えらぶ 前の 相談：貸して くれる 額を おぼえて 家えらびへ
+          const offers = sel.map(q => ({ q, amt: Math.min(reps[q].amt, Math.max(0, P[q].money)), rate: reps[q].rate })).filter(x => x.amt > 0);
+          housePick(p, { offers });
+          out.msg = offers.length ? `🤝 ${offers.map(x => `${x.q} さん ${x.amt}${U}（${x.rate}%）`).join("・")}が 貸して くれる！ 家を えらぼう` : "友だちからは 借りられなかった… 家を えらぼう";
+          return "wait";
+        }
         let left = ng.ctx.need; const loans = [];
         for (const q of sel) { if (left <= 0) break; const amt = Math.min(reps[q].amt, left, Math.max(0, P[q].money)); if (amt > 0) { loans.push({ q, amt, rate: reps[q].rate }); left -= amt; } }
         if (left > ng.ctx.lim) return "bad";                // 銀行の 上限を こえる（画面で えらべない ように して いる）
+        if (ng.ctx.back) {          // ギャンブル・投資で 足りない 分を 借りて から かける
+          const parts = [];
+          for (const l of loans) { add(l.q, -l.amt); add(p, l.amt); const total = Math.round(l.amt * (1 + l.rate / 100)); (me.debts = me.debts || []).push({ to: l.q, left: total, per: Math.ceil(total / LOAN_TIMES) }); parts.push(`${l.q} さん ${l.amt}${U}（${l.rate}%）`); }
+          if (left > 0) { add(p, left); me.loan += Math.ceil(left * LOAN_RATE); me.repay = Math.ceil(me.loan / LOAN_TIMES); parts.push(`銀行 ${left}${U}`); }
+          pend = { ...ng.ctx.back, funded: 1 };
+          const r = choose(p, ng.ctx.bi, mi, out); out.msg = `💸 ${parts.join("・")}から 借りた／` + (out.msg || "");
+          return r ? "wait" : "done";
+        }
         buyHouse(p, ng.ctx.house, loans, out); return "done";
       }
       const amtOf = q => reps[q] ? reps[q].amt || 0 : 0;
       if (ng.what === "guar") {        // 保証人：えらんだ 人の 上限の 合計だけ 銀行の 上限が ふえる。保証料 3%
         const sel = (Array.isArray(d.sel) ? d.sel : []).filter(q => yes.includes(q));
         const extra = sel.reduce((a, q) => a + amtOf(q), 0);
+        if (ng.ctx.pre) {
+          housePick(p, { extra, guar: sel.map(q => ({ q, cap: amtOf(q) })) });
+          out.msg = sel.length ? `🖋️ ${sel.map(q => `${q} さん（${amtOf(q)}${U}）`).join("・")}が 保証人に！ 銀行の 上限 +${extra}${U}。家を えらぼう` : "保証人は 見つからなかった… 家を えらぼう";
+          return "wait";
+        }
         if (ng.ctx.need > ng.ctx.lim + extra) return "bad";
         const fees = [];
         for (const q of sel) { const fee = Math.max(1, Math.round(amtOf(q) * 0.03)); add(p, -fee); add(q, fee); fees.push(`${q} さん（上限 ${amtOf(q)}${U}・保証料 ${fee}${U}）`); }
@@ -1560,12 +1663,12 @@
         watch(() => ng.value && JSON.stringify(ng.value.replies), () => { if (ng.value) for (const q of ng.value.to) { const r = rp(q); if (r && r.yes && negoSel[q] === undefined) negoSel[q] = true; if (!r) delete negoSel[q]; } }, { immediate: true });
         const toggleSel = q => { const on = !negoSel[q]; if (ngc.value.single) for (const k in negoSel) negoSel[k] = false; negoSel[q] = on; };
         const ngc = computed(() => ng.value ? NGC[ng.value.what] || {} : {});
-        const guarCalc = computed(() => { const g = ng.value; if (!g || g.what !== "guar") return null; const extra = g.to.filter(q => rp(q) && rp(q).yes && negoSel[q]).reduce((a, q) => a + rp(q).amt, 0); return { extra, ok: g.ctx.need <= g.ctx.lim + extra }; });
+        const guarCalc = computed(() => { const g = ng.value; if (!g || g.what !== "guar") return null; const extra = g.to.filter(q => rp(q) && rp(q).yes && negoSel[q]).reduce((a, q) => a + rp(q).amt, 0); return { extra, ok: g.ctx.pre || g.ctx.need <= g.ctx.lim + extra }; });
         const loanCalc = computed(() => {
           const g = ng.value; if (!g || g.what !== "loan") return null;
           let left = g.ctx.need, fsum = 0; const rows = [];
           for (const q of g.to.filter(q => rp(q) && rp(q).yes && negoSel[q]).sort((a, b) => rp(a).rate - rp(b).rate)) { const a = Math.min(rp(q).amt, left); if (a > 0) { fsum += a; left -= a; rows.push(q); } }
-          return { fsum, bank: left, ok: left <= g.ctx.lim, lim: g.ctx.lim };
+          return { fsum, bank: left, ok: g.ctx.pre || left <= g.ctx.lim, lim: g.ctx.lim };
         });
         // 共同経営の しくみの 説明（例：100${U}もうけ／50${U}損 の ときに だれが いくら）
         const partnerInfo = (boss, helper, rate) => {
@@ -1574,11 +1677,11 @@
           return { boss, helper, r, useStudy: Math.max(B.study, H.study), bossStudy: B.study, helpStudy: H.study, addSkill: Math.floor(H.skill / 2),
                    win: [100 - g, g], lose: [50 - l, l], job: B.job ? B.job.e + " " + B.job.n : "" };
         };
-        const negoTitle = computed(() => { const g = ng.value; if (!g) return ""; return { guar: () => `🖋️ 保証人を たのんだ（銀行の 上限 ${g.ctx.lim}${U}・必要 ${g.ctx.need}${U}）`, share: () => `🏘️ ${HOUSES[g.ctx.house].e} ${HOUSES[g.ctx.house].n}を いっしょに 買う 人`, wedding: () => "💐 結婚式に 招待した", fund: () => `💹 「${BOARD[g.ctx.node].l}」の 出資を 募集中`, shop: () => "🏪 開店セール！", vote: () => `🗳️ ${g.ctx.l}に 立候補`, lotto: () => "🎟️ 宝くじを みんなで 買う", gift: () => "🎂 誕生日会・プレゼント交換", loan: () => `🏠 家を 買うのに ${g.ctx.need}${U} 足りない。友だちの へんじ`, partner: () => "🤝 共同経営の 相談", trip: () => `🧳 ${g.ctx.l}に さそった（${g.ctx.cost}${U}を わりかん）`, hobby: () => `🎨 ${HOBBIES[g.ctx.h].e} ${HOBBIES[g.ctx.h].n}に さそった` }[g.what](); });
+        const negoTitle = computed(() => { const g = ng.value; if (!g) return ""; return { guar: () => g.ctx.pre ? `🖋️ 保証人を たのんだ（いまの 銀行の 上限 ${g.ctx.lim}${U}）` : `🖋️ 保証人を たのんだ（銀行の 上限 ${g.ctx.lim}${U}・必要 ${g.ctx.need}${U}）`, share: () => `🏘️ ${HOUSES[g.ctx.house].e} ${HOUSES[g.ctx.house].n}を いっしょに 買う 人`, wedding: () => "💐 結婚式に 招待した", fund: () => `💹 「${BOARD[g.ctx.node].l}」の 出資を 募集中`, shop: () => "🏪 開店セール！", vote: () => `🗳️ ${g.ctx.l}に 立候補`, lotto: () => "🎟️ 宝くじを みんなで 買う", gift: () => "🎂 誕生日会・プレゼント交換", loan: () => g.ctx.pre ? "🏠 家を 買う お金：友だちの へんじ（いくらまで 貸せる？）" : g.ctx.back ? `💸 ${g.ctx.need}${U} 足りない… 友だちの へんじ` : `🏠 家を 買うのに ${g.ctx.need}${U} 足りない。友だちの へんじ`, partner: () => "🤝 共同経営の 相談", trip: () => `🧳 ${g.ctx.l}に さそった（${g.ctx.cost}${U}を わりかん）`, hobby: () => `🎨 ${HOBBIES[g.ctx.h].e} ${HOBBIES[g.ctx.h].n}に さそった` }[g.what](); });
         const negoGo = (a) => {
           const g = ng.value; if (!g || g.p !== props.me) return;
           const sel = Object.keys(negoSel).filter(q => negoSel[q]);
-          const ask = a === "haggle" ? "もう一度 考えて もらう？（値切り）" : a === "cancel" ? "やめる？" : g.what === "loan" ? `友だち ${loanCalc.value.fsum}${U}＋銀行 ${loanCalc.value.bank}${U}で 家を 買う？` : g.what === "partner" ? "この 条件で 契約する？" : g.what === "guar" ? "この 保証人で 家を 買う？" : g.what === "share" ? `${sel[0] || ""} さんと 共同で 買う？` : "これで きめる？";
+          const ask = a === "haggle" ? "もう一度 考えて もらう？（値切り）" : a === "cancel" ? "やめる？" : g.what === "loan" ? (g.ctx.pre ? `友だち ${loanCalc.value.fsum}${U}を 予算に 入れて 家を えらぶ？` : `友だち ${loanCalc.value.fsum}${U}＋銀行 ${loanCalc.value.bank}${U}で ${g.ctx.back ? "借りる" : "家を 買う"}？`) : g.what === "partner" ? "この 条件で 契約する？" : g.what === "guar" ? (g.ctx.pre ? "この 保証人で 家を えらぶ？" : "この 保証人で 家を 買う？") : g.what === "share" ? `${sel[0] || ""} さんと 共同で 買う？` : "これで きめる？";
           props.act("move", { ply: props.room.moves.length, d: { k: "nego", a, sel } }, ask);
         };
         // へんじを 出す（番で なくても 出せる）
@@ -1635,6 +1738,11 @@
           let i = pd.opts.length - 1;
           switch (pd.kind) {
             case "houseloan": i = pd.opts[0].dis ? pd.opts.length - 1 : 0; break;
+            case "hfund": i = me.money + me.sal * 5 > 300 && R < 0.8 ? 0 : pd.opts.length - 1; break;
+            case "hpick": { i = pd.opts.length - 1; let best = -1; pd.opts.forEach((o, k) => { if (o.i !== undefined && !o.dis && HOUSES[o.i].p <= me.money + me.sal * 5 && o.i > best) { best = o.i; i = k; } }); break; }
+            case "hfriend": i = pd.opts.length - 1; break;
+            case "hself": { const ok = pd.opts.map((o, k) => k).filter(k => pd.opts[k].self !== undefined && !pd.opts[k].dis); i = ok.length ? ok[ok.length - 1] : pd.opts.length - 1; break; }
+            case "gfund": i = !pd.opts[0].dis && pd.short <= 80 && R < 0.6 ? 0 : pd.opts.length - 1; break;
             case "cf": i = 0; break;
             case "lottery": { const ok = pd.opts.map((o, k) => k).filter(k => !pd.opts[k].co); i = ok[Math.floor(R * ok.length)]; break; }
             case "trip": case "hobbyhow": i = 0; break;
@@ -1852,8 +1960,10 @@
               <div>💸 <b>50${U} 損したら</b> → {{ pInfoA.boss }} {{ pInfoA.lose[0] }}${U}・{{ pInfoA.helper }} {{ pInfoA.lose[1] }}${U} 負担</div>
               <small>得を したら いっしょに 得を して、損を したら いっしょに 損を する（取り分 {{ pInfoA.r }}%）。対象：起業・大型契約・売上・社員を やとう・講演・しごとの できごと・チャンスカード。{{ pInfoA.boss }} さんが 転職・引退したら 契約は おわり</small>
             </div>
-            <div v-if="loanCalc" class="lf-negsum" :class="{ bad: !loanCalc.ok }">友だちから {{ loanCalc.fsum }}${U}＋銀行 {{ loanCalc.bank }}${U}（銀行の 上限 {{ loanCalc.lim }}${U}）{{ loanCalc.ok ? '' : '→ 足りない…' }}</div>
-            <div v-if="guarCalc" class="lf-negsum" :class="{ bad: !guarCalc.ok }">銀行の 上限 {{ ng.ctx.lim }}${U}＋保証 {{ guarCalc.extra }}${U}（必要 {{ ng.ctx.need }}${U}）{{ guarCalc.ok ? '' : '→ 足りない…' }}</div>
+            <div v-if="loanCalc && ng.ctx.pre" class="lf-negsum">友だちから 最大 {{ loanCalc.fsum }}${U} 借りられる（家を えらんだ あとで 使う 額を きめる）</div>
+            <div v-else-if="loanCalc" class="lf-negsum" :class="{ bad: !loanCalc.ok }">友だちから {{ loanCalc.fsum }}${U}＋銀行 {{ loanCalc.bank }}${U}（銀行の 上限 {{ loanCalc.lim }}${U}）{{ loanCalc.ok ? '' : '→ 足りない…' }}</div>
+            <div v-if="guarCalc && ng.ctx.pre" class="lf-negsum">銀行の 上限 {{ ng.ctx.lim }}${U}＋保証 {{ guarCalc.extra }}${U}＝{{ ng.ctx.lim + guarCalc.extra }}${U}まで 借りられる</div>
+            <div v-else-if="guarCalc" class="lf-negsum" :class="{ bad: !guarCalc.ok }">銀行の 上限 {{ ng.ctx.lim }}${U}＋保証 {{ guarCalc.extra }}${U}（必要 {{ ng.ctx.need }}${U}）{{ guarCalc.ok ? '' : '→ 足りない…' }}</div>
             <div class="btns">
               <button class="btn pri" :disabled="(loanCalc && !loanCalc.ok) || (guarCalc && !guarCalc.ok) || (ng.what === 'partner' && !(rp(ng.to[0]) && rp(ng.to[0]).yes)) || (ng.what === 'share' && !Object.keys(negoSel).some(k => negoSel[k]))" @click="negoGo('decide')">{{ ng.what === 'partner' ? '契約する' : 'これで きめる' }}</button>
               <button v-if="ngc.haggle" class="btn" :disabled="ng.haggles >= 3" @click="negoGo('haggle')">💬 値切る（あと {{ 3 - ng.haggles }}回）</button>
@@ -1982,7 +2092,7 @@
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
             <button v-if="PH < 4 && PHASES[PH + 1]" class="btn pri lf-nextph" :disabled="room.status !== 'end'" @click="nextPhase">{{ room.status === 'end' ? '▶ 同じ メンバーで 第' + (PH + 1) + '期 ' + PHASES[PH + 1].n + 'へ' : '結果を まとめています…' }}</button>
-            <div class="btns lf-endbtns"><button class="btn" @click="act('rematch', { order: room.players.map(x => x.name) }, 'もう一回 第' + PH + '期を あそぶ？')">🔁 もう一回</button><button class="btn" @click="act('lobby', {})">‹ ロビーへ もどる</button></div>
+            <div class="btns lf-endbtns"><button class="btn" @click="act('rematch', { order: room.players.map(x => x.name) }, 'もう一回 第' + PH + '期を あそぶ？')">🔁 もう一回</button><button class="btn" @click="act('leave', {})">🚪 部屋を出て ロビーへ</button></div>
           </div>
         </div>
 
