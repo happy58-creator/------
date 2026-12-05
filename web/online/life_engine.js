@@ -1292,8 +1292,10 @@
           props.act("move", { ply: props.room.moves.length, d: { k: "nego", a, sel } }, ask);
         };
         // へんじを 出す（番で なくても 出せる）
-        const myReply = reactive({ amt: 0, rate: 5 });
-        watch(() => ng.value && ng.value.round + "|" + ng.value.p + "|" + ng.value.what, () => { const c = ng.value && NGC[ng.value.what]; myReply.amt = c && c.amts ? c.amts[0] : 0; myReply.rate = 5; }, { immediate: true });
+        const myReply = reactive({ amt: 0, rate: 5, step: 1 });
+        const needsSet = computed(() => { const g = ng.value; if (!g) return false; const c = NGC[g.what] || {}; return g.what === "loan" || !!c.amts || !!c.rates; });
+        const replyYes = () => { if (needsSet.value) myReply.step = 2; else sendReply(true); };     // 金額や ％が いる ときは つぎの 画面へ
+        watch(() => ng.value && ng.value.round + "|" + ng.value.p + "|" + ng.value.what, () => { const c = ng.value && NGC[ng.value.what]; myReply.amt = c && c.amts ? c.amts[0] : 0; myReply.rate = 5; myReply.step = 1; }, { immediate: true });
         const amtChoices = computed(() => { const g = ng.value; if (!g || !st.value.P[props.me]) return []; const c = NGC[g.what] || {};
           if (c.amts) return c.amts.filter(a => a <= Math.max(0, st.value.P[props.me].money));
           if (g.what !== "loan") return []; const cap = Math.min(Math.max(0, st.value.P[props.me].money), g.ctx.need);
@@ -1418,7 +1420,7 @@
         }, { immediate: true });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
-        return { toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -1528,37 +1530,50 @@
               <button class="btn" @click="negoGo('cancel')">やめる</button>
             </div>
           </div>
-          <!-- 友だちへの 相談：たのまれた 人 -->
+          <!-- 友だちへの 相談：たのまれた 人（① する／しない → ② 金額や ％を きめる）-->
           <div v-else-if="!busy && !pop && ng && ng.to.includes(me) && !rp(me)" class="lf-sheet lf-nego">
-            <div class="lf-ask">📩 {{ ng.req }}<small v-if="ng.round > 1">💬 {{ ng.p }} さんが もう一度 考えて ほしいって</small></div>
-            <template v-if="ng.what === 'loan'">
-              <div class="lf-negq">いくら 貸す？（あなたの お金 {{ fmt(st.P[me].money) }}）</div>
-              <div class="chips"><button v-for="a in amtChoices" :key="a" class="chip" :class="{ on: myReply.amt === a }" @click="myReply.amt = a">{{ a }}${U}</button><span v-if="!amtChoices.length" class="muted small">貸せる お金が ない</span></div>
+            <template v-if="myReply.step === 1">
+              <div class="lf-ask">📩 {{ ng.req }}<small v-if="ng.round > 1">💬 {{ ng.p }} さんが もう一度 考えて ほしいって</small></div>
+              <div v-if="ng.what === 'partner' && pInfoB" class="lf-negx">
+                <b>🤝 共同経営の しくみ</b>
+                <div>📚 成功率：2人の 学問の 高い ほう（{{ pInfoB.boss }} {{ pInfoB.bossStudy }}・あなた {{ pInfoB.helpStudy }} → <b>{{ pInfoB.useStudy }}</b>）で 計算</div>
+                <div>🛠️ もうけ：あなたの スキルの 半分（+{{ pInfoB.addSkill }}）を たして 大きく なる</div>
+                <div>💰💸 {{ pInfoB.boss }} さんの 会社が もうかれば あなたも もうかり、損を すれば あなたも 損を する（わりあいは つぎの 画面で きめる）</div>
+              </div>
+              <div v-if="ng.what === 'trip'" class="lf-negq">{{ ng.ctx.l }}：行く 人で わりかん（2人なら {{ Math.ceil(ng.ctx.cost / 2) }}${U}）・たのしさ+{{ ng.ctx.f }}</div>
+              <div v-if="ng.what === 'hobby'" class="lf-negq">あなたは {{ ng.ctx.cost }}${U}で {{ HOBBIES[ng.ctx.h].e }} {{ HOBBIES[ng.ctx.h].n }}を はじめられる・たのしさ+2</div>
+              <div v-if="ng.what === 'share'" class="lf-negq">あなたも {{ Math.ceil(ng.ctx.price / 2) }}${U}（足りない 分は ローン）で {{ HOUSES[ng.ctx.house].n }}に 住める。家の 値段は 半分ずつ</div>
+              <div class="lf-negq">あなたの お金 {{ fmt(st.P[me].money) }}</div>
+              <div class="btns">
+                <button class="btn pri" @click="replyYes">{{ ngc.yes }}{{ needsSet ? ' ›' : '' }}</button>
+                <button class="btn" @click="sendReply(false)">{{ ngc.no }}</button>
+              </div>
             </template>
-            <template v-else-if="ngc.amts">
-              <div class="lf-negq">{{ ngc.amtQ }}（あなたの お金 {{ fmt(st.P[me].money) }}）</div>
-              <div class="chips"><button v-for="a in amtChoices" :key="a" class="chip" :class="{ on: myReply.amt === a }" @click="myReply.amt = a">{{ a }}${U}</button><span v-if="!amtChoices.length" class="muted small">お金が たりない</span></div>
+            <template v-else>
+              <div class="lf-ask">{{ ngc.yes }}：{{ ng.what === 'loan' ? '金額と 金利を きめてね' : ng.what === 'partner' ? '取り分を きめてね' : '金額を きめてね' }}</div>
+              <template v-if="ng.what === 'loan'">
+                <div class="lf-negq">いくら 貸す？（あなたの お金 {{ fmt(st.P[me].money) }}）</div>
+                <div class="chips"><button v-for="a in amtChoices" :key="a" class="chip" :class="{ on: myReply.amt === a }" @click="myReply.amt = a">{{ a }}${U}</button><span v-if="!amtChoices.length" class="muted small">貸せる お金が ない</span></div>
+              </template>
+              <template v-else-if="ngc.amts">
+                <div class="lf-negq">{{ ngc.amtQ }}（あなたの お金 {{ fmt(st.P[me].money) }}）</div>
+                <div class="chips"><button v-for="a in amtChoices" :key="a" class="chip" :class="{ on: myReply.amt === a }" @click="myReply.amt = a">{{ a }}${U}</button><span v-if="!amtChoices.length" class="muted small">お金が たりない</span></div>
+              </template>
+              <template v-if="ngc.rates">
+                <div class="lf-negq">{{ ng.what === 'loan' ? '金利は？' : 'あなたの 取り分は？（もうけも 損も この ％で わける）' }}</div>
+                <div class="chips"><button v-for="r in RATES" :key="r" class="chip" :class="{ on: myReply.rate === r }" @click="myReply.rate = r">{{ r }}%</button></div>
+                <small v-if="ng.what === 'loan' && myReply.amt" class="muted">給料日 8回で 合計 {{ Math.round(myReply.amt * (1 + myReply.rate / 100)) }}${U} かえって くる</small>
+              </template>
+              <div v-if="ng.what === 'partner' && pInfoB" class="lf-negx">
+                <div>💰 {{ pInfoB.boss }} さんの 会社で <b>100${U} もうかったら</b> → {{ pInfoB.boss }} {{ pInfoB.win[0] }}${U}・あなた {{ pInfoB.win[1] }}${U}</div>
+                <div>💸 <b>50${U} 損したら</b> → {{ pInfoB.boss }} {{ pInfoB.lose[0] }}${U}・あなた {{ pInfoB.lose[1] }}${U} 負担</div>
+                <small>対象：起業・大型契約・売上・社員を やとう・講演・しごとの できごと・チャンスカード。{{ pInfoB.boss }} さんが 転職・引退したら 契約は おわり</small>
+              </div>
+              <div class="btns">
+                <button class="btn pri" :disabled="(ng.what === 'loan' || ngc.amts) && !myReply.amt" @click="sendReply(true)">この 内容で 返事する</button>
+                <button class="btn" @click="myReply.step = 1">‹ もどる</button>
+              </div>
             </template>
-            <template v-if="ngc.rates">
-              <div class="lf-negq">{{ ng.what === 'loan' ? '金利は？' : 'あなたの 取り分は？（もうけも 損も この ％で わける）' }}</div>
-              <div class="chips"><button v-for="r in RATES" :key="r" class="chip" :class="{ on: myReply.rate === r }" @click="myReply.rate = r">{{ r }}%</button></div>
-              <small v-if="ng.what === 'loan' && myReply.amt" class="muted">給料日 8回で 合計 {{ Math.round(myReply.amt * (1 + myReply.rate / 100)) }}${U} かえって くる</small>
-            </template>
-            <div v-if="ng.what === 'partner' && pInfoB" class="lf-negx">
-              <b>🤝 共同経営の しくみ</b>
-              <div>📚 成功率：2人の 学問の 高い ほう（{{ pInfoB.boss }} {{ pInfoB.bossStudy }}・{{ pInfoB.helper }} {{ pInfoB.helpStudy }} → <b>{{ pInfoB.useStudy }}</b>）で 計算</div>
-              <div>🛠️ もうけ：{{ pInfoB.helper }} さんの スキルの 半分（+{{ pInfoB.addSkill }}）を たして 大きく なる</div>
-              <div>💰 {{ pInfoB.boss }} さんの 会社で <b>100${U} もうかったら</b> → {{ pInfoB.boss }} {{ pInfoB.win[0] }}${U}・{{ pInfoB.helper }} {{ pInfoB.win[1] }}${U}</div>
-              <div>💸 <b>50${U} 損したら</b> → {{ pInfoB.boss }} {{ pInfoB.lose[0] }}${U}・{{ pInfoB.helper }} {{ pInfoB.lose[1] }}${U} 負担</div>
-              <small>得を したら いっしょに 得を して、損を したら いっしょに 損を する（取り分 {{ pInfoB.r }}%）。対象：起業・大型契約・売上・社員を やとう・講演・しごとの できごと・チャンスカード。{{ pInfoB.boss }} さんが 転職・引退したら 契約は おわり</small>
-            </div>
-            <div v-if="ng.what === 'trip'" class="lf-negq">{{ ng.ctx.l }}：行く 人で わりかん（2人なら {{ Math.ceil(ng.ctx.cost / 2) }}${U}）・たのしさ+{{ ng.ctx.f }}</div>
-            <div v-if="ng.what === 'hobby'" class="lf-negq">あなたは {{ ng.ctx.cost }}${U}で {{ HOBBIES[ng.ctx.h].e }} {{ HOBBIES[ng.ctx.h].n }}を はじめられる・たのしさ+2</div>
-            <div v-if="ng.what === 'share'" class="lf-negq">あなたも {{ Math.ceil(ng.ctx.price / 2) }}${U}（足りない 分は ローン）で {{ HOUSES[ng.ctx.house].n }}に 住める。家の 値段は 半分ずつ</div>
-            <div class="btns">
-              <button class="btn pri" :disabled="(ng.what === 'loan' || ngc.amts) && !myReply.amt" @click="sendReply(true)">{{ ngc.yes }}</button>
-              <button class="btn" @click="sendReply(false)">{{ ngc.no }}</button>
-            </div>
           </div>
           <div v-else-if="!busy && ng" class="lf-negwait">{{ ng.p === me ? '' : (rp(me) ? '✅ へんじ した。' : '') + ng.p + ' さんが 友だちに 相談中…' }}</div>
           <div v-if="!busy && !pop && st.pend && st.pend.kind !== 'nego' && !(pendMine && hideSheet)" class="lf-sheet">
