@@ -961,7 +961,7 @@
   // 下の バーの ルーレットボタン（本物の ルーレットと 同じ 6色）
   const WHEEL_ICON = `<svg viewBox="-112 -122 224 234" width="100%" height="100%" aria-hidden="true"><circle r="104" fill="#fff"/><path d="M0 0 L0.0 -95.0 A95 95 0 0 1 82.3 -47.5 Z" fill="#ff8a65" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 -47.5 A95 95 0 0 1 82.3 47.5 Z" fill="#ffd54f" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 47.5 A95 95 0 0 1 0.0 95.0 Z" fill="#81c784" stroke="#fff" stroke-width="5"/><path d="M0 0 L0.0 95.0 A95 95 0 0 1 -82.3 47.5 Z" fill="#64b5f6" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 47.5 A95 95 0 0 1 -82.3 -47.5 Z" fill="#ba68c8" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 -47.5 A95 95 0 0 1 -0.0 -95.0 Z" fill="#f06292" stroke="#fff" stroke-width="5"/><circle r="22" fill="#fff"/><path d="M-20 -118 L20 -118 L0 -84 Z" fill="#e2582f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></svg>`;
   const BAND_COLORS = ["#e6f4ff", "#eaf7ea", "#fff6e3", "#f1ecff", "#ffeef2", "#e9f6ef", "#fff9e0", "#fff1d6"];
-  // まちあるきマップ：道は ゆるく くねる（全部の レーンが 同じ ように うねるので ぶつからない）
+  // まちあるきマップ：道は ゆるく くねる（道ごとに ちがう カーブ・近すぎる 所は 押し広げる）
   function makeLayout(ph, vert) {
     const BOARD = BOARDS[ph].nodes, STAGES = BOARDS[ph].stages;
     const MAXLANE = Math.max(...BOARD.map(n => Math.abs(n.lane))), MAXCOL = Math.max(...BOARD.map(n => n.col));
@@ -969,46 +969,71 @@
     // うねり：なめらかな ノイズを 重ねて、まっすぐな 所・大きく 曲がる 所・小きざみに ゆれる 所を まぜる（期ごとに ちがう 形）
     const NR = rng(ph * 131 + 17), NT = Array.from({ length: 512 }, () => NR() * 2 - 1);
     const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10); const a0 = NT[((i % 512) + 512) % 512], a1 = NT[(((i + 1) % 512) + 512) % 512]; return a0 + (a1 - a0) * u; };
-    const WAVE = 150, mid = MAXLANE * GAP + PAD + WAVE;
+    const WAVE = 40, LW = 88, MINSEP = 98, mid = MAXLANE * GAP + PAD + WAVE + LW + 30;
     const AC0 = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
-    // 大きく ゆったりした カーブだけ（ギザギザ しない）。曲がりの 強さと 長さが 場所で かわる
-    const wv = (a, c) => { const x = a / STEP;
-      const amp = 0.4 + 0.6 * (noise(x / 11 + 40) + 1) / 2;
-      return 112 * amp * noise(x / 4.6) + 30 * noise(x / 10 + 300) + laneW(x, (c - mid) / GAP); };
-    const laneW = (x, l) => { const l0 = Math.floor(l), f = l - l0, n = k => 10 * noise(x / 5.5 + 200 + k * 37); return f < 1e-6 ? n(l0) : n(l0) + (n(l0 + 1) - n(l0)) * f; };   // レーンごとの ゆるい ゆれ（分かれ道の 途中は なめらかに つなぐ）
-    const AC = (a, c) => AC0(a, c + wv(a, c));                               // うねりを くわえた 場所
-    const aOf = id => PAD + BOARD[id].col * STEP, cOf = id => mid + BOARD[id].lane * GAP;
+    // ① 地図 全体の ゆったりした うねり（強さも 場所で かわる）
+    const wv = a => { const x = a / STEP, amp = 0.4 + 0.6 * (noise(x / 11 + 40) + 1) / 2; return WAVE * amp * noise(x / 4.6) + 22 * noise(x / 10 + 300); };
+    const AC = (a, c) => AC0(a, c + wv(a));
+    // ② 道ごとに ちがう カーブ：マスごとに よこへ ずらす（レーンごとに べつの ノイズ）→ 近すぎたら 押し広げる
+    const aOf = id => PAD + BOARD[id].col * STEP;
+    const cOff = {};
+    const byCol = {}; BOARD.forEach(n => (byCol[n.col] = byCol[n.col] || []).push(n));
+    for (const col in byCol) {
+      const ns = byCol[col].slice().sort((x, y) => x.lane - y.lane);
+      const c = ns.map(n => mid + n.lane * GAP + LW * noise(n.col / 3.1 + 60 + n.lane * 41.3) * (ns.length > 1 ? 1 : 0.5));
+      for (let it = 0; it < 8; it++) for (let q = 0; q + 1 < ns.length; q++) {
+        const need = MINSEP * Math.max(0.5, (ns[q + 1].lane - ns[q].lane)), d = c[q + 1] - c[q];
+        if (d < need) { c[q] -= (need - d) / 2; c[q + 1] += (need - d) / 2; }
+      }
+      ns.forEach((n, q) => cOff[n.id] = c[q]);
+    }
+    const cOf = id => cOff[id];
     const pos = id => AC(aOf(id), cOf(id));
     const along = PAD * 2 + MAXCOL * STEP, across = mid * 2;
     const W = vert ? across : along, H = vert ? along : across;
     const r2 = v => Math.round(v * 10) / 10;
     const toD = pts => pts.map((p, i) => (i ? "L" : "M") + r2(p.x) + "," + r2(p.y)).join("");
-    const ease = t => t * t * (3 - 2 * t);
-    // 2つの マスを つなぐ 道の 点（分かれ道は S字に なめらかに）
-    const curve = (a1, c1, a2, c2, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return AC(a1 + (a2 - a1) * t, c1 + (c2 - c1) * ease(t)); });
+    // 前後の マスも 見て なめらかに つなぐ（エルミート曲線）。分かれ道・合流の 根もとは まっすぐ 出て ふわっと 広がる
+    const prevs = {}; BOARD.forEach(n => n.next.forEach(m => (prevs[m] = prevs[m] || []).push(n.id)));
+    const pick = (ids, lane) => !ids || !ids.length ? null : ids.find(x => BOARD[x].lane === lane) ?? ids[0];
+    const edgeCurve = (a, b, n = 16) => {
+      const a1 = aOf(a), a2 = aOf(b), c1 = cOf(a), c2 = cOf(b);
+      const p0 = pick(prevs[a], BOARD[a].lane), p3 = pick(BOARD[b].next, BOARD[b].lane);
+      let m1 = p0 != null ? (c2 - cOf(p0)) / 2 : c2 - c1, m2 = p3 != null ? (cOf(p3) - c1) / 2 : c2 - c1;
+      if (BOARD[a].next.length > 1) m1 = 0;                    // 分かれ道の 根もと
+      if ((prevs[b] || []).length > 1) m2 = 0;                 // 合流の 根もと
+      if (BOARD[a].lane !== BOARD[b].lane) { m1 *= 0.3; m2 *= 0.3; }
+      return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, t2 = t * t, t3 = t2 * t;
+        const c = (2 * t3 - 3 * t2 + 1) * c1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * c2 + (t3 - t2) * m2;
+        return AC(a1 + (a2 - a1) * t, c); });
+    };
+    const ptAt = (P, t) => { const f = t * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), u = f - i, p = { x: P[i].x + (P[i + 1].x - P[i].x) * u, y: P[i].y + (P[i + 1].y - P[i].y) * u }; return { ...p, ang: Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x) * 180 / Math.PI }; };
     // ステージの 帯（まちの 区）
     const bands = STAGES.map(([id, l], k) => {
       const a0 = aOf(id) - STEP / 2, a1 = k + 1 < STAGES.length ? aOf(STAGES[k + 1][0]) - STEP / 2 : along;
       const r = vert ? { left: 0, top: a0, width: W, height: a1 - a0 } : { left: a0, top: 0, width: a1 - a0, height: H };
       return { l, c: BAND_COLORS[k % BAND_COLORS.length], a0, s: Object.fromEntries(Object.entries(r).map(([k2, v]) => [k2, v + "px"])) };
     });
-    // 道：同じ レーン・分かれ道は くねる 車道。コースを またぐ「わき道」は 点線＋ 橋
-    const E = BOARD.flatMap(n => n.next.map(m => ({ a: n.id, b: m, a1: aOf(n.id), c1: cOf(n.id), a2: aOf(m), c2: cOf(m) })));
-    const roadAt = (a, c) => E.some(e => Math.abs(e.c1 - c) < 1 && Math.abs(e.c2 - c) < 1 && Math.min(e.a1, e.a2) < a && Math.max(e.a1, e.a2) > a);
-    const lanesBetween = (c1, c2) => { const out = []; for (let L = -MAXLANE; L <= MAXLANE + 1e-6; L += 0.5) { const c = mid + L * GAP; if (c > Math.min(c1, c2) + 1 && c < Math.max(c1, c2) - 1) out.push(c); } return out; };
+    // 道：くねる 車道。コースを またぐ「わき道」は 点線＋ 橋
+    const E = BOARD.flatMap(n => n.next.map(m => ({ a: n.id, b: m, l1: n.lane, l2: BOARD[m].lane, a1: aOf(n.id), a2: aOf(m) })));
+    const laneRoad = (a, L) => E.find(e => e.l1 === L && e.l2 === L && e.a1 < a && e.a2 > a);
+    const lanesBetween = (l1, l2) => { const out = []; for (let L = -MAXLANE; L <= MAXLANE + 1e-6; L += 0.5) if (L > Math.min(l1, l2) + 1e-6 && L < Math.max(l1, l2) - 1e-6) out.push(L); return out; };
+    const crossing = e => e.l1 !== e.l2 && lanesBetween(e.l1, e.l2).some(L => laneRoad(e.a1 + (e.a2 - e.a1) * Math.abs((L - e.l1) / (e.l2 - e.l1)), L));
     const roads = [], paths = [], bridges = [], edgePts = {};
+    for (const e of E) if (!crossing(e)) { const P = edgeCurve(e.a, e.b); edgePts[e.a + ">" + e.b] = P; roads.push(toD(P)); }
+    const onLane = (am, L, fb) => { const e = laneRoad(am, L); return e ? ptAt(edgePts[e.a + ">" + e.b], (am - e.a1) / (e.a2 - e.a1)) : fb; };
     let k = 0;
-    for (const e of E) {
-      const crosses = Math.abs(e.c2 - e.c1) > 1 && lanesBetween(e.c1, e.c2).some(c => roadAt(e.a1 + (e.a2 - e.a1) * Math.abs((c - e.c1) / (e.c2 - e.c1)), c));
-      if (!crosses) { const P = curve(e.a1, e.c1, e.a2, e.c2); edgePts[e.a + ">" + e.b] = P; roads.push(toD(P)); continue; }
+    for (const e of E) if (crossing(e)) {
       // マスの すきま（列と 列の あいだ）を 通る わき道
       const am = e.a1 + STEP / 2 + ((k++ % 3) - 1) * 8;
-      const P = [...curve(e.a1, e.c1, am, e.c1, 4), ...curve(am, e.c1, am, e.c2, 8).slice(1), ...curve(am, e.c2, e.a2, e.c2, 4).slice(1)];
+      const m1 = onLane(am, e.l1, AC(am, cOf(e.a))), m2 = onLane(am, e.l2, AC(am, cOf(e.b)));
+      const P = [pos(e.a), { x: m1.x, y: m1.y }, { x: m2.x, y: m2.y }, pos(e.b)];
       edgePts[e.a + ">" + e.b] = P;
       paths.push(toD(P));
-      for (const c of lanesBetween(e.c1, e.c2)) if (roadAt(am, c)) {
-        const p = AC(am, c), q = AC(am + 4, c), ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
-        bridges.push({ ...p, rot: r2(ang + 90) });
+      for (const L of lanesBetween(e.l1, e.l2)) if (laneRoad(am, L)) {
+        const tt = (L - e.l1) / (e.l2 - e.l1), q = { x: m1.x + (m2.x - m1.x) * tt, y: m1.y + (m2.y - m1.y) * tt };
+        const rp = onLane(am, L, null);
+        bridges.push({ ...q, rot: r2((rp ? rp.ang : (vert ? 90 : 0)) + 90) });
       }
     }
     // 区の さかいめを 流れる 川（1つ おき）＋ 道が 川を わたる ところに 橋の 手すり
@@ -1018,12 +1043,7 @@
       const a = b.a0, pts = [];
       for (let c = -40; c <= across + 40; c += 20) pts.push(AC0(a + 16 * noise(c / 90 + i * 37) + 6 * noise(c / 30 + i * 11), c));
       rivers.push(toD(pts));
-      for (const e of E) if (e.a1 < a && e.a2 > a) {
-        const t = (a - e.a1) / (e.a2 - e.a1), c = e.c1 + (e.c2 - e.c1) * ease(t);
-        const p = AC(a, c), q = AC(a + 4, c + (e.c2 - e.c1) * (ease(Math.min(1, t + 4 / (e.a2 - e.a1))) - ease(t)));
-        const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
-        rails.push({ ...p, rot: r2(ang) });
-      }
+      for (const e of E) if (e.a1 < a && e.a2 > a && !crossing(e)) { const p = ptAt(edgePts[e.a + ">" + e.b], (a - e.a1) / (e.a2 - e.a1)); rails.push({ x: p.x, y: p.y, rot: r2(p.ang) }); }
     });
     // コースの 横の かざり
     const decor = [], pts = BOARD.map(nd => pos(nd.id)), r = rng(20261204);
