@@ -950,7 +950,7 @@
 
   // ---------------------------------------------------------------- 画面
   // 横長の 画面では 左→右、スマホを 縦に 持つと 上→下 に すすむ（同じ 盤を 回して つかう）
-  const SQ = 76, STEP = 112, GAP = 118, PAD = 90;
+  const SQ = 76, STEP = 112, GAP = 165, PAD = 90;
   const CAT = { money: "m", allget: "m", allpay: "m", retire: "m", freework: "m", invest: "m",
                 quiz: "s", study: "s", juku: "s", skill: "s", cert: "s",
                 fun: "f", hobby: "f", hbonus: "f", casino: "f", lottery: "f", horse: "f",
@@ -969,18 +969,19 @@
     // うねり：なめらかな ノイズを 重ねて、まっすぐな 所・大きく 曲がる 所・小きざみに ゆれる 所を まぜる（期ごとに ちがう 形）
     const NR = rng(ph * 131 + 17), NT = Array.from({ length: 512 }, () => NR() * 2 - 1);
     const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10); const a0 = NT[((i % 512) + 512) % 512], a1 = NT[(((i + 1) % 512) + 512) % 512]; return a0 + (a1 - a0) * u; };
-    const WAVE = 40, LW = 88, MINSEP = 98, mid = MAXLANE * GAP + PAD + WAVE + LW + 30;
+    const WAVE = 36, LW = 34, MINSEP = 110, OUT = 190, mid = MAXLANE * GAP + PAD + WAVE + LW + OUT;
     const AC0 = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
-    // ① 地図 全体の ゆったりした うねり（強さも 場所で かわる）
-    const wv = a => { const x = a / STEP, amp = 0.4 + 0.6 * (noise(x / 11 + 40) + 1) / 2; return WAVE * amp * noise(x / 4.6) + 22 * noise(x / 10 + 300); };
+    const AL = p => vert ? p.y : p.x, CR = p => vert ? p.x : p.y;            // 画面の 点 → すすむ 方向・よこ方向
+    // ① 地図 全体の ゆったりした うねり
+    const wv = a => { const x = a / STEP, amp = 0.4 + 0.6 * (noise(x / 11 + 40) + 1) / 2; return WAVE * amp * noise(x / 4.6) + 16 * noise(x / 10 + 300); };
     const AC = (a, c) => AC0(a, c + wv(a));
-    // ② 道ごとに ちがう カーブ：マスごとに よこへ ずらす（レーンごとに べつの ノイズ）→ 近すぎたら 押し広げる
+    // ② 目じるしの 位置（マスの 列・レーン）。レーンごとに 少し ずらして、近すぎたら 押し広げる
     const aOf = id => PAD + BOARD[id].col * STEP;
     const cOff = {};
     const byCol = {}; BOARD.forEach(n => (byCol[n.col] = byCol[n.col] || []).push(n));
     for (const col in byCol) {
       const ns = byCol[col].slice().sort((x, y) => x.lane - y.lane);
-      const c = ns.map(n => mid + n.lane * GAP + LW * noise(n.col / 3.1 + 60 + n.lane * 41.3) * (ns.length > 1 ? 1 : 0.5));
+      const c = ns.map(n => mid + n.lane * GAP + LW * noise(n.col / 3.1 + 60 + n.lane * 41.3));
       for (let it = 0; it < 8; it++) for (let q = 0; q + 1 < ns.length; q++) {
         const need = MINSEP * Math.max(0.5, (ns[q + 1].lane - ns[q].lane)), d = c[q + 1] - c[q];
         if (d < need) { c[q] -= (need - d) / 2; c[q + 1] += (need - d) / 2; }
@@ -988,26 +989,78 @@
       ns.forEach((n, q) => cOff[n.id] = c[q]);
     }
     const cOf = id => cOff[id];
-    const pos = id => AC(aOf(id), cOf(id));
+    // となりの 道までの あき（よこに ふくらんで いい はば）
+    const roomOf = id => { const n = BOARD[id], ns = byCol[n.col], c = cOf(id); let up = OUT + 20, dn = OUT + 20;
+      for (const o of ns) if (o.id !== id) { const d = cOf(o.id) - c; if (d > 0) up = Math.min(up, d / 2 - 46); else dn = Math.min(dn, -d / 2 - 46); }
+      return { up: Math.max(4, up), dn: Math.max(4, dn) }; };
     const along = PAD * 2 + MAXCOL * STEP, across = mid * 2;
     const W = vert ? across : along, H = vert ? along : across;
     const r2 = v => Math.round(v * 10) / 10;
     const toD = pts => pts.map((p, i) => (i ? "L" : "M") + r2(p.x) + "," + r2(p.y)).join("");
-    // 前後の マスも 見て なめらかに つなぐ（エルミート曲線）。分かれ道・合流の 根もとは まっすぐ 出て ふわっと 広がる
     const prevs = {}; BOARD.forEach(n => n.next.forEach(m => (prevs[m] = prevs[m] || []).push(n.id)));
     const pick = (ids, lane) => !ids || !ids.length ? null : ids.find(x => BOARD[x].lane === lane) ?? ids[0];
-    const edgeCurve = (a, b, n = 16) => {
+    // 目じるしどうしを なめらかに つなぐ（a, c の 点の ならび）。分かれ道・合流の 根もとは まっすぐ 出て ふわっと 広がる
+    const hermite = (a, b, n = 16) => {
       const a1 = aOf(a), a2 = aOf(b), c1 = cOf(a), c2 = cOf(b);
       const p0 = pick(prevs[a], BOARD[a].lane), p3 = pick(BOARD[b].next, BOARD[b].lane);
       let m1 = p0 != null ? (c2 - cOf(p0)) / 2 : c2 - c1, m2 = p3 != null ? (cOf(p3) - c1) / 2 : c2 - c1;
-      if (BOARD[a].next.length > 1) m1 = 0;                    // 分かれ道の 根もと
-      if ((prevs[b] || []).length > 1) m2 = 0;                 // 合流の 根もと
+      if (BOARD[a].next.length > 1) m1 = 0;
+      if ((prevs[b] || []).length > 1) m2 = 0;
       if (BOARD[a].lane !== BOARD[b].lane) { m1 *= 0.3; m2 *= 0.3; }
       return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, t2 = t * t, t3 = t2 * t;
-        const c = (2 * t3 - 3 * t2 + 1) * c1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * c2 + (t3 - t2) * m2;
-        return AC(a1 + (a2 - a1) * t, c); });
+        return { a: a1 + (a2 - a1) * t, c: (2 * t3 - 3 * t2 + 1) * c1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * c2 + (t3 - t2) * m2 }; });
     };
-    const ptAt = (P, t) => { const f = t * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), u = f - i, p = { x: P[i].x + (P[i + 1].x - P[i].x) * u, y: P[i].y + (P[i + 1].y - P[i].y) * u }; return { ...p, ang: Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x) * 180 / Math.PI }; };
+    const toXY = q => AC(q.a, q.c);
+    // ③ 一本道の 区間（チェーン）ごとに「性格」を きめて 不規則に くねらせ、マスは 道の 長さに そって 置きなおす
+    const nodePos = {}, edgePts = {};
+    const chainNext = id => { const n = BOARD[id]; if (n.next.length !== 1) return null; const m = n.next[0]; return BOARD[m].lane === n.lane && (prevs[m] || []).length === 1 ? m : null; };
+    const inChain = new Set();
+    const STYLES = ["straight", "wave", "wiggle", "bump", "wave", "bulge", "wiggle", "bump"];
+    for (const n of BOARD) {
+      const pv = (prevs[n.id] || []).length === 1 ? prevs[n.id][0] : null;
+      if (pv != null && chainNext(pv) === n.id) continue;                 // チェーンの 先頭だけ から 歩く
+      const ids = [n.id]; let x = n.id; while ((x = chainNext(x)) != null) ids.push(x);
+      const k = ids.length - 1; if (k < 3) continue;
+      // 長い 区間は いくつかに 分けて、区切りごとに 性格を かえる
+      const parts = []; for (let s0 = 0; s0 < k;) { const R = rng(ph * 977 + ids[s0] * 31); const len = Math.min(k - s0, 3 + Math.floor(R() * 6)); parts.push([s0, s0 + (k - s0 - len < 3 ? k - s0 : len)]); s0 = parts[parts.length - 1][1]; }
+      for (const [s0, s1] of parts) {
+        const seg = ids.slice(s0, s1 + 1), kk = seg.length - 1;
+        if (kk < 2) { for (let q = 0; q < kk; q++) { const P = hermite(seg[q], seg[q + 1]).map(toXY); edgePts[seg[q] + ">" + seg[q + 1]] = P; } continue; }
+        const R = rng(ph * 7919 + seg[0] * 131);
+        const style = STYLES[Math.floor(R() * STYLES.length)], side = R() < 0.5 ? -1 : 1, ph0 = R() * 100;
+        const base = []; for (let q = 0; q < kk; q++) { const h = hermite(seg[q], seg[q + 1], 24); base.push(...(q ? h.slice(1) : h)); }
+        const rooms = seg.map(roomOf);
+        const N = base.length - 1;
+        const disp = (u) => {                                              // u: 0..1（区間の 中の 位置）→ よこの ずれ
+          const env = Math.pow(Math.sin(Math.PI * u), 0.6);
+          switch (style) {
+            case "straight": return env * 8 * noise(u * 3 + ph0);
+            case "wave": return env * 105 * noise(u * (1.2 + kk / 3) + ph0);
+            case "wiggle": return env * (30 * Math.sin(u * Math.PI * kk * (1.1 + R.k)) + 30 * noise(u * 2 + ph0));
+            case "bump": { const w = 0.12 + 0.1 * R.k, c0 = 0.3 + 0.4 * R.k2, t = 1 / (1 + Math.exp(-(u - (c0 - w)) * 28)) - 1 / (1 + Math.exp(-(u - (c0 + w)) * 28)); return side * 135 * t + env * 10 * noise(u * 5 + ph0); }
+            case "bulge": return side * 160 * Math.pow(Math.sin(Math.PI * u), 1.6) + env * 14 * noise(u * 4 + ph0);
+          }
+          return 0;
+        };
+        R.k = R(); R.k2 = R();
+        const pts = base.map((q, i) => {
+          const u = i / N, f = u * kk, j = Math.min(kk - 1, Math.floor(f)), t = f - j;
+          const up = rooms[j].up + (rooms[j + 1].up - rooms[j].up) * t, dn = rooms[j].dn + (rooms[j + 1].dn - rooms[j].dn) * t;
+          let d = disp(u); d = d > 0 ? up * Math.tanh(d / up) : -dn * Math.tanh(-d / dn);
+          return toXY({ a: q.a, c: q.c + d });
+        });
+        // 道の 長さに そって マスを 等間かくに
+        const L = [0]; for (let i = 1; i < pts.length; i++) L.push(L[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+        const at = s => { let i = 1; while (i < pts.length - 1 && L[i] < s) i++; const f = L[i] > L[i - 1] ? (s - L[i - 1]) / (L[i] - L[i - 1]) : 0; return { i, p: { x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f } }; };
+        const tot = L[L.length - 1], marks = seg.map((_, q) => at(tot * q / kk));
+        seg.forEach((id, q) => { if (q > 0 && q < kk) { nodePos[id] = marks[q].p; inChain.add(id); } });
+        for (let q = 0; q < kk; q++) {
+          const A = marks[q], B = marks[q + 1];
+          edgePts[seg[q] + ">" + seg[q + 1]] = [q ? A.p : pts[0], ...pts.slice(A.i, B.i), q + 1 < kk ? B.p : pts[pts.length - 1]];
+        }
+      }
+    }
+    const pos = id => nodePos[id] || toXY({ a: aOf(id), c: cOf(id) });
     // ステージの 帯（まちの 区）
     const bands = STAGES.map(([id, l], k) => {
       const a0 = aOf(id) - STEP / 2, a1 = k + 1 < STAGES.length ? aOf(STAGES[k + 1][0]) - STEP / 2 : along;
@@ -1019,40 +1072,45 @@
     const laneRoad = (a, L) => E.find(e => e.l1 === L && e.l2 === L && e.a1 < a && e.a2 > a);
     const lanesBetween = (l1, l2) => { const out = []; for (let L = -MAXLANE; L <= MAXLANE + 1e-6; L += 0.5) if (L > Math.min(l1, l2) + 1e-6 && L < Math.max(l1, l2) - 1e-6) out.push(L); return out; };
     const crossing = e => e.l1 !== e.l2 && lanesBetween(e.l1, e.l2).some(L => laneRoad(e.a1 + (e.a2 - e.a1) * Math.abs((L - e.l1) / (e.l2 - e.l1)), L));
-    const roads = [], paths = [], bridges = [], edgePts = {};
-    for (const e of E) if (!crossing(e)) { const P = edgeCurve(e.a, e.b); edgePts[e.a + ">" + e.b] = P; roads.push(toD(P)); }
-    const onLane = (am, L, fb) => { const e = laneRoad(am, L); return e ? ptAt(edgePts[e.a + ">" + e.b], (am - e.a1) / (e.a2 - e.a1)) : fb; };
+    const roads = [], paths = [], bridges = [];
+    for (const e of E) if (!crossing(e)) { const key = e.a + ">" + e.b; const P = edgePts[key] || (edgePts[key] = hermite(e.a, e.b).map(toXY)); roads.push(toD(P)); }
+    // ある レーンの 道で、すすむ 方向の 位置が am の 点（と 向き）
+    const onLane = (am, L) => { let best = null;
+      for (const e of E) if (e.l1 === L && e.l2 === L && !crossing(e)) { const P = edgePts[e.a + ">" + e.b]; for (let i = 0; i + 1 < P.length; i++) { const u = AL(P[i]) - am, v = AL(P[i + 1]) - am; if (u * v <= 0) { const f = u === v ? 0 : u / (u - v); const p = { x: P[i].x + (P[i + 1].x - P[i].x) * f, y: P[i].y + (P[i + 1].y - P[i].y) * f, ang: Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x) * 180 / Math.PI }; if (!best) best = p; } } }
+      return best; };
     let k = 0;
     for (const e of E) if (crossing(e)) {
       // マスの すきま（列と 列の あいだ）を 通る わき道
-      const am = e.a1 + STEP / 2 + ((k++ % 3) - 1) * 8;
-      const m1 = onLane(am, e.l1, AC(am, cOf(e.a))), m2 = onLane(am, e.l2, AC(am, cOf(e.b)));
-      const P = [pos(e.a), { x: m1.x, y: m1.y }, { x: m2.x, y: m2.y }, pos(e.b)];
+      const pa = pos(e.a), pb = pos(e.b), am = (AL(pa) + AL(pb)) / 2 + ((k++ % 3) - 1) * 8;
+      const m1 = onLane(am, e.l1) || AC(am, cOf(e.a)), m2 = onLane(am, e.l2) || AC(am, cOf(e.b));
+      const P = [pa, { x: m1.x, y: m1.y }, { x: m2.x, y: m2.y }, pb];
       edgePts[e.a + ">" + e.b] = P;
       paths.push(toD(P));
-      for (const L of lanesBetween(e.l1, e.l2)) if (laneRoad(am, L)) {
-        const tt = (L - e.l1) / (e.l2 - e.l1), q = { x: m1.x + (m2.x - m1.x) * tt, y: m1.y + (m2.y - m1.y) * tt };
-        const rp = onLane(am, L, null);
-        bridges.push({ ...q, rot: r2((rp ? rp.ang : (vert ? 90 : 0)) + 90) });
-      }
+      for (const L of lanesBetween(e.l1, e.l2)) { const rp = onLane(am, L); if (!rp) continue;
+        const tt = (CR(rp) - CR(m1)) / ((CR(m2) - CR(m1)) || 1), q = { x: m1.x + (m2.x - m1.x) * tt, y: m1.y + (m2.y - m1.y) * tt };
+        bridges.push({ ...q, rot: r2(rp.ang + 90) }); }
     }
     // 区の さかいめを 流れる 川（1つ おき）＋ 道が 川を わたる ところに 橋の 手すり
     const rivers = [], rails = [];
     bands.forEach((b, i) => {
       if (i === 0 || i % 2) return;
-      const a = b.a0, pts = [];
-      for (let c = -40; c <= across + 40; c += 20) pts.push(AC0(a + 16 * noise(c / 90 + i * 37) + 6 * noise(c / 30 + i * 11), c));
+      const riverA = c => b.a0 + 16 * noise(c / 90 + i * 37) + 6 * noise(c / 30 + i * 11), pts = [];
+      for (let c = -40; c <= across + 40; c += 20) pts.push(AC0(riverA(c), c));
       rivers.push(toD(pts));
-      for (const e of E) if (e.a1 < a && e.a2 > a && !crossing(e)) { const p = ptAt(edgePts[e.a + ">" + e.b], (a - e.a1) / (e.a2 - e.a1)); rails.push({ x: p.x, y: p.y, rot: r2(p.ang) }); }
+      for (const e of E) if (!crossing(e)) { const P = edgePts[e.a + ">" + e.b];
+        for (let j = 0; j + 1 < P.length; j++) { const u = AL(P[j]) - riverA(CR(P[j])), v = AL(P[j + 1]) - riverA(CR(P[j + 1]));
+          if (u * v <= 0 && u !== v) { const f = u / (u - v); rails.push({ x: r2(P[j].x + (P[j + 1].x - P[j].x) * f), y: r2(P[j].y + (P[j + 1].y - P[j].y) * f), rot: r2(Math.atan2(P[j + 1].y - P[j].y, P[j + 1].x - P[j].x) * 180 / Math.PI) }); break; } } }
     });
     // コースの 横の かざり
+    const allPts = Object.values(edgePts).flat();
+    const nearRoad = (q, d) => allPts.some(o => Math.abs(o.x - q.x) < d && Math.abs(o.y - q.y) < d && Math.hypot(o.x - q.x, o.y - q.y) < d);
     const decor = [], pts = BOARD.map(nd => pos(nd.id)), r = rng(20261204);
     BOARD.forEach((nd, i) => {
       if (i % 2 || r() < 0.35) return;
       const th = [0, 0, DECOR_THEMES[stageAt(nd.id)[2]] || DECOR_THEMES.park];
       for (const dc of r() < 0.5 ? [-1, 1] : [1, -1]) {
         const q = AC(aOf(nd.id) + (r() - 0.5) * 16, cOf(nd.id) + dc * (SQ / 2 + 30));
-        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || pts.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
+        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || nearRoad(q, 40) || pts.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
         decor.push({ ...q, a: th[2][Math.floor(r() * th[2].length)] }); break;
       }
     });
@@ -1060,7 +1118,7 @@
     const trees = [], rt = rng(7 + ph);
     for (let i = 0; i < Math.round(W * H / 26000); i++) {
       const x = 16 + rt() * (W - 32), y = 16 + rt() * (H - 32);
-      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || E.some(e => { const P = edgePts[e.a + ">" + e.b]; return P && P.some(o => Math.hypot(o.x - x, o.y - y) < 34); }) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
+      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || nearRoad({ x, y }, 34) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
       if (!near) trees.push({ x: r2(x), y: r2(y), s: r2(0.8 + rt() * 0.5), c: ["#76c062", "#6ab45a", "#86cc6c"][i % 3] });
     }
     const along2 = (from, to) => edgePts[from + ">" + to] || (edgePts[to + ">" + from] ? edgePts[to + ">" + from].slice().reverse() : [pos(from), pos(to)]);
@@ -1761,7 +1819,7 @@
       </div>`,
     },
   };
-  return { life, test: { lifeState, BOARDS, saveOf, PHASES, SETUP_Q, SETUP_FOR } };
+  return { life, test: { lifeState, BOARDS, saveOf, PHASES, SETUP_Q, SETUP_FOR, layoutFor } };
   }
   // パックを 登録すると ONLINE_GAMES に ゲームが ふえる
   window.LIFE_ENGINE = {
