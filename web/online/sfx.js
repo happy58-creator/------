@@ -7,9 +7,17 @@
   let on = true, bgmOn = true;
   try { on = localStorage.getItem("sfx-on") !== "0"; bgmOn = localStorage.getItem("bgm-on") !== "0"; } catch (e) {}
   // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
-  const BGM_VOL = 0.007;
-  let bgm = null, want = false, duck = 0;
-  const bgmEl = () => { if (!bgm) { bgm = new Audio("bgm_walk.mp3"); bgm.loop = true; bgm.volume = BGM_VOL; bgm.preload = "auto"; } return bgm; };
+  // iPhone・iPad は <audio> の 音量を 変えられないので、Web Audio の ゲインで 大きさを きめる
+  const BGM_VOL = 0.02, JINGLE_VOL = 0.45;
+  let bgm = null, bgmGain = null, want = false, duck = 0;
+  const route = (el, vol) => {           // 音声ファイルを ゲインに つなぐ（つなげない ときは el.volume）
+    const c = ensure();
+    if (!c) { el.volume = vol; return null; }
+    try { const src = c.createMediaElementSource(el), g = c.createGain(); g.gain.value = vol; src.connect(g); g.connect(c.destination); el.volume = 1; return g; }
+    catch (e) { el.volume = vol; return null; }
+  };
+  const setBgmVol = v => { if (bgmGain) bgmGain.gain.value = v; else if (bgm) bgm.volume = v; };
+  const bgmEl = () => { if (!bgm) { bgm = new Audio("bgm_walk.mp3"); bgm.loop = true; bgm.preload = "auto"; bgmGain = route(bgm, BGM_VOL); } return bgm; };
   const bgmPlay = () => { if (want && bgmOn && !document.hidden) { const b = bgmEl(); if (b.paused) b.play().catch(() => {}); } };
   function ensure() {
     if (ctx) return ctx;
@@ -90,9 +98,10 @@
     jingle() {
       if (!bgmOn && !on) return;
       try {
-        const j = new Audio("bgm_goal.mp3"); j.volume = 0.45;
-        const id = ++duck; if (bgm) bgm.volume = 0.002;
-        const back = () => { if (bgm && duck === id) bgm.volume = BGM_VOL; };
+        const j = new Audio("bgm_goal.mp3"); route(j, JINGLE_VOL);
+        const c = ensure(); if (c && c.state === "suspended") c.resume();
+        const id = ++duck; setBgmVol(BGM_VOL * 0.2);
+        const back = () => { if (duck === id) setBgmVol(BGM_VOL); };
         j.addEventListener("ended", back); setTimeout(back, 8000);
         j.play().catch(back);
       } catch (e) {}
