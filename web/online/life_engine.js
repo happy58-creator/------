@@ -961,49 +961,83 @@
   // 下の バーの ルーレットボタン（本物の ルーレットと 同じ 6色）
   const WHEEL_ICON = `<svg viewBox="-112 -122 224 234" width="100%" height="100%" aria-hidden="true"><circle r="104" fill="#fff"/><path d="M0 0 L0.0 -95.0 A95 95 0 0 1 82.3 -47.5 Z" fill="#ff8a65" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 -47.5 A95 95 0 0 1 82.3 47.5 Z" fill="#ffd54f" stroke="#fff" stroke-width="5"/><path d="M0 0 L82.3 47.5 A95 95 0 0 1 0.0 95.0 Z" fill="#81c784" stroke="#fff" stroke-width="5"/><path d="M0 0 L0.0 95.0 A95 95 0 0 1 -82.3 47.5 Z" fill="#64b5f6" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 47.5 A95 95 0 0 1 -82.3 -47.5 Z" fill="#ba68c8" stroke="#fff" stroke-width="5"/><path d="M0 0 L-82.3 -47.5 A95 95 0 0 1 -0.0 -95.0 Z" fill="#f06292" stroke="#fff" stroke-width="5"/><circle r="22" fill="#fff"/><path d="M-20 -118 L20 -118 L0 -84 Z" fill="#e2582f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></svg>`;
   const BAND_COLORS = ["#e6f4ff", "#eaf7ea", "#fff6e3", "#f1ecff", "#ffeef2", "#e9f6ef", "#fff9e0", "#fff1d6"];
+  // まちあるきマップ：道は ゆるく くねる（全部の レーンが 同じ ように うねるので ぶつからない）
   function makeLayout(ph, vert) {
     const BOARD = BOARDS[ph].nodes, STAGES = BOARDS[ph].stages;
     const MAXLANE = Math.max(...BOARD.map(n => Math.abs(n.lane))), MAXCOL = Math.max(...BOARD.map(n => n.col));
     const stageAt = id => { let t = STAGES[0]; for (const x of STAGES) if (id >= x[0]) t = x; return t; };
-    const mid = MAXLANE * GAP + PAD;
-    const AC = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
+    const WAVE = 30, mid = MAXLANE * GAP + PAD + WAVE;
+    const AC0 = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
+    const wv = a => WAVE * Math.sin(a / STEP * 0.52 + 0.6);
+    const AC = (a, c) => AC0(a, c + wv(a));                                  // うねりを くわえた 場所
     const aOf = id => PAD + BOARD[id].col * STEP, cOf = id => mid + BOARD[id].lane * GAP;
     const pos = id => AC(aOf(id), cOf(id));
     const along = PAD * 2 + MAXCOL * STEP, across = mid * 2;
     const W = vert ? across : along, H = vert ? along : across;
-    // ステージの 帯
+    const r2 = v => Math.round(v * 10) / 10;
+    const toD = pts => pts.map((p, i) => (i ? "L" : "M") + r2(p.x) + "," + r2(p.y)).join("");
+    const ease = t => t * t * (3 - 2 * t);
+    // 2つの マスを つなぐ 道の 点（分かれ道は S字に なめらかに）
+    const curve = (a1, c1, a2, c2, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return AC(a1 + (a2 - a1) * t, c1 + (c2 - c1) * ease(t)); });
+    // ステージの 帯（まちの 区）
     const bands = STAGES.map(([id, l], k) => {
       const a0 = aOf(id) - STEP / 2, a1 = k + 1 < STAGES.length ? aOf(STAGES[k + 1][0]) - STEP / 2 : along;
       const r = vert ? { left: 0, top: a0, width: W, height: a1 - a0 } : { left: a0, top: 0, width: a1 - a0, height: H };
-      return { l, c: BAND_COLORS[k % BAND_COLORS.length], s: Object.fromEntries(Object.entries(r).map(([k2, v]) => [k2, v + "px"])) };
+      return { l, c: BAND_COLORS[k % BAND_COLORS.length], a0, s: Object.fromEntries(Object.entries(r).map(([k2, v]) => [k2, v + "px"])) };
     });
-    // 道：同じ レーンを つなぐ 道・分かれ道の ななめの 道・コースを またぐ「わき道」（点線）＋ 交わる ところに 小さな 橋
+    // 道：同じ レーン・分かれ道は くねる 車道。コースを またぐ「わき道」は 点線＋ 橋
     const E = BOARD.flatMap(n => n.next.map(m => ({ a: n.id, b: m, a1: aOf(n.id), c1: cOf(n.id), a2: aOf(m), c2: cOf(m) })));
     const roadAt = (a, c) => E.some(e => Math.abs(e.c1 - c) < 1 && Math.abs(e.c2 - c) < 1 && Math.min(e.a1, e.a2) < a && Math.max(e.a1, e.a2) > a);
     const lanesBetween = (c1, c2) => { const out = []; for (let L = -MAXLANE; L <= MAXLANE + 1e-6; L += 0.5) { const c = mid + L * GAP; if (c > Math.min(c1, c2) + 1 && c < Math.max(c1, c2) - 1) out.push(c); } return out; };
-    const roads = [], paths = [], bridges = [];
+    const roads = [], paths = [], bridges = [], edgePts = {};
     let k = 0;
     for (const e of E) {
       const crosses = Math.abs(e.c2 - e.c1) > 1 && lanesBetween(e.c1, e.c2).some(c => roadAt(e.a1 + (e.a2 - e.a1) * Math.abs((c - e.c1) / (e.c2 - e.c1)), c));
-      if (!crosses) { const p = AC(e.a1, e.c1), q = AC(e.a2, e.c2); roads.push({ x1: p.x, y1: p.y, x2: q.x, y2: q.y }); continue; }
+      if (!crosses) { const P = curve(e.a1, e.c1, e.a2, e.c2); edgePts[e.a + ">" + e.b] = P; roads.push(toD(P)); continue; }
       // マスの すきま（列と 列の あいだ）を 通る わき道
       const am = e.a1 + STEP / 2 + ((k++ % 3) - 1) * 8;
-      const pts = [AC(e.a1, e.c1), AC(am, e.c1), AC(am, e.c2), AC(e.a2, e.c2)];
-      paths.push(pts.map(p => `${p.x},${p.y}`).join(" "));
-      for (const c of lanesBetween(e.c1, e.c2)) if (roadAt(am, c)) bridges.push({ ...AC(am, c), rot: vert ? 90 : 0 });
+      const P = [...curve(e.a1, e.c1, am, e.c1, 4), ...curve(am, e.c1, am, e.c2, 8).slice(1), ...curve(am, e.c2, e.a2, e.c2, 4).slice(1)];
+      edgePts[e.a + ">" + e.b] = P;
+      paths.push(toD(P));
+      for (const c of lanesBetween(e.c1, e.c2)) if (roadAt(am, c)) {
+        const p = AC(am, c), q = AC(am + 4, c), ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+        bridges.push({ ...p, rot: r2(ang + 90) });
+      }
     }
+    // 区の さかいめを 流れる 川（1つ おき）＋ 道が 川を わたる ところに 橋の 手すり
+    const rivers = [], rails = [];
+    bands.forEach((b, i) => {
+      if (i === 0 || i % 2) return;
+      const a = b.a0, pts = [];
+      for (let c = -40; c <= across + 40; c += 24) pts.push(AC0(a + 10 * Math.sin(c / 70 + i), c));
+      rivers.push(toD(pts));
+      for (const e of E) if (e.a1 < a && e.a2 > a) {
+        const t = (a - e.a1) / (e.a2 - e.a1), c = e.c1 + (e.c2 - e.c1) * ease(t);
+        const p = AC(a, c), q = AC(a + 4, c + (e.c2 - e.c1) * (ease(Math.min(1, t + 4 / (e.a2 - e.a1))) - ease(t)));
+        const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+        rails.push({ ...p, rot: r2(ang) });
+      }
+    });
     // コースの 横の かざり
     const decor = [], pts = BOARD.map(nd => pos(nd.id)), r = rng(20261204);
     BOARD.forEach((nd, i) => {
       if (i % 2 || r() < 0.35) return;
       const th = [0, 0, DECOR_THEMES[stageAt(nd.id)[2]] || DECOR_THEMES.park];
       for (const dc of r() < 0.5 ? [-1, 1] : [1, -1]) {
-        const q = AC(aOf(nd.id) + (r() - 0.5) * 16, cOf(nd.id) + dc * (SQ / 2 + 28));
-        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || pts.some(o => Math.abs(o.x - q.x) < 58 && Math.abs(o.y - q.y) < 58) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
+        const q = AC(aOf(nd.id) + (r() - 0.5) * 16, cOf(nd.id) + dc * (SQ / 2 + 30));
+        if (q.x < 24 || q.y < 24 || q.x > W - 24 || q.y > H - 24 || pts.some(o => Math.abs(o.x - q.x) < 60 && Math.abs(o.y - q.y) < 60) || decor.some(o => Math.abs(o.x - q.x) < 44 && Math.abs(o.y - q.y) < 44)) continue;
         decor.push({ ...q, a: th[2][Math.floor(r() * th[2].length)] }); break;
       }
     });
-    return { vert, pos, W, H, bands, roads, paths, bridges, decor };
+    // 小さな 木（すきまを うめる・道や マスから はなす）
+    const trees = [], rt = rng(7 + ph);
+    for (let i = 0; i < Math.round(W * H / 26000); i++) {
+      const x = 16 + rt() * (W - 32), y = 16 + rt() * (H - 32);
+      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || E.some(e => { const P = edgePts[e.a + ">" + e.b]; return P && P.some(o => Math.hypot(o.x - x, o.y - y) < 34); }) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
+      if (!near) trees.push({ x: r2(x), y: r2(y), s: r2(0.8 + rt() * 0.5), c: ["#76c062", "#6ab45a", "#86cc6c"][i % 3] });
+    }
+    const along2 = (from, to) => edgePts[from + ">" + to] || (edgePts[to + ">" + from] ? edgePts[to + ">" + from].slice().reverse() : [pos(from), pos(to)]);
+    return { vert, pos, W, H, bands, roads, paths, bridges, decor, rivers, rails, trees, along: along2 };
   }
   const LAYOUTS = {};
   const layoutFor = ph => LAYOUTS[ph] || (LAYOUTS[ph] = { h: makeLayout(ph, false), v: makeLayout(ph, true) });
@@ -1112,7 +1146,29 @@
         Vue.onUnmounted(() => window.removeEventListener("resize", onResize));
 
         // ---- アニメーション（サーバーの 手が ふえたら じゅんばんに 見せる）----
-        const disp = reactive({}), mood = reactive({}), hop = reactive({}), seenTips = reactive({});
+        const disp = reactive({}), mood = reactive({}), hop = reactive({}), seenTips = reactive({}), fly = reactive({}), dust = reactive([]);
+        let dustK = 0;
+        // 道の カーブに そって ぴょんと 1マス すすむ（着地で 土けむり）
+        function hopTo(p, id) {
+          const from = disp[p] ?? 0, P = L.value.along(from, id);
+          hop[p] = (hop[p] || 0) + 1; camera(id);
+          const lens = [0]; for (let i = 1; i < P.length; i++) lens.push(lens[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
+          const tot = lens[lens.length - 1] || 1, T = 300, t0 = performance.now();
+          return new Promise(res => {
+            const step = now => {
+              const u = Math.min(1, (now - t0) / T), d = tot * (u < .5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
+              let i = 1; while (i < P.length - 1 && lens[i] < d) i++;
+              const s0 = lens[i - 1], s1 = lens[i], f = s1 > s0 ? (d - s0) / (s1 - s0) : 1;
+              fly[p] = { x: P[i - 1].x + (P[i].x - P[i - 1].x) * f, y: P[i - 1].y + (P[i].y - P[i - 1].y) * f };
+              if (u < 1) return requestAnimationFrame(step);
+              disp[p] = id; delete fly[p];
+              const q = L.value.pos(id), k = ++dustK; dust.push({ k, x: q.x, y: q.y + 8 });
+              setTimeout(() => { const j = dust.findIndex(x => x.k === k); if (j >= 0) dust.splice(j, 1); }, 500);
+              setTimeout(res, 40);
+            };
+            requestAnimationFrame(step);
+          });
+        }
         const tipOpen = ref(""), tipList = ref(false);
         const myAge = computed(() => { const me = props.room.players.find(x => x.name === props.me); return me && +me.age; });
         const kidText = ref(!(myAge.value > 12));               // 12さいまで（わからない ときも）は やさしい 文
@@ -1175,7 +1231,7 @@
             if (e.mi !== undefined) vsMoves.value = e.mi;          // まだ この 手の 前の 状態を 見せる
             if (e.roll) await spinWheel(e.roll, e.by);
             else if (e.path.length) { pop.value = { by: e.by, msg: e.msg.split("／")[0], delta: {} }; await sleep(1100); pop.value = null; }
-            for (const id of e.path) { disp[e.by] = id; hop[e.by] = (hop[e.by] || 0) + 1; camera(id); await sleep(330); }
+            for (const id of e.path) { await hopTo(e.by, id); }
             const d = e.delta[e.by] || 0;
             mood[e.by] = d > 0 || e.ok ? "cheer" : d < 0 || e.ok === false ? "sad" : "";
             // クイズは、こたえた 人いがいには 正解か どうかだけ
@@ -1377,7 +1433,7 @@
         const chrSvg = id => CH.svg(id);
         const colorOf = p => CHR_COLORS[st.value.players.indexOf(p) % CHR_COLORS.length];
         const pieceStyle = p => {
-          const id = disp[p] ?? 0, q = L.value.pos(id);
+          const id = disp[p] ?? 0, q = fly[p] || L.value.pos(id);
           const same = st.value.players.filter(x => (disp[x] ?? 0) === id), k = same.indexOf(p), m = same.length;
           const dx = m > 1 ? (k - (m - 1) / 2) * 20 : 0;
           return { left: q.x - 24 + dx + "px", top: q.y - 66 - (k % 2) * 6 + "px", zIndex: 10 + k };
@@ -1422,7 +1478,7 @@
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
         return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
-                 chrSvg, colorOf, pieceStyle, sqStyle, jobText, turnText, detail, legend, mini, miniJump, fmt,
+                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
       },
       template: `
@@ -1453,8 +1509,15 @@
                 <div v-for="(b, i) in L.bands" :key="'bd' + i" class="lf-band" :style="{ ...b.s, background: b.c }"><span>{{ b.l }}</span></div>
                 <span v-for="(d, i) in L.decor" :key="'d' + i" class="lf-art" :style="{ left: d.x + 'px', top: d.y + 'px' }" v-html="artSvg(d.a)"></span>
                 <svg class="lf-lines" :width="L.W" :height="L.H">
-                  <line v-for="(l, i) in L.roads" :key="i" class="road" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2"/>
-                  <polyline v-for="(p, i) in L.paths" :key="'p' + i" class="path" :points="p"/>
+                  <g class="river"><path v-for="(d, i) in L.rivers" :key="'rv' + i" class="water" :d="d"/><path v-for="(d, i) in L.rivers" :key="'rw' + i" class="shine" :d="d"/></g>
+                  <g class="trees"><g v-for="(t, i) in L.trees" :key="'t' + i" :transform="'translate(' + t.x + ',' + t.y + ') scale(' + t.s + ')'"><ellipse cy="9" rx="10" ry="4" fill="#00000014"/><circle r="10" :fill="t.c"/><circle cx="-3" cy="-3" r="4" fill="#a3dc8c"/></g></g>
+                  <!-- 道は 層ごとに まとめて かく → 分かれ目・合流で ふちの 線が 出ない -->
+                  <path v-for="(d, i) in L.roads" :key="'rg' + i" class="verge" :d="d"/>
+                  <path v-for="(d, i) in L.roads" :key="'re' + i" class="curb" :d="d"/>
+                  <path v-for="(d, i) in L.roads" :key="'ra' + i" class="road" :d="d"/>
+                  <path v-for="(d, i) in L.roads" :key="'rc' + i" class="cline" :d="d"/>
+                  <g v-for="(b, i) in L.rails" :key="'rl' + i" class="rail2" :transform="'translate(' + b.x + ',' + b.y + ') rotate(' + b.rot + ')'"><path d="M-20 -21 L20 -21 M-20 21 L20 21"/><circle cx="-20" cy="-21" r="3"/><circle cx="20" cy="-21" r="3"/><circle cx="-20" cy="21" r="3"/><circle cx="20" cy="21" r="3"/></g>
+                  <path v-for="(d, i) in L.paths" :key="'p' + i" class="path" :d="d"/>
                   <g v-for="(b, i) in L.bridges" :key="'br' + i" class="bridge" :transform="'translate(' + b.x + ',' + b.y + ') rotate(' + b.rot + ')'">
                     <path class="arch" d="M-13 -24 Q0 -30 13 -24 L13 24 Q0 30 -13 24 Z"/>
                     <path class="plank" d="M-10 -22 L10 -22 M-10 -14 L10 -14 M-10 -6 L10 -6 M-10 2 L10 2 M-10 10 L10 10 M-10 18 L10 18"/>
@@ -1464,7 +1527,9 @@
                   <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span>
                   <span v-if="reach[nd.id] !== undefined" class="lf-reach" :class="{ stopfork: reach[nd.id] === 'stop' }">{{ reach[nd.id] === 'stop' ? '止まって えらぶ' : reach[nd.id] }}</span>
                 </div>
-                <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :class="{ turn: st.turn === p && !st.over }" :style="pieceStyle(p)">
+                <span v-for="d in dust" :key="'du' + d.k" class="lf-dust" :style="{ left: d.x + 'px', top: d.y + 'px' }"><i></i><i></i><i></i></span>
+                <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :class="{ turn: st.turn === p && !st.over, fly: !!fly[p] }" :style="pieceStyle(p)">
+                  <i class="lf-shd"></i>
                   <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
                   <span class="lf-tag" :style="{ background: colorOf(p) }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
                 </div>
@@ -1475,7 +1540,8 @@
           <div class="lf-mini" :style="{ width: mini.w + 'px', height: mini.h + 'px' }" @click="miniJump">
             <svg :width="mini.w" :height="mini.h" :viewBox="'0 0 ' + L.W + ' ' + L.H" preserveAspectRatio="none">
               <rect v-for="(b, i) in L.bands" :key="'mb' + i" :x="parseFloat(b.s.left)" :y="parseFloat(b.s.top)" :width="parseFloat(b.s.width)" :height="parseFloat(b.s.height)" :fill="b.c"/>
-              <line v-for="(l, i) in L.roads" :key="'ml' + i" :x1="l.x1" :y1="l.y1" :x2="l.x2" :y2="l.y2" stroke="#b9aea3" :stroke-width="1.4 / Math.min(mini.sx, mini.sy)" vector-effect="non-scaling-stroke"/>
+              <path v-for="(d, i) in L.rivers" :key="'mr' + i" :d="d" fill="none" stroke="#8fcdf0" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              <path v-for="(d, i) in L.roads" :key="'ml' + i" :d="d" fill="none" stroke="#b9aea3" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
               <ellipse v-for="p in st.players" :key="'md' + p" :cx="L.pos(disp[p] ?? 0).x" :cy="L.pos(disp[p] ?? 0).y" :rx="5 / mini.sx" :ry="5 / mini.sy" :fill="colorOf(p)" stroke="#fff" :stroke-width="1.5 / mini.sx"/>
             </svg>
           </div>

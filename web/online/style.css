@@ -553,3 +553,29 @@ body.ovl .lf{z-index:auto}
 .lf-negx{background:#fff8ec;border:1.5px dashed #e8c48a;border-radius:12px;padding:8px 10px;margin:6px 0;font-size:12px;line-height:1.6;text-align:left}
 .lf-negx>b{display:block;font-size:13px;margin-bottom:2px}.lf-negx small{display:block;color:var(--sub);font-size:10.5px;margin-top:4px;line-height:1.5}
 .lf-neg:disabled:not(.no){opacity:1}
+/* ===== みらいすごろく：まちあるきマップ（案C） ===== */
+.lf-map{background:linear-gradient(180deg,#d8efc9,#c4e5b0)}
+.lf-band{opacity:.38;mix-blend-mode:multiply}
+.lf-band span{background:#ffffffd9;color:#5a6a5a;box-shadow:0 1px 4px rgba(0,0,0,.15);mix-blend-mode:normal;font-size:14px;top:10px;left:10px}
+.lf-lines path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.lf-lines .river .water{stroke:#9fd6f2;stroke-width:46}
+.lf-lines .river .shine{stroke:#fff;stroke-width:3;opacity:.7;stroke-dasharray:10 16}
+.lf-lines .verge{stroke:#b5d99c;stroke-width:52}
+.lf-lines .curb{stroke:#cbbfae;stroke-width:38}
+.lf-lines .road{stroke:#eee7dc;stroke-width:32;opacity:1}
+.lf-lines .cline{stroke:#fff;stroke-width:2.5;stroke-dasharray:7 11;opacity:.85;stroke-linecap:butt}
+.lf-lines .path{stroke:#c9a77c;stroke-width:7;stroke-dasharray:2 9}
+.lf-lines .rail2 path{stroke:#a08a70;stroke-width:4}.lf-lines .rail2 circle{fill:#fff;stroke:#a08a70;stroke-width:2}
+.lf-sq{border:3px solid #fff;box-shadow:0 4px 0 rgba(0,0,0,.10),0 2px 8px rgba(0,0,0,.08)}
+.lf-sq.c-m{background:#ffe08a}.lf-sq.c-s{background:#a8d8ff}.lf-sq.c-f{background:#ffc1d3}.lf-sq.c-w{background:#b9ecc8}.lf-sq.c-l{background:#ffd0a8}.lf-sq.c-n{background:#ffe58f;border-color:#fff}
+.lf-sq.c-x{background:#e6d9ff;border-color:#fff}.lf-sq.t-exam{background:#fff0b3;border-color:#fff}.lf-sq.t-promo{background:#ffd6d6;border-color:#fff}.lf-sq.c-g{background:#ffd54f;border-color:#fff}
+.lf-sq.c-x:not(.t-exam):not(.t-promo)::after{content:"";position:absolute;inset:-9px;border-radius:22px;border:2.5px dashed #a98be6;pointer-events:none}
+.lf-sq.stop{box-shadow:0 0 0 3px #e0533d,0 4px 0 rgba(0,0,0,.10)}
+.lf-legend .c-m{background:#ffe08a}.lf-legend .c-s{background:#a8d8ff}.lf-legend .c-f{background:#ffc1d3}.lf-legend .c-w{background:#b9ecc8}.lf-legend .c-l{background:#ffd0a8}.lf-legend .c-x{background:#e6d9ff}.lf-legend .c-n{background:#ffe58f}
+.lf-piece.fly{transition:none}
+.lf-shd{position:absolute;left:50%;top:44px;width:30px;height:9px;margin-left:-15px;border-radius:50%;background:rgba(0,0,0,.22);z-index:-1}
+.lf-piece .chr.h0~.lf-shd,.lf-piece .chr.h1~.lf-shd{animation:none}
+.lf-dust{position:absolute;width:0;height:0;z-index:4;pointer-events:none}
+.lf-dust i{position:absolute;width:10px;height:10px;margin:-5px;border-radius:50%;background:#fff;opacity:.9;animation:lf-dust .45s ease-out forwards}
+.lf-dust i:nth-child(1){--dx:-18px}.lf-dust i:nth-child(2){--dx:0px;--dy:-6px}.lf-dust i:nth-child(3){--dx:18px}
+@keyframes lf-dust{from{transform:translate(0,0) scale(.5);opacity:.9}to{transform:translate(var(--dx),var(--dy,-2px)) scale(1.4);opacity:0}}
