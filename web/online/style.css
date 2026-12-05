@@ -583,3 +583,37 @@ body.ovl .lf{z-index:auto}
 .lf-scene svg{display:block;overflow:visible}
 /* 下から 出る 選択シートや 相談シートが 開いて いる あいだは スタンプを かくす（ボタンと 重ならない ように） */
 body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
+/* ===== ギャンブル・投資の 演出 ===== */
+.lf-say{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-4px);background:#fff;border:2px solid #4a3530;border-radius:12px;padding:2px 8px;font-size:12px;font-weight:900;white-space:nowrap;color:#4a3530;z-index:2;animation:say-pop .3s ease-out}
+.lf-say::after{content:"";position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:#4a3530}
+@keyframes say-pop{from{transform:translate(-50%,6px) scale(.6);opacity:0}to{transform:translate(-50%,-4px) scale(1);opacity:1}}
+.lf-anim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;width:min(92%,360px);background:#fffdf7;border-radius:20px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:12px 14px 8px;text-align:center;animation:pop-in .25s;cursor:pointer}
+.lf-anim .who{font-size:12px;font-weight:800;color:#8a7a70}
+.lf-anim .skip{font-size:10px;color:#b0a49a;margin-top:6px}
+.lf-anim .lever{font-weight:900;font-size:14px;margin-top:6px;color:#4a3530}
+.lf-anim .slot{display:flex;gap:8px;justify-content:center;background:linear-gradient(#e0533d,#b8352a);border-radius:14px;padding:10px;margin-top:6px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2)}
+.lf-anim .reel{width:62px;height:62px;overflow:hidden;background:#fff;border-radius:10px;box-shadow:inset 0 4px 6px rgba(0,0,0,.25)}
+.lf-anim .strip{display:flex;flex-direction:column;animation:reel-spin 1.4s cubic-bezier(.2,.7,.25,1.05) forwards}
+.lf-anim .strip span{height:62px;line-height:62px;font-size:38px;flex:none}
+@keyframes reel-spin{from{transform:translateY(0)}to{transform:translateY(calc(var(--n) * -62px))}}
+.lf-anim .race{display:flex;flex-direction:column;gap:4px;margin-top:6px;background:#9fdc88;border-radius:12px;padding:6px}
+.lf-anim .lane{position:relative;height:30px;background:#c8a777;border-radius:6px;display:flex;align-items:center}
+.lf-anim .lane.mine{box-shadow:0 0 0 3px #2f7ae5}
+.lf-anim .lane .no{position:absolute;left:3px;width:18px;height:18px;border-radius:50%;color:#fff;font-size:11px;font-weight:900;line-height:18px;z-index:2}
+.lf-anim .lane .goal{position:absolute;right:4px;top:2px;bottom:2px;width:4px;background:repeating-linear-gradient(#fff 0 4px,#333 4px 8px)}
+.lf-anim .rh{position:absolute;left:0;margin-left:22px;display:flex;align-items:center;font-size:24px;line-height:1}
+.lf-anim .rh b{display:inline-block;transform:scaleX(-1)}.lf-anim .rh small{font-size:12px;margin-left:-4px}
+.lf-anim .caster{margin-top:8px;font-weight:900;font-size:13px;min-height:36px;color:#4a3530;background:#fff3c4;border-radius:10px;padding:6px 8px}
+.lf-anim .lotto{margin-top:6px;display:flex;flex-direction:column;gap:8px}
+.lf-anim .lotto .row{display:flex;align-items:center;gap:4px;justify-content:center}
+.lf-anim .lotto .row small{width:70px;font-size:11px;font-weight:800;color:#8a7a70;text-align:right;margin-right:4px}
+.lf-anim .lotto .dg{width:30px;height:38px;border-radius:8px;background:#eee;font-size:22px;font-weight:900;line-height:38px;color:#bbb;transition:all .2s}
+.lf-anim .lotto .dg.on{background:#fff3c4;color:#4a3530;transform:scale(1.08)}
+.lf-anim .lotto .dg.hit{background:#c8f0d4;color:#1d7a45}.lf-anim .lotto .dg.miss{background:#ffd6d6;color:#c0392b;animation:shake .3s}
+@keyframes shake{0%,100%{transform:translateX(0)}30%{transform:translateX(-3px)}60%{transform:translateX(3px)}}
+.lf-anim .chart{margin-top:4px;position:relative}.lf-anim .chart .nm{font-weight:900;font-size:15px}
+.lf-anim .chart svg{width:100%;height:auto;background:#f7f9fc;border-radius:10px;margin-top:4px}
+.lf-anim .chart .line{stroke-dasharray:600;stroke-dashoffset:600;animation:chart-draw 2.1s ease-in-out forwards}
+@keyframes chart-draw{to{stroke-dashoffset:0}}
+.lf-anim .chart .res{font-size:30px;font-weight:900;color:#e0533d;transition:opacity .3s}.lf-anim .chart .res.up{color:#2aa267}
+.lf-anim .chart .res small{display:block;font-size:12px;color:#4a3530}
