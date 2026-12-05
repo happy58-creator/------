@@ -4,8 +4,13 @@
 (function () {
   "use strict";
   let ctx = null, master = null, noiseBuf = null;
-  let on = true;
-  try { on = localStorage.getItem("sfx-on") !== "0"; } catch (e) {}
+  let on = true, bgmOn = true;
+  try { on = localStorage.getItem("sfx-on") !== "0"; bgmOn = localStorage.getItem("bgm-on") !== "0"; } catch (e) {}
+  // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
+  const BGM_VOL = 0.35;
+  let bgm = null, want = false, duck = 0;
+  const bgmEl = () => { if (!bgm) { bgm = new Audio("bgm_walk.mp3"); bgm.loop = true; bgm.volume = BGM_VOL; bgm.preload = "auto"; } return bgm; };
+  const bgmPlay = () => { if (want && bgmOn) { const b = bgmEl(); if (b.paused) b.play().catch(() => {}); } };
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -17,7 +22,7 @@
     return ctx;
   }
   // さいしょの タップで 音を 出せる ように する（iPhone など）
-  const unlock = () => { const c = ensure(); if (c && c.state === "suspended") c.resume(); };
+  const unlock = () => { const c = ensure(); if (c && c.state === "suspended") c.resume(); bgmPlay(); };
   ["pointerdown", "touchend", "keydown"].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
 
   // 1つの 音（周波数 f → f2 に すべらせる・dur 秒・vol 大きさ・at 何秒後）
@@ -69,6 +74,21 @@
     play: (k, ...a) => { try { if (on && S[k]) S[k](...a); } catch (e) {} },
     loop: (k, every, ms) => loop(() => { try { S[k](); } catch (e) {} }, every, ms),
     get on() { return on; },
+    get bgmOn() { return bgmOn; },
+    // ゲームの 画面に 入ったら true、出たら false
+    bgm(start) { want = !!start; if (want) bgmPlay(); else if (bgm) bgm.pause(); },
+    toggleBgm() { bgmOn = !bgmOn; try { localStorage.setItem("bgm-on", bgmOn ? "1" : "0"); } catch (e) {} if (bgmOn) bgmPlay(); else if (bgm) bgm.pause(); return bgmOn; },
+    // ゴールの ジングル（BGMを 小さく して 鳴らし、おわったら もどす）
+    jingle() {
+      if (!bgmOn && !on) return;
+      try {
+        const j = new Audio("bgm_goal.mp3"); j.volume = 0.8;
+        const id = ++duck; if (bgm) bgm.volume = 0.06;
+        const back = () => { if (bgm && duck === id) bgm.volume = BGM_VOL; };
+        j.addEventListener("ended", back); setTimeout(back, 8000);
+        j.play().catch(back);
+      } catch (e) {}
+    },
     toggle() { on = !on; try { localStorage.setItem("sfx-on", on ? "1" : "0"); } catch (e) {} if (on) { unlock(); S.ok(); } return on; },
   };
 })();

@@ -1565,6 +1565,10 @@
         const sfx = (k, ...a) => { if (window.SFX) window.SFX.play(k, ...a); };
         const sfxOn = ref(window.SFX ? window.SFX.on : false);
         const toggleSfx = () => { if (window.SFX) sfxOn.value = window.SFX.toggle(); };
+        const bgmOn = ref(window.SFX ? window.SFX.bgmOn : false);
+        const toggleBgm = () => { if (window.SFX) bgmOn.value = window.SFX.toggleBgm(); };
+        if (window.SFX) window.SFX.bgm(true);
+        Vue.onUnmounted(() => { if (window.SFX) window.SFX.bgm(false); });
         watch(() => { const s = st.value; return s.pend && s.pend.p === props.me && s.pend.kind !== "nego" ? s.pend.kind + (s.pend.node ?? "") + props.room.moves.length : ""; }, v => { if (v) sfx("pikon"); });
         // ---- 真ん中の 大きな ルーレット（1タップ目で 回る、2タップ目で ゆっくり 止まる）----
         let raf = 0, freeTimer = 0;
@@ -1611,7 +1615,9 @@
             if (e.mi !== undefined) vsMoves.value = e.mi + 1;      // うごき おわってから お金や ゴールを 反映
             popN = e.n;
             pop.value = { by: e.by, msg: e.by === props.me || !e.pub ? e.msg : e.pub, delta: e.delta, roll2: e.roll2, q: e.by === props.me ? e.q : "", tip: e.tip, n: e.n };
-            if (!e.anim) { const m = e.msg || ""; if (/昇格|当選|合格！|大成功|ゴール！|クリア/.test(m) && !/不合格/.test(m)) sfx("fanfare"); else if (/不合格|落選|失敗|ざんねん/.test(m)) sfx("buzz"); else if (d > 0) sfx("coin"); else if (d < 0) sfx("lose"); else if (e.ok) sfx("ok"); }
+            const goalMe = e.by === props.me && /に ゴール！|期 クリア/.test(e.msg || "");
+            if (goalMe && window.SFX) window.SFX.jingle();
+            else if (!e.anim) { const m = e.msg || ""; if (/昇格|当選|合格！|大成功|ゴール！|クリア/.test(m) && !/不合格/.test(m)) sfx("fanfare"); else if (/不合格|落選|失敗|ざんねん/.test(m)) sfx("buzz"); else if (d > 0) sfx("coin"); else if (d < 0) sfx("lose"); else if (e.ok) sfx("ok"); }
             if (e.tip) seenTips[e.tip] = 1;
             if (queue.length) await sleep(1200); else await waitPop(e);
             mood[e.by] = ""; pop.value = null; popDone = null;
@@ -1863,7 +1869,7 @@
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
         return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
-                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, jobText, turnText, detail, legend, mini, miniJump, fmt,
+                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
       },
       template: `
@@ -2139,6 +2145,7 @@
           <span class="lf-stagechip">{{ '①②③④'[PH - 1] }} {{ stageName }}</span><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }}<span class="lf-econ-n"> {{ st.econ.n }}</span></span>
           <b class="lf-turn">{{ turnText }}</b>
           <button class="lf-iconbtn" title="まめちしき" @click="tipList = true">📖</button>
+          <button class="lf-iconbtn" :class="{ off: !bgmOn }" :title="bgmOn ? 'BGMを けす' : 'BGMを ながす'" @click="toggleBgm">🎵</button>
           <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx">{{ sfxOn ? '🔊' : '🔇' }}</button>
           <button v-if="!st.over" class="lf-iconbtn" title="ここで おわる" @click="finishNow">⏹</button>
           <button v-if="!busy && !st.over && myTurn && !st.pend" class="lf-iconbtn lf-spinbtn" :class="{ go: hideWheel }" title="ルーレットを まわす" aria-label="ルーレットを まわす" @click="hideWheel = !hideWheel" v-html="WHEEL_ICON"></button>
