@@ -1072,7 +1072,13 @@
       let m1 = p0 != null ? (c2 - cOf(p0)) / 2 : c2 - c1, m2 = p3 != null ? (cOf(p3) - c1) / 2 : c2 - c1;
       if (BOARD[a].next.length > 1) m1 = 0;
       if ((prevs[b] || []).length > 1) m2 = 0;
-      if (BOARD[a].lane !== BOARD[b].lane) { m1 *= 0.3; m2 *= 0.3; }
+      if (BOARD[a].lane !== BOARD[b].lane) {
+        // レーンを かえる 道：分かれ道では 根もとで すぐ よこへ、合流では 最後に よこへ（となりの マスの そばを 通らない）
+        const fork = BOARD[a].next.length > 1, merge = (prevs[b] || []).length > 1, d = c2 - c1;
+        if (fork && !merge) { m1 = 1.6 * d; m2 = 0; }
+        else if (merge && !fork) { m1 = 0; m2 = 1.6 * d; }
+        else { m1 *= 0.3; m2 *= 0.3; }
+      }
       return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, t2 = t * t, t3 = t2 * t;
         return { a: a1 + (a2 - a1) * t, c: (2 * t3 - 3 * t2 + 1) * c1 + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * c2 + (t3 - t2) * m2 }; });
     };
@@ -1154,7 +1160,7 @@
       paths.push(toD(P));
       for (const L of lanesBetween(e.l1, e.l2)) { const rp = onLane(am, L); if (!rp) continue;
         const tt = (CR(rp) - CR(m1)) / ((CR(m2) - CR(m1)) || 1), q = { x: m1.x + (m2.x - m1.x) * tt, y: m1.y + (m2.y - m1.y) * tt };
-        bridges.push({ ...q, rot: r2(rp.ang + 90) }); }
+        if (!bridges.some(o => Math.abs(o.x - q.x) < 30 && Math.abs(o.y - q.y) < 30)) bridges.push({ ...q, rot: r2(rp.ang + 90) }); }
     }
     // 区の さかいめを 流れる 川（1つ おき）＋ 道が 川を わたる ところに 橋の 手すり
     const rivers = [], rails = [];
@@ -1211,7 +1217,7 @@
     const trees = [], rt = rng(7 + ph);
     for (let i = 0; i < Math.round(W * H / 26000); i++) {
       const x = 16 + rt() * (W - 32), y = 16 + rt() * (H - 32);
-      const near = pts.some(o => Math.hypot(o.x - x, o.y - y) < 62) || nearRoad({ x, y }, 34) || scenes.some(o => Math.abs(o.x - x) < 80 && Math.abs(o.y - y) < 60) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
+      const near = pts.some(o => Math.abs(o.x - x) < 56 && Math.abs(o.y - y) < 56) || nearRoad({ x, y }, 34) || scenes.some(o => Math.abs(o.x - x) < 80 && Math.abs(o.y - y) < 60) || decor.some(o => Math.hypot(o.x - x, o.y - y) < 36) || trees.some(o => Math.hypot(o.x - x, o.y - y) < 30);
       if (!near) trees.push({ x: r2(x), y: r2(y), s: r2(0.8 + rt() * 0.5), c: ["#76c062", "#6ab45a", "#86cc6c"][i % 3] });
     }
     const along2 = (from, to) => edgePts[from + ">" + to] || (edgePts[to + ">" + from] ? edgePts[to + ">" + from].slice().reverse() : [pos(from), pos(to)]);
@@ -1730,7 +1736,7 @@
           <div v-if="st.P[detail].partner">🤝 共同経営：{{ st.P[detail].partner.q }} さんが 手伝い中（取り分 {{ st.P[detail].partner.rate }}%）</div>
           <div v-for="b in st.players.filter(x => st.P[x].partner && st.P[x].partner.q === detail)" :key="'pt' + b">🤝 {{ b }} さんの 会社を 手伝い中（取り分 {{ st.P[b].partner.rate }}%）</div>
           <div>📚学問 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}　🌟名声 {{ st.P[detail].fame }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
-          <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
+          <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template><template v-if="st.P[detail].nest">　💤寝かせ中 {{ st.P[detail].nest }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
           <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}<template v-if="!HOUSES[st.P[detail].house].rent">（いま {{ st.P[detail].hval }}${U}{{ st.P[detail].co ? '・' + st.P[detail].co + ' さんと 共同' : '' }}）</template></span><span v-else-if="PH > 1">🏡 実家ぐらし</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
         </div>
 
