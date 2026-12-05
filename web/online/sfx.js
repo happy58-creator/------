@@ -7,7 +7,7 @@
   let on = true, bgmOn = true;
   try { on = localStorage.getItem("sfx-on") !== "0"; bgmOn = localStorage.getItem("bgm-on") !== "0"; } catch (e) {}
   // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
-  const BGM_VOL = 0.07;
+  const BGM_VOL = 0.12;
   let bgm = null, want = false, duck = 0;
   const bgmEl = () => { if (!bgm) { bgm = new Audio("bgm_walk.mp3"); bgm.loop = true; bgm.volume = BGM_VOL; bgm.preload = "auto"; } return bgm; };
   const bgmPlay = () => { if (want && bgmOn && !document.hidden) { const b = bgmEl(); if (b.paused) b.play().catch(() => {}); } };
