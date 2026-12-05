@@ -7,10 +7,10 @@
   let on = true, bgmOn = true;
   try { on = localStorage.getItem("sfx-on") !== "0"; bgmOn = localStorage.getItem("bgm-on") !== "0"; } catch (e) {}
   // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
-  const BGM_VOL = 0.35;
+  const BGM_VOL = 0.17;
   let bgm = null, want = false, duck = 0;
   const bgmEl = () => { if (!bgm) { bgm = new Audio("bgm_walk.mp3"); bgm.loop = true; bgm.volume = BGM_VOL; bgm.preload = "auto"; } return bgm; };
-  const bgmPlay = () => { if (want && bgmOn) { const b = bgmEl(); if (b.paused) b.play().catch(() => {}); } };
+  const bgmPlay = () => { if (want && bgmOn && !document.hidden) { const b = bgmEl(); if (b.paused) b.play().catch(() => {}); } };
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -24,6 +24,12 @@
   // さいしょの タップで 音を 出せる ように する（iPhone など）
   const unlock = () => { const c = ensure(); if (c && c.state === "suspended") c.resume(); bgmPlay(); };
   ["pointerdown", "touchend", "keydown"].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+  // 画面が かくれたら（ほかの アプリ・タブ・ロック）止める。もどったら つづきから
+  const hidden = () => document.hidden || (window.parent !== window && (() => { try { return window.parent.document.hidden; } catch (e) { return false; } })());
+  const onVis = () => { if (hidden()) { if (bgm) bgm.pause(); if (ctx && ctx.state === "running") ctx.suspend(); } else { if (ctx && ctx.state === "suspended") ctx.resume(); bgmPlay(); } };
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("pagehide", () => { if (bgm) bgm.pause(); });
+  try { if (window.parent !== window) window.parent.document.addEventListener("visibilitychange", onVis); } catch (e) {}
 
   // 1つの 音（周波数 f → f2 に すべらせる・dur 秒・vol 大きさ・at 何秒後）
   function tone(f, dur, o = {}) {

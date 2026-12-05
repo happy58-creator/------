@@ -1838,10 +1838,13 @@
           const who = s.turn === props.me ? "あなた" : s.turn + " さん";
           if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : s.pend.kind === "exam" ? "どこを 受ける？" : "えらんでね")
                                                    : s.pend.kind === "quiz" ? `${who}が クイズに 挑戦中…` : `${who}が えらんでいます…`;
-          return s.turn === props.me ? "あなたの 番！" : `${who}の 番`;
+          return s.turn === props.me ? "" : `${who}の 番`;
         });
         const detail = ref("");
         const legend = ref(false);
+        // 自分の 番に なったら 画面の まん中に 大きく「あなたの 番！」
+        const myTurnBig = ref(false); let mtT = 0;
+        watch(() => !intro.value && !busy.value && !pop.value && !anim.value && !st.value.over && !st.value.pend && st.value.turn === props.me, v => { clearTimeout(mtT); myTurnBig.value = v; if (v) mtT = setTimeout(() => { myTurnBig.value = false; }, 1600); });
         // 全体マップ（右上）
         const mini = computed(() => {
           const Lv = L.value, w = Lv.vert ? 60 : 200, h = Lv.vert ? 200 : 60;
@@ -1869,7 +1872,7 @@
         const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
         return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
-                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, jobText, turnText, detail, legend, mini, miniJump, fmt,
+                 chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
       },
       template: `
@@ -1969,11 +1972,13 @@
             </template>
             <div class="skip">タップで とばす</div>
           </div>
+          <div v-if="pop || anim" class="lf-popcatch" @click="anim ? skipAnim() : closePop(true)"></div>
+          <div v-if="myTurnBig" class="lf-myturn"><span>あなたの 番！</span></div>
           <div v-if="pop" class="lf-pop" @click="closePop(true)" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
             <div class="lf-pop-who"><span class="lf-av sm" v-html="chrSvg(st.P[pop.by].chr)"></span>{{ pop.by === me ? 'あなた' : pop.by }}</div>
             <div v-if="pop.q" class="lf-q">Q. {{ pop.q }}</div>
             <div class="lf-pop-msg">{{ pop.msg }}</div>
-            <small class="lf-pop-tap">{{ pop.by === me ? 'タップで つぎへ' : pop.by + ' さんが タップすると すすむよ（自分でも とじられる）' }}</small>
+            <small class="lf-pop-tap">{{ pop.by === me ? '画面を タップで つぎへ' : pop.by + ' さんが タップすると すすむよ（自分でも とじられる）' }}</small>
             <button v-if="pop.tip && TIPS[pop.tip]" class="lf-tipbtn" @click.stop="tipOpen = pop.tip">📖 まめちしき：{{ TIPS[pop.tip].t }}</button>
             <div class="lf-deltas"><span v-for="(d, p) in pop.delta" :key="p" :class="d > 0 ? 'up' : 'down'">{{ p === me ? 'あなた' : p }} {{ d > 0 ? '+' : '' }}{{ fmt(d) }}</span></div>
           </div>
