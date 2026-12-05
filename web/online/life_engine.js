@@ -969,12 +969,13 @@
     // うねり：なめらかな ノイズを 重ねて、まっすぐな 所・大きく 曲がる 所・小きざみに ゆれる 所を まぜる（期ごとに ちがう 形）
     const NR = rng(ph * 131 + 17), NT = Array.from({ length: 512 }, () => NR() * 2 - 1);
     const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10); const a0 = NT[((i % 512) + 512) % 512], a1 = NT[(((i + 1) % 512) + 512) % 512]; return a0 + (a1 - a0) * u; };
-    const WAVE = 92, mid = MAXLANE * GAP + PAD + WAVE;
+    const WAVE = 150, mid = MAXLANE * GAP + PAD + WAVE;
     const AC0 = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
+    // 大きく ゆったりした カーブだけ（ギザギザ しない）。曲がりの 強さと 長さが 場所で かわる
     const wv = (a, c) => { const x = a / STEP;
-      const amp = Math.max(0, Math.abs(noise(x / 5.3 + 40)) * 1.6 - 0.25);              // 曲がりの 強さも 場所で かわる（0 ＝ まっすぐ）
-      return 60 * amp * noise(x / 2.4) + 16 * noise(x / 1.15 + 90) * (0.4 + amp) + laneW(x, (c - mid) / GAP); };
-    const laneW = (x, l) => { const l0 = Math.floor(l), f = l - l0, n = k => 11 * noise(x / 1.7 + 200 + k * 37); return f < 1e-6 ? n(l0) : n(l0) + (n(l0 + 1) - n(l0)) * f; };   // レーンごとの 小さな ゆれ（分かれ道の 途中は なめらかに つなぐ）
+      const amp = 0.4 + 0.6 * (noise(x / 11 + 40) + 1) / 2;
+      return 112 * amp * noise(x / 4.6) + 30 * noise(x / 10 + 300) + laneW(x, (c - mid) / GAP); };
+    const laneW = (x, l) => { const l0 = Math.floor(l), f = l - l0, n = k => 10 * noise(x / 5.5 + 200 + k * 37); return f < 1e-6 ? n(l0) : n(l0) + (n(l0 + 1) - n(l0)) * f; };   // レーンごとの ゆるい ゆれ（分かれ道の 途中は なめらかに つなぐ）
     const AC = (a, c) => AC0(a, c + wv(a, c));                               // うねりを くわえた 場所
     const aOf = id => PAD + BOARD[id].col * STEP, cOf = id => mid + BOARD[id].lane * GAP;
     const pos = id => AC(aOf(id), cOf(id));
