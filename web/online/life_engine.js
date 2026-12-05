@@ -966,10 +966,16 @@
     const BOARD = BOARDS[ph].nodes, STAGES = BOARDS[ph].stages;
     const MAXLANE = Math.max(...BOARD.map(n => Math.abs(n.lane))), MAXCOL = Math.max(...BOARD.map(n => n.col));
     const stageAt = id => { let t = STAGES[0]; for (const x of STAGES) if (id >= x[0]) t = x; return t; };
-    const WAVE = 30, mid = MAXLANE * GAP + PAD + WAVE;
+    // うねり：なめらかな ノイズを 重ねて、まっすぐな 所・大きく 曲がる 所・小きざみに ゆれる 所を まぜる（期ごとに ちがう 形）
+    const NR = rng(ph * 131 + 17), NT = Array.from({ length: 512 }, () => NR() * 2 - 1);
+    const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * f * (f * (f * 6 - 15) + 10); const a0 = NT[((i % 512) + 512) % 512], a1 = NT[(((i + 1) % 512) + 512) % 512]; return a0 + (a1 - a0) * u; };
+    const WAVE = 92, mid = MAXLANE * GAP + PAD + WAVE;
     const AC0 = (a, c) => vert ? { x: c, y: a } : { x: a, y: c };          // a＝すすむ 方向、c＝よこ（レーン）方向
-    const wv = a => WAVE * Math.sin(a / STEP * 0.52 + 0.6);
-    const AC = (a, c) => AC0(a, c + wv(a));                                  // うねりを くわえた 場所
+    const wv = (a, c) => { const x = a / STEP;
+      const amp = Math.max(0, Math.abs(noise(x / 5.3 + 40)) * 1.6 - 0.25);              // 曲がりの 強さも 場所で かわる（0 ＝ まっすぐ）
+      return 60 * amp * noise(x / 2.4) + 16 * noise(x / 1.15 + 90) * (0.4 + amp) + laneW(x, (c - mid) / GAP); };
+    const laneW = (x, l) => { const l0 = Math.floor(l), f = l - l0, n = k => 11 * noise(x / 1.7 + 200 + k * 37); return f < 1e-6 ? n(l0) : n(l0) + (n(l0 + 1) - n(l0)) * f; };   // レーンごとの 小さな ゆれ（分かれ道の 途中は なめらかに つなぐ）
+    const AC = (a, c) => AC0(a, c + wv(a, c));                               // うねりを くわえた 場所
     const aOf = id => PAD + BOARD[id].col * STEP, cOf = id => mid + BOARD[id].lane * GAP;
     const pos = id => AC(aOf(id), cOf(id));
     const along = PAD * 2 + MAXCOL * STEP, across = mid * 2;
@@ -1009,7 +1015,7 @@
     bands.forEach((b, i) => {
       if (i === 0 || i % 2) return;
       const a = b.a0, pts = [];
-      for (let c = -40; c <= across + 40; c += 24) pts.push(AC0(a + 10 * Math.sin(c / 70 + i), c));
+      for (let c = -40; c <= across + 40; c += 20) pts.push(AC0(a + 16 * noise(c / 90 + i * 37) + 6 * noise(c / 30 + i * 11), c));
       rivers.push(toD(pts));
       for (const e of E) if (e.a1 < a && e.a2 > a) {
         const t = (a - e.a1) / (e.a2 - e.a1), c = e.c1 + (e.c2 - e.c1) * ease(t);
