@@ -581,3 +581,5 @@ body.ovl .lf{z-index:auto}
 @keyframes lf-dust{from{transform:translate(0,0) scale(.5);opacity:.9}to{transform:translate(var(--dx),var(--dy,-2px)) scale(1.4);opacity:0}}
 .lf-scene{position:absolute;width:210px;height:150px;transform:translate(-50%,-50%);pointer-events:none;z-index:0}
 .lf-scene svg{display:block;overflow:visible}
+/* 下から 出る 選択シートや 相談シートが 開いて いる あいだは スタンプを かくす（ボタンと 重ならない ように） */
+body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
