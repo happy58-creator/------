@@ -159,7 +159,11 @@
     if (tl.hob) { const more = HOBBIES.map((_, i) => i).filter(i => !me.hobbies.includes(i)); me.hobbies = tl.hob > 0 ? [...me.hobbies, ...more.slice(0, tl.hob)] : me.hobbies.slice(0, Math.max(0, me.hobbies.length + tl.hob)); }
     if (ph >= 3 && T.home) { me.house = +wpick(r, Object.fromEntries(T.home.map((w, i) => [i, w]))); me.loan = 0; me.repay = 0; }
     if (ph >= 3 && T.jobs.length) { const pool = poolFor(me).filter(j => T.jobs.includes(j.lad)); if (pool.length && !me.retired) me.job = pool[Math.floor(r() * pool.length)]; else if (pool.length) me.job = pool[0]; }
-    me.money += targetOf(ph) - pointsOf(me) + (3 - edu) * (COMP[ph] || 0) + (ph === 4 && me.retired ? 400 : 0);   // はじめの ポイントを そろえる（老後の 引退組は 給料が ない ぶん 少し たす）
+    // はじめの ポイントを そろえる（老後の 引退組は 給料が ない ぶん 少し たす）。
+    // 高い 家を もって はじまると その ぶん お金が 大きく マイナスに なるので、お金が 少なすぎる ときは 家を 1つずつ 小さく する
+    const fit = () => targetOf(ph) - pointsOf(me) + (3 - edu) * (COMP[ph] || 0) + (ph === 4 && me.retired ? 400 : 0);
+    while (me.house > 0 && me.money + fit() < 60) me.house--;
+    me.money += fit();
     me.typ = t;
     const fam = me.kids ? `子ども ${me.kids}人` : me.married ? "夫婦" : "ひとり";
     me.intro = `${EDU[edu]}・` + (me.retired ? "年金ぐらし" : me.job ? `${me.civil ? "公務員の " : me.free ? (me.ceo ? "社長の " : "フリーの ") : ""}${me.job.n}` : "しごとを さがし中") + `・${fam}` + (me.house >= 0 ? `・${HOUSES[me.house].n}` : "・実家ぐらし");
