@@ -1975,9 +1975,9 @@
           <!-- さいごの 結果 -->
           <div v-if="st.over && !pop" class="lf-sheet lf-final">
             <div class="lf-ask">{{ st.over.stopped ? '⏹ 途中で おわり（いまの 状態で 順位）' : '🏁 第' + PH + '期 ' + PHN.n + ' おしまい！' }}</div>
-            <small class="muted">この 期の 順位は、この 期で ふやした ポイント（お金＋（幸福度＋名声）×10${U}）で きまるよ</small>
+            <small class="muted">この 期の 順位は、この 期で ふやした ポイント（資産＋（幸福度＋名声）×10${U}）で きまるよ。資産＝お金＋家の 値段−ローン</small>
             <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
-              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（お金 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
+              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（資産 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
