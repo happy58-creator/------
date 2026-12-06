@@ -1868,8 +1868,11 @@
           window.__lfSaved[key] = 1;
           props.act("lifesave", { data: saveOf(st.value, props.me) });
         }, { immediate: true });
+        // 念のため：部屋が「おわり」に なったら もう一度 セーブを 送る（とちゅうで 消えて いても 次の 期へ すすめる ように）
+        const resave = () => { const P0 = st.value.P[props.me]; if (st.value.over && P0 && !P0.cpu) props.act("lifesave", { data: saveOf(st.value, props.me) }); };
+        watch(() => props.room.status, (v, old) => { if (v === "end" && old && old !== "end") resave(); });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
-        const nextPhase = () => props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`);
+        const nextPhase = () => { resave(); props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`); };
         return { needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,

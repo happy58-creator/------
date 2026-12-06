@@ -11,7 +11,20 @@
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
                            pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null, wstep: {} });
-      function send(v) { S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000); }
+      // サーバーへ 送る：Streamlit は つづけて 送ると 前の 値が 上書きされて 消えることが あるので、
+      // 1つずつ 順番に（前の 返事＝画面の 更新が 来てから つぎ。来なくても 2.5秒で つぎ）
+      const SQ = []; let inflight = 0, lastSent = 0;
+      function pump() {
+        if (!SQ.length) return;
+        if (inflight && Date.now() - lastSent < 2500) return;
+        const v = SQ.shift(); inflight = 1; lastSent = Date.now();
+        S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000);
+      }
+      function send(v) {
+        if (v.op === "live") { const j = SQ.findIndex(x => x.op === "live" && x.room === v.room); if (j >= 0) { SQ[j] = v; return; } }   // 指の 位置などは 新しい ほうだけ
+        SQ.push(v); pump();
+      }
+      setInterval(pump, 400);
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
       // いま 画面に 見えている ところの まんなか（iframe が 長い ときも、見えている 場所の 中央に 出す）
       function visibleMid() {
@@ -33,6 +46,7 @@
       Streamlit.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
         S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
+        inflight = 0; setTimeout(pump, 80);
         if (S.full) cover();                       // 読み直しで iframe の 形が もどされても、かぶせ直す
       });
 
@@ -135,9 +149,16 @@
         if (!r || !s || !s.over || r.status !== "play") return;
         const key = r.id + "-" + r.no;
         if (S.sentEnd[key]) return;
-        S.sentEnd[key] = 1;
+        S.sentEnd[key] = Date.now();
         send({ op: "end", room: r.id, result: s.over });
       });
+      // とどかなかった ときの ために：決着して いるのに 部屋が「プレイ中」の ままなら 6秒ごとに 送りなおす
+      setInterval(() => {
+        const r = S.room, s = st.value;
+        if (!r || !s || !s.over || r.status !== "play") return;
+        const key = r.id + "-" + r.no;
+        if (S.sentEnd[key] && Date.now() - S.sentEnd[key] > 6000) { S.sentEnd[key] = Date.now(); send({ op: "end", room: r.id, result: s.over }); }
+      }, 3000);
       const isHost = computed(() => S.room && S.room.host === S.me);
       const canStart = computed(() => S.room && S.room.players.length >= S.room.min);
       const link = computed(() => {

@@ -335,6 +335,8 @@ def act(me, a):
         if op == "lifesave" and GAMES[room["game"]].get("setup") and room["status"] in ("play", "end"):
             d = a.get("data")
             if isinstance(d, dict) and int(d.get("phase") or 0) in (1, 2, 3, 4) and len(json.dumps(d)) < 6000:
+                if _saves(s).get(_skey(room, me)) == d:     # 同じ セーブが もう 一度 とどいた（送りなおし）
+                    return rid, ""
                 _saves(s)[_skey(room, me)] = d
                 try:
                     datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": _skey(room, me), "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),

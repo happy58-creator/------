@@ -422,9 +422,15 @@ def gate(is_home):
     _render_bridge()                 # 保存・削除の指示を出し、保存されているトークンを読む
     if is_logged_in():
         return
-    if _stored_token() is None:
-        # ブラウザーに保存されたトークンの返事を待っているところ（返事が来たら自動で読み直して、ログインしたままにする）
+    if _stored_token() is None and not st.session_state.get("auth_show_login"):
+        # ブラウザーに保存された トークンの 返事を 待って いる ところ。ここで ログイン画面を 出すと、
+        # 通信が つなぎ直った ときなどに 一瞬 ログイン画面が 見えて しまうので、「たしかめています」だけ 出して 待つ
+        # （返事が 来たら 自動で 読み直して、ログインした まま もとの 画面に もどる）
         st.caption("ログイン状態を たしかめています…")
+        if st.button("ログイン画面を 出す", key="auth_show_login_btn", type="tertiary"):
+            st.session_state["auth_show_login"] = True
+            st.rerun()
+        st.stop()
     if is_home:
         login_screen()
     else:
