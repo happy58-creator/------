@@ -83,6 +83,14 @@
     ding: () => { tone(1568, 0.5, { vol: 0.1 }); tone(2349, 0.4, { vol: 0.05 }); },
     sweep: (up, dur = 2) => tone(up ? 300 : 900, dur, { f2: up ? 1100 : 180, type: "sawtooth", vol: 0.04 }),
     swish: () => noise(0.18, { freq: 900, q: 0.7, vol: 0.12 }),
+    // ボードゲーム・トランプ用
+    place: () => { tone(900, 0.05, { f2: 500, type: "triangle", vol: 0.22 }); noise(0.04, { freq: 2200, vol: 0.12 }); },          // コトッ（駒・石を 置く）
+    place2: () => { tone(760, 0.05, { f2: 420, type: "triangle", vol: 0.2 }); noise(0.04, { freq: 1900, vol: 0.1 }); },          // 相手の 手
+    capture: () => { tone(300, 0.12, { f2: 120, vol: 0.28 }); noise(0.08, { freq: 900, vol: 0.18 }); tone(1200, 0.06, { at: 0.05, type: "square", vol: 0.05 }); },
+    check: () => notes([[880, 0, 0.1], [1175, 0.1, 0.22]], { type: "square", vol: 0.08 }),
+    flip: () => { noise(0.07, { freq: 3000, q: 0.8, vol: 0.12 }); tone(1400, 0.04, { at: 0.03, vol: 0.05 }); },
+    card: () => { noise(0.12, { freq: 2600, q: 0.6, vol: 0.16 }); },
+    nope: () => tone(330, 0.18, { f2: 260, type: "triangle", vol: 0.12 }),
   };
   // 時間の かかる 音（くりかえし）。止める 関数を かえす
   const loop = (fn, every, ms) => { if (!on) return () => {}; let n = 0; const id = setInterval(() => { fn(n++); }, every); const tm = setTimeout(() => clearInterval(id), ms); return () => { clearInterval(id); clearTimeout(tm); }; };

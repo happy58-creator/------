@@ -3,7 +3,7 @@
    Python へ：{ op, room, ... , nonce }（op：create・join・leave・open・lobby・start・rematch・move・secret・end・resign・offer・answer・invite・stamp） */
 (function () {
   "use strict";
-  const { createApp, reactive, computed, watch } = Vue;
+  const { createApp, reactive, computed, watch, ref } = Vue;
   const GAMES = window.ONLINE_GAMES, SOON = window.ONLINE_SOON || [];
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -159,6 +159,40 @@
         const key = r.id + "-" + r.no;
         if (S.sentEnd[key] && Date.now() - S.sentEnd[key] > 6000) { S.sentEnd[key] = Date.now(); send({ op: "end", room: r.id, result: s.over }); }
       }, 3000);
+      // ---- 効果音（みらいすごろく 以外の ゲーム。すごろくは 自分の 画面で 鳴らす）----
+      const snd = ref(window.SFX ? window.SFX.on : false);
+      const toggleSnd = () => { if (window.SFX) snd.value = window.SFX.toggle(); };
+      const sfx = k => { if (window.SFX) window.SFX.play(k); };
+      let sKey = "", sN = 0, sTurn = null, sScore = null, sStatus = "";
+      const turnOf = (g, s) => !s ? null : g === "chess" ? s.side[s.turn] : (g === "othello" || g === "gomoku") ? s.side[s.s.turn] : s.turn;
+      watch(() => S.room ? [S.room.id, S.room.no, S.room.moves.length, S.room.status].join("|") : "", () => {
+        const r = S.room, s = st.value;
+        if (!r || r.game === "life" || !s) { sKey = ""; return; }
+        const key = r.id + "-" + r.no;
+        if (key !== sKey) { sKey = key; sN = r.moves.length; sTurn = turnOf(r.game, s); sScore = s.score ? { ...s.score } : null; sStatus = r.status; return; }   // 入った ときは 鳴らさない
+        const add = r.moves.slice(sN); sN = r.moves.length;
+        for (const m of add.slice(-3)) {
+          if (m.k === "x") continue;
+          const d = m.d || {}, mine = m.by === S.me;
+          if (r.game === "chess") { const san = s.sans[s.sans.length - 1] || ""; sfx(/\+/.test(san) ? "check" : /x/.test(san) ? "capture" : mine ? "place" : "place2"); }
+          else if (r.game === "othello" || r.game === "gomoku") {
+            sfx(mine ? "place" : "place2");
+            if (r.game === "othello" && s.score && sScore) { const k = Object.keys(s.score), fl = Math.min(8, Math.max(0, Math.max(...k.map(c => Math.abs((s.score[c] || 0) - (sScore[c] || 0)))) - 1)); for (let i = 0; i < fl; i++) setTimeout(() => sfx("flip"), 120 + i * 70); }
+          }
+          else if (r.game === "memory") { sfx("flip"); if (s.last && s.last.t === m.t) setTimeout(() => sfx(s.last.ok ? "coin" : "nope"), 450); }
+          else if (r.game === "janken" || r.game === "amida") sfx("tick");
+          else if (d.k !== "ord") sfx(d.k === "pass" ? "tick" : "card");
+        }
+        sScore = s.score ? { ...s.score } : null;
+        const t = turnOf(r.game, s);
+        if (r.status === "play" && t === S.me && sTurn !== S.me && add.length) setTimeout(() => sfx("pikon"), 300);
+        sTurn = t;
+        if (r.status === "end" && sStatus === "play") {
+          const res = r.result || {};
+          setTimeout(() => sfx(res.draw ? "ok" : (res.winners || []).includes(S.me) ? "bigwin" : (res.winners || []).length ? "lose" : "fanfare"), 500);
+        }
+        sStatus = r.status;
+      });
       const isHost = computed(() => S.room && S.room.host === S.me);
       const canStart = computed(() => S.room && S.room.players.length >= S.room.min);
       const link = computed(() => {
@@ -179,7 +213,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { twoStep, step2, goStep, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -229,7 +263,7 @@
       <!-- ===== 部屋 ===== -->
       <template v-else>
         <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button>
-          <button class="leavebtn" @click="leave">🚪 部屋を出る</button><b>{{ gname(S.room.game) }}</b>
+          <button class="leavebtn" @click="leave">🚪 部屋を出る</button><button v-if="S.room.game !== 'life'" class="sndbtn" :title="snd ? '効果音を けす' : '効果音を ならす'" @click="toggleSnd">{{ snd ? '🔊' : '🔇' }}</button><b>{{ gname(S.room.game) }}</b>
           <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button>
           <button v-if="isBig && S.full" class="fsbtn" @click="shrink" title="小さく もどす">✕</button>
           <button v-else-if="isBig && S.room.status !== 'wait'" class="fsbtn" @click="enterFull" title="画面いっぱいに">⛶</button></div>
