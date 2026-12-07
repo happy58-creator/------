@@ -30,6 +30,7 @@ PAGE_DEFS = [
     ("chess", "pages/7_チェスVS.py", "チェス", ":material/sports_esports:", "chess"),
     ("online", "pages/15_オンライン対戦.py", "オンライン対戦", ":material/public:", "online"),
     ("boards", "pages/16_オセロ・五目並べ.py", "オセロ・五目並べ", ":material/grid_on:", "boards"),
+    ("cards", "pages/17_トランプ.py", "トランプ", ":material/style:", "cards"),
     ("rapid", "pages/8_限界突破ゲーム.py", "連打ゲーム", ":material/bolt:", "rapid"),
     ("story", "pages/11_ストーリーモード.py", "ストーリーモード", ":material/shield:", "story"),
     ("itpass", "pages/12_ITパスポート.py", "ITパスポート", ":material/computer:", "itpass"),
@@ -39,7 +40,7 @@ PAGE_DEFS = [
 SECTIONS = {
     "": ["home"],
     "べんきょう": ["calc", "kokugo", "english", "speaking", "kanji", "typing", "programming", "itpass", "fe"],
-    "ゲーム": ["online", "lottery", "janken", "chess", "boards", "rapid", "story"],
+    "ゲーム": ["online", "lottery", "janken", "chess", "boards", "cards", "rapid", "story"],
     "きろく": ["history"],
 }
 PAGES = {}  # 名前 -> st.Page（教材.py が毎回つくる）

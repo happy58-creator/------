@@ -13,9 +13,9 @@ _APPS = ["calc", "english", "fe", "itpass", "kanji", "kokugo", "programming", "s
 _KIT = ["english", "kanji", "kokugo", "programming", "seiseki", "speaking", "typing"]
 SHARED = {
     "icons.js": _APPS,
-    "vendor/vue.global.prod.js": _APPS + ["online", "boards"],
-    "boardgames.js": ["online", "boards"],          # オセロ・五目並べの ルールと CPU（ひとり用と オンラインで 共通）
-    "streamlit.js": _APPS + ["home", "online", "boards", "chess", "amida", "tap"],
+    "vendor/vue.global.prod.js": _APPS + ["online", "boards", "cards"],
+    "boardgames.js": ["online", "boards", "cards"],          # オセロ・五目並べの ルールと CPU（ひとり用と オンラインで 共通）
+    "streamlit.js": _APPS + ["home", "online", "boards", "cards", "chess", "amida", "tap"],
     "kit.js": _KIT,
     "base.css": _KIT,
     "exam_kit.js": ["fe", "itpass"],
@@ -23,7 +23,10 @@ SHARED = {
 
 
 # 共通ファイル以外で、ほかの 部品に コピーする もの（元の 場所 → コピー先）
-COPIES = {"chess/engine.js": ["online/chess_engine.js"]}   # オンライン対戦の チェスも 同じ ルール
+COPIES = {"chess/engine.js": ["online/chess_engine.js"],   # オンライン対戦の チェスも 同じ ルール
+          # ひとり用 トランプ（web/cards）は オンライン対戦の トランプの ルール・画面・ロボを そのまま つかう
+          "online/games.js": ["cards/games.js"], "online/cards.js": ["cards/cards.js"],
+          "online/sfx.js": ["cards/sfx.js"], "online/style.css": ["cards/online.css"]}
 
 
 def _sync_shared():
@@ -71,6 +74,14 @@ _boards = components.declare_component("board_game", path=str(_WEB / "boards"))
 def board_game(key="boards"):
     """オセロ・五目並べ（CPU対戦・2人対戦）。ゲームが 終わると {type: "game_over", id, game, mode, level, result, moves} を 返す"""
     return _boards(key=key, default=None)
+
+
+_cards = components.declare_component("card_game", path=str(_WEB / "cards"))
+
+
+def card_game(key="cards"):
+    """トランプ（コンピューター対戦）：神経衰弱・ババ抜き・七並べ・大富豪。ゲームが 終わると {type: "game_over", id, game, players, result} を 返す"""
+    return _cards(key=key, default=None)
 
 
 def online_game(key, **args):

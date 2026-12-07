@@ -1,0 +1,10 @@
+/* ひとり用 トランプ（online.css の 上に すこしだけ） */
+.cg-top{display:flex;align-items:center;gap:8px;margin:4px 0}
+.cg-top b{flex:1;text-align:center;font-size:17px}
+.cg-n{display:flex;gap:6px;flex-wrap:wrap}
+.cg-res{text-align:center}
+.cg-res .big{font-size:26px;font-weight:900;margin:4px 0}
+.cg-res .rank{display:flex;flex-direction:column;gap:4px;margin:8px auto;max-width:320px}
+.cg-res .rank div{display:flex;justify-content:space-between;background:#fff7f2;border-radius:10px;padding:4px 10px;font-weight:700}
+.cg-res .rank div.me{background:var(--pri);color:#fff}
+.sndbtn{border:none;background:#fff;border-radius:999px;width:34px;height:34px;font-size:16px;box-shadow:0 1px 3px rgba(0,0,0,.15);cursor:pointer;flex:none}

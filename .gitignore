@@ -66,3 +66,12 @@ web/online/boardgames.js
 web/chess/streamlit.js
 web/amida/streamlit.js
 web/tap/streamlit.js
+
+# ひとり用 トランプ（web/cards）へ 起動時に コピーする もの
+web/cards/streamlit.js
+web/cards/vendor/
+web/cards/boardgames.js
+web/cards/games.js
+web/cards/cards.js
+web/cards/sfx.js
+web/cards/online.css
