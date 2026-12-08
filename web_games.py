@@ -19,6 +19,7 @@ SHARED = {
     "kit.js": _KIT,
     "base.css": _KIT,
     "exam_kit.js": ["fe", "itpass"],
+    "exam_reader.js": ["fe", "itpass"],
 }
 
 

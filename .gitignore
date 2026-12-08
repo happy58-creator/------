@@ -19,10 +19,12 @@ web/fe/icons.js
 web/fe/vendor/vue.global.prod.js
 web/fe/streamlit.js
 web/fe/exam_kit.js
+web/fe/exam_reader.js
 web/itpass/icons.js
 web/itpass/vendor/vue.global.prod.js
 web/itpass/streamlit.js
 web/itpass/exam_kit.js
+web/itpass/exam_reader.js
 web/kanji/icons.js
 web/kanji/vendor/vue.global.prod.js
 web/kanji/streamlit.js
