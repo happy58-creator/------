@@ -512,22 +512,37 @@ const app = createApp({
     const lessonOf = cat => LESSON[cat];
     // ---- 読み上げ（exam_reader.js）----
     const RD = window.ExamReader; RD.addTerms(TERMS);
-    const ansItems = q => [{ t: `正解は、${KANA[q.answer]}。${q.choices[q.answer]}`, gap: 800 }, { t: `解説。${q.exp}`, gap: 1000 }];
-    const qItems = (q, n) => [{ t: `${n ? '第' + n + '問。' : ''}${q.q}`, gap: 800 }, ...q.choices.map((c, k) => ({ t: `${KANA[k]}、${c}`, gap: 600 }))];
+    const pick = RD.pick;
+    // 画面を 読むときは、いま 読んでいる 文に 色が つく（画面が かわったら 止める）
+    watch(() => [S.view, S.lessonCat, S.run && S.run.i, S.run && S.run.ids && S.run.ids[0]], () => RD.stopDom());
+    const app = () => document.querySelector("#app");
     const termText = t => `${t.yomi || t.term}。${t.def}`;
-    function lessonItems(cat, u0 = 0) {
+    // 演習画面の 🔊：問題 → 選択肢（画面の 文に 色）
+    const readQ = () => { const q = cur.value; if (q) RD.read(`${CAT[q.cat].name}・${q.topic || q.id}`, RD.dom([...app().querySelectorAll(".qcard [data-rd], .choices [data-rd]")]), { dom: true }); };
+    const readA = () => {
+      const q = cur.value; if (!q) return;
+      const a = app(), ch = a.querySelectorAll(".choices [data-rd]")[q.answer], exp = a.querySelector(".fb .exp");
+      RD.read(`${CAT[q.cat].name}・${q.topic || q.id}（解説）`, [
+        { t: "正解は、", hl: a.querySelector(".fb .fb-h"), gap: 700, unit: 0 },
+        { t: `${KANA[q.answer]}、${q.choices[q.answer]}、です。`, hl: ch, gap: 900 },
+        { t: pick(["では、解説です。", "解説です。", "ポイントを 見て みましょう。"]), hl: exp, gap: 600 },
+        ...RD.dom([exp]).map(x => ({ ...x, unit: 0 })),
+      ], { dom: true });
+    };
+    // 学ぶ → レッスン：画面の 文を 上から（文ごとに 色）
+    const readLesson = cat => nextTick(() => RD.read(CAT[cat].name, [...RD.dom(app()), { t: "この レッスンは、ここまでです。おつかれさまでした。", gap: 0 }], { dom: true }));
+    // 聞き流し 用（画面を 見なくても わかるように、つなぎの ことばを 入れる）
+    function lessonItems(cat, u0 = 0, first = true) {
       const l = LESSON[cat]; if (!l) return [];
-      const it = [{ t: `${CAT[cat].name}。${l.summary || ""}`, gap: 1000, label: CAT[cat].name, unit: u0 }];
-      (l.sections || []).forEach((s, i) => it.push({ t: s.h, gap: 600, label: CAT[cat].name + "・" + s.h, unit: u0 + i + 1 }, { t: s.body, gap: 1200 }));
+      const nm = CAT[cat].name;
+      const it = [{ t: `${first ? "" : pick(["次の 単元は、", "続いて、"])}${nm}。${l.summary || ""}`, gap: 1000, label: nm, unit: u0, show: { h: nm, text: l.summary || "" } }];
+      (l.sections || []).forEach((s, i) => it.push({ t: `${i ? (i % 2 ? "次は、" : "続いて、") : "まずは、"}${s.h}、です。`, gap: 600, label: nm + "・" + s.h, unit: u0 + i + 1, show: { h: s.h, text: s.body } }, { t: s.body, gap: 1200 }));
       let u = u0 + (l.sections || []).length + 1;
-      if ((l.tips || []).length) it.push({ t: "試験の ツボ。" + l.tips.join("。"), gap: 1200, label: CAT[cat].name + "・試験のツボ", unit: u++ });
+      if ((l.tips || []).length) it.push({ t: "ここで、試験の ツボです。" + l.tips.join("。"), gap: 1200, label: nm + "・試験のツボ", unit: u++, show: { h: "試験のツボ", text: l.tips.join("<br>") } });
       const ts = TERMS.filter(t => t.cat === cat);
-      if (ts.length) { it.push({ t: "重要用語。", gap: 500, label: CAT[cat].name + "・重要用語", unit: u++ }); ts.forEach(t => it.push({ t: termText(t), gap: 1000 })); }
+      if (ts.length) { it.push({ t: "大事な 用語を 確認しましょう。", gap: 500, label: nm + "・重要用語", unit: u++ }); ts.forEach(t => it.push({ t: termText(t), gap: 1000, show: { h: t.term + (t.yomi ? "（" + t.yomi + "）" : ""), text: t.def } })); }
       return it;
     }
-    const readQ = () => { const q = cur.value; if (q) RD.read(`${CAT[q.cat].name}・${q.topic || q.id}`, qItems(q)); };
-    const readA = () => { const q = cur.value; if (q) RD.read(`${CAT[q.cat].name}・${q.topic || q.id}（解説）`, ansItems(q)); };
-    const readLesson = cat => RD.read(CAT[cat].name, lessonItems(cat));
     // 聞き流し（問題 → 考える時間 → 正解と解説 → 次 … ／ レッスン ／ 用語）
     S.ls = { what: "q", scope: "f", f: Object.keys(FIELDS)[0], cat: CATS[0].id, n: 10, order: "random" };
     const lsCats = () => S.ls.scope === "all" ? CATS : S.ls.scope === "f" ? CATS.filter(c => c.f === S.ls.f) : CATS.filter(c => c.id === S.ls.cat);
@@ -535,30 +550,38 @@ const app = createApp({
       const cats = lsCats(), set = new Set(cats.map(c => c.id)), o = S.ls;
       if (o.what === "lesson") {
         const it = []; let u = 0;
-        for (const c of cats) { const li = lessonItems(c.id, u); if (li.length) { it.push(...li); u = Math.max(...li.filter(x => x.unit != null).map(x => x.unit)) + 1; } }
+        cats.forEach((c, k) => { const li = lessonItems(c.id, u, k === 0); if (li.length) { it.push(...li); u = Math.max(...li.filter(x => x.unit != null).map(x => x.unit)) + 1; } });
+        it.push({ t: "これで おしまいです。おつかれさまでした。", gap: 0 });
         return RD.read("聞き流し：レッスン", it);
       }
       if (o.what === "term") {
         let ts = TERMS.filter(t => set.has(t.cat)); ts = o.order === "random" ? shuffle(ts) : ts; if (o.n) ts = ts.slice(0, o.n);
-        return RD.read("聞き流し：用語", ts.map((t, i) => ({ t: termText(t), gap: 1400, label: `${i + 1}語目・${t.term}`, unit: i })));
+        return RD.read("聞き流し：用語", [...ts.map((t, i) => ({ t: termText(t), gap: 1400, label: `${i + 1}語目・${t.term}`, unit: i, show: { h: t.term + (t.yomi ? "（" + t.yomi + "）" : ""), text: t.def } })),
+          { t: "これで おしまいです。おつかれさまでした。", gap: 0 }]);
       }
       let qs = Q.filter(q => set.has(q.cat)); qs = o.order === "random" ? shuffle(qs) : qs; if (o.n) qs = qs.slice(0, o.n);
       const it = [];
       qs.forEach((q, i) => {
-        const lb = `第${i + 1}問・${q.topic || CAT[q.cat].name}`;
-        it.push({ ...qItems(q, i + 1)[0], label: lb, unit: i }, ...qItems(q, i + 1).slice(1));
-        if (RD.R.think > 0) it.push({ wait: RD.R.think * 1000, waitText: "考える時間…", label: lb });
-        it.push(...ansItems(q).map((x, k) => k === ansItems(q).length - 1 ? { ...x, gap: 1500 } : x));
+        const n = i + 1, lb = `第${n}問・${q.topic || CAT[q.cat].name}`, sh = part => ({ qid: q.id, part });
+        const intro = n === 1 ? "では、第1問です。" : n === qs.length && qs.length > 2 ? `最後の 問題です。第${n}問。` : pick([`じゃあ、次の 問題。第${n}問です。`, `続いて、第${n}問。`, `第${n}問です。`]);
+        it.push({ t: intro, gap: 500, label: lb, unit: i, show: sh("q") }, { t: q.q, gap: 900 });
+        q.choices.forEach((c, k) => it.push({ t: `${KANA[k]}、${c}`, gap: 650, show: sh(k) }));
+        if (RD.R.think > 0) it.push({ t: pick(["さあ、どれでしょう。", "どれだと 思いますか。", "考えて みましょう。"]), gap: 200, show: sh("think") }, { wait: RD.R.think * 1000, waitText: "考える時間…" });
+        it.push({ t: "正解は、", gap: 700, show: sh("ans") }, { t: `${KANA[q.answer]}、${q.choices[q.answer]}、です。`, gap: 900 },
+                { t: pick(["では、解説です。", "解説です。", "ポイントを 見て みましょう。"]), gap: 500, show: sh("exp") }, { t: q.exp, gap: 1600 });
       });
+      it.push({ t: "これで おしまいです。おつかれさまでした。", gap: 0, show: null });
       RD.read("聞き流し：問題", it);
     }
+    const npQ = computed(() => RD.R.show && RD.R.show.qid ? QID[RD.R.show.qid] : null);
+    const npAfter = computed(() => RD.R.show && ["ans", "exp"].includes(RD.R.show.part));
     const lsCount = computed(() => { const set = new Set(lsCats().map(c => c.id)); return S.ls.what === "lesson" ? set.size : S.ls.what === "term" ? TERMS.filter(t => set.has(t.cat)).length : Q.filter(q => set.has(q.cat)).length; });
     const termsOf = cat => TERMS.filter(t => t.cat === cat);
     const qCount = cat => Q.filter(q => q.cat === cat).length;
     function openLesson(cat) { S.lessonCat = cat; S.view = "lesson"; top(); }
     const lessonIdx = computed(() => CATS.findIndex(c => c.id === S.lessonCat));
 
-    return { RD, readQ, readA, readLesson, startListen, lsCount, S, L, FIELDS, CATS, CAT, KANA, Q, QID, EXAMS, PASS_TOTAL, PASS_FIELD, TERMS, pct, fmtTime, stat, catStat, fieldStat, allStat, weakIds, flagIds, sessions, examSessions, weakCats, daysLeft,
+    return { RD, readQ, readA, readLesson, startListen, lsCount, npQ, npAfter, S, L, FIELDS, CATS, CAT, KANA, Q, QID, EXAMS, PASS_TOTAL, PASS_FIELD, TERMS, pct, fmtTime, stat, catStat, fieldStat, allStat, weakIds, flagIds, sessions, examSessions, weakCats, daysLeft,
       K, NF, nfOf, nfStat, TARGET, GOALS, dueIds, todayInfo, todayCount, todayPlan, startToday, streakDays, paceText, goalEst, goalNote, dueCards, qNow, examPace, timeInfo,
       setWhy, runWhy, allWhy, askCoach, askMore, openReport, sendReport,
       startDrill, startFromSetup, drillCat, startExam, resumeExam, isExam, remain, cur, choose, go, next, toggleFlag, toggleMark, finishAsk, finishRun, quitRun, reviewIds, retryWrong, openReview,
@@ -659,14 +682,14 @@ const app = createApp({
   <template v-else-if="S.view === 'lesson'">
     <div class="bar-top"><button class="back" @click="S.view = 'learn'; S.lessonCat = ''">‹ 一覧</button><b>{{ CAT[S.lessonCat].name }}</b><span></span></div>
     <template v-if="lessonOf(S.lessonCat)">
-      <div class="card lesson-head" :style="{ borderTopColor: fieldOf(S.lessonCat).color }">
+      <div class="card lesson-head" data-rd-sec :style="{ borderTopColor: fieldOf(S.lessonCat).color }">
         <small :style="{ color: fieldOf(S.lessonCat).color }">{{ fieldOf(S.lessonCat).name }}・{{ S.lessonCat }}</small>
-        <h2>{{ CAT[S.lessonCat].name }}</h2><p>{{ lessonOf(S.lessonCat).summary }}</p><button v-if="RD.OK" class="rd-btn" @click="readLesson(S.lessonCat)">🎧 このレッスンを 聞く</button>
+        <h2 data-rd data-rd-unit :data-rd-label="CAT[S.lessonCat].name" :data-rd-say="CAT[S.lessonCat].name + '。'">{{ CAT[S.lessonCat].name }}</h2><p data-rd>{{ lessonOf(S.lessonCat).summary }}</p><button v-if="RD.OK" class="rd-btn" @click="readLesson(S.lessonCat)">🎧 このレッスンを 聞く</button>
       </div>
-      <div v-for="(s, i) in lessonOf(S.lessonCat).sections" :key="i" class="card sec"><h3>{{ s.h }}</h3><div class="rich" v-html="s.body"></div></div>
-      <div class="card tips" v-if="(lessonOf(S.lessonCat).tips || []).length"><h3>試験のツボ</h3><ul><li v-for="(t, i) in lessonOf(S.lessonCat).tips" :key="i" v-html="t"></li></ul></div>
-      <div class="card" v-if="termsOf(S.lessonCat).length"><h3>重要用語</h3>
-        <div v-for="t in termsOf(S.lessonCat)" :key="t.term" class="term"><b>{{ t.term }}</b><small v-if="t.yomi">{{ t.yomi }}</small><p>{{ t.def }}</p></div></div>
+      <div v-for="(s, i) in lessonOf(S.lessonCat).sections" :key="i" class="card sec" data-rd-sec><h3 data-rd data-rd-unit :data-rd-label="s.h" :data-rd-say="(i ? (i % 2 ? '次は、' : '続いて、') : 'まずは、') + s.h + '、です。'" data-rd-gap="500">{{ s.h }}</h3><div class="rich" data-rd v-html="s.body"></div></div>
+      <div class="card tips" data-rd-sec v-if="(lessonOf(S.lessonCat).tips || []).length"><h3 data-rd data-rd-unit data-rd-label="試験のツボ" data-rd-say="ここで、試験の ツボです。" data-rd-gap="500">試験のツボ</h3><ul><li v-for="(t, i) in lessonOf(S.lessonCat).tips" :key="i" data-rd v-html="t"></li></ul></div>
+      <div class="card" data-rd-sec v-if="termsOf(S.lessonCat).length"><h3 data-rd data-rd-unit data-rd-label="重要用語" data-rd-say="大事な 用語を 確認しましょう。" data-rd-gap="500">重要用語</h3>
+        <div v-for="t in termsOf(S.lessonCat)" :key="t.term" class="term" data-rd :data-rd-say="(t.yomi || t.term) + '。' + t.def" data-rd-gap="1000"><b>{{ t.term }}</b><small v-if="t.yomi">{{ t.yomi }}</small><p>{{ t.def }}</p></div></div>
     </template>
     <div v-else class="card muted">この分野の解説はまだありません</div>
     <div class="btns sticky"><button class="btn" @click="lessonIdx > 0 && openLesson(CATS[lessonIdx - 1].id)" :disabled="lessonIdx <= 0">‹ 前</button><button class="btn pri" @click="drillCat(S.lessonCat)">この分野を10問解く</button><button class="btn" @click="lessonIdx < CATS.length - 1 && openLesson(CATS[lessonIdx + 1].id)" :disabled="lessonIdx >= CATS.length - 1">次 ›</button></div>
@@ -713,10 +736,10 @@ const app = createApp({
       <div class="qmeta"><span class="tag" :style="{ background: fieldOf(cur.cat).color }">{{ fieldOf(cur.cat).short }}</span><span>{{ CAT[cur.cat].name }}</span><span class="muted">{{ cur.topic }}</span>
         <span class="lv">{{ '●'.repeat(cur.level || 2) }}{{ '○'.repeat(3 - (cur.level || 2)) }}</span>
         <span v-if="S.view === 'run' && !isExam" class="qtime" :class="{ over: qNow > TARGET(cur) }" title="この問題に かかっている 時間／本番の 目安"><ic n="timer"></ic>{{ fmtTime(qNow) }}<i>／{{ fmtTime(TARGET(cur)) }}</i></span></div>
-      <div class="qtext rich" v-html="cur.q"></div><div v-if="RD.OK" class="rd-line"><button class="rd-btn" @click="readQ">🔊 問題を 読む</button></div>
+      <div class="qtext rich" data-rd v-html="cur.q"></div><div v-if="RD.OK" class="rd-line"><button class="rd-btn" @click="readQ">🔊 問題を 読む</button></div>
     </div>
     <div class="choices">
-      <button v-for="(c, k) in cur.choices" :key="k" class="ch"
+      <button v-for="(c, k) in cur.choices" :key="k" class="ch" data-rd :data-rd-say="KANA[k] + '、' + c" data-rd-gap="600"
         :class="{ sel: S.run.answers[cur.id] === k, ok: (S.run.checked[cur.id] || S.view === 'review') && k === cur.answer, ng: (S.run.checked[cur.id] || S.view === 'review') && S.run.answers[cur.id] === k && k !== cur.answer }"
         @click="S.view === 'run' && choose(k)"><span class="kana">{{ KANA[k] }}</span><span class="rich" v-html="c"></span></button>
     </div>
@@ -842,6 +865,16 @@ const app = createApp({
   <!-- ===== 成績 ===== -->
   <template v-else-if="S.view === 'listen'">
     <div class="bar-top"><button class="back" @click="goView('home')">‹ ホーム</button><b>🎧 聞き流し</b><span></span></div>
+    <div v-if="RD.R.on && !RD.R.dom && RD.R.show" class="card rd-np">
+      <div class="rd-np-h">🔊 いま 読んでいる ところ<span v-if="RD.R.label">　{{ RD.R.label }}</span></div>
+      <template v-if="npQ">
+        <div class="rd-np-q rich" :class="{ now: RD.R.show.part === 'q' }" v-html="npQ.q"></div>
+        <div v-for="(c, k) in npQ.choices" :key="k" class="rd-np-c" :class="{ now: RD.R.show.part === k, ok: npAfter && k === npQ.answer }"><b>{{ KANA[k] }}</b><span class="rich" v-html="c"></span></div>
+        <div v-if="RD.R.show.part === 'think'" class="small muted" style="margin-top:6px">🤔 考える時間{{ RD.R.waitLeft ? '… あと ' + RD.R.waitLeft + '秒' : '' }}</div>
+        <div v-if="npAfter" class="rd-np-x rich" :class="{ now: RD.R.show.part === 'exp' }"><b>正解は {{ KANA[npQ.answer] }}</b><br><span v-html="npQ.exp"></span></div>
+      </template>
+      <template v-else><div class="rd-np-big"><b>{{ RD.R.show.h }}</b></div><div class="rich" style="margin-top:6px;line-height:1.7" v-html="RD.R.show.text"></div></template>
+    </div>
     <div class="card">
       <p class="small muted">画面を 見なくても、読み上げを 聞きながら 勉強できます。問題は「問題 → 選択肢 → 考える時間 → 正解と解説」の じゅんに 自動で 進みます。<br>※ 画面を 消したり ほかの アプリに 切りかえると 止まります（画面は つけたままに なります）。</p>
       <div class="rd-set">
