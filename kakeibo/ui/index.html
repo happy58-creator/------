@@ -263,6 +263,19 @@ button.item.tap:active{background:#fdf2f6}
 /* キーボードが出ているあいだは、フッターを隠して、下に余白を足す（入力欄を上まで動かせるように） */
 body.kbd #foot, body.kbd .foot { display:none !important; }
 body.kbd #app, body.kbd .wrap { padding-bottom:55vh !important; }
+
+/* 版画風の カテゴリの 絵（絵の 中に 色の 背景が あるので、まわりの 色は 消す） */
+.pi{display:block;border-radius:24%}
+.cat{background:#fff;border-color:#efe3e8;box-shadow:none}
+.cat.on{background:#fff4f8;border-color:#d9658e;box-shadow:0 0 0 3px rgba(217,101,142,.18)}
+.cat .pi{width:40px;height:40px}
+.item .ic:has(.pi),.bic:has(.pi){background:transparent !important}
+.cic:has(.pi){background:#fff !important}
+.item .ic .pi{width:38px;height:38px}
+.bic .pi{width:100%;height:100%}
+.cic .pi{width:38px;height:38px}
+.ipick button{padding:4px}
+.ipick .pi{width:100%;height:100%}
 </style>
 </head>
 <body>
@@ -271,6 +284,7 @@ body.kbd #app, body.kbd .wrap { padding-bottom:55vh !important; }
 <div id="modal"><div class="sheet" id="sheet"></div></div>
 <div id="toast"></div>
 <div id="sync">保存中…</div>
+<script src="print_icons.js"></script>
 <script>
 "use strict";
 // ===== Streamlit とのやりとり（ライブラリなしで、決まった形のメッセージを送る） =====
@@ -387,7 +401,9 @@ const NAME_ICON = { 食費: "food", 日用品: "daily", 衣服: "clothes", 美�
   交通費: "transport", 通信費: "phone", 住居費: "house", サブスク: "subs", その他: "box", 給与: "salary", 賞与: "gift", 副収入: "work",
   積立から: "piggy", 外食: "cafe", 水道代: "water", 水道: "water", ガス代: "flame", ガス: "flame", 電気代: "bolt", 電気: "bolt", 保険: "shield", 保険料: "shield",
   税金: "doc", 貯金: "coins", 音楽: "music", 映画: "film", ジム: "gym", 美容院: "scissors", ガソリン: "fuel", お酒: "beer", おやつ: "cake", 家電: "tv", ペット: "pet", 車: "car", 旅行: "travel", 趣味: "game", 子ども: "baby", 医療: "medical", 買い物: "cart", スポーツ: "sport" };
-const svgIcon = (k, cls) => `<svg class="${cls || "li"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON[k] || CAT_ICON.tag}</svg>`;
+const svgLine = (k, cls) => `<svg class="${cls || "li"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON[k] || CAT_ICON.tag}</svg>`;
+// カテゴリの 絵は 版画風の 色つき（print_icons.js）。ない ときは 線の 絵
+const svgIcon = (k, cls) => window.PRINT_ICON && PRINT_ICON.has(k) ? PRINT_ICON.svg(k, cls) : svgLine(k, cls);
 function iconKey(c) {
   const v = String((c && c["アイコン"]) || "").trim();
   if (v.startsWith("i:") && CAT_ICON[v.slice(2)]) return v.slice(2);

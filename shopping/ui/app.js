@@ -7,6 +7,8 @@ const { createApp, reactive, computed, nextTick, watch } = Vue;
 // ---------- 小さな道具 ----------
 const uid = () => Date.now().toString(36).slice(-6) + Math.random().toString(36).slice(2, 6);
 const svg = (k, cls) => `<svg class="${cls || "li"}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON[k] || CAT_ICON.box}</svg>`;
+// ジャンルの 絵は 版画風の 色つき（print_icons.js）。お店・ピンなどの 道具の 絵は 線の まま
+const gsvg = (k, cls) => window.PRINT_ICON && PRINT_ICON.has(k) ? PRINT_ICON.svg(k, cls) : svg(k, cls);
 const iconKey = g => { const v = String((g && g["アイコン"]) || ""); return v.startsWith("i:") && CAT_ICON[v.slice(2)] ? v.slice(2) : "box"; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const yen = n => "¥" + Math.round(n).toLocaleString("ja-JP");
@@ -313,7 +315,7 @@ const App = {
 
     // ---- 名前で探す道具 ----
     const genreOf = name => S.genres.find(g => g["名前"] === name);
-    const gIcon = name => svg(iconKey(genreOf(name)));
+    const gIcon = name => gsvg(iconKey(genreOf(name)));
     const storeOf = id => S.stores.find(s => s.ID === id);
     const storeName = id => (storeOf(id) || {})["店名"] || "お店未定";
     const sortedGenres = computed(() => [...S.genres].sort((a, b) => (+a["並び"] || 0) - (+b["並び"] || 0)));
@@ -1037,7 +1039,7 @@ const App = {
 
     keyboardHelper(() => document.getElementById("app"));
     SL.ready(); SL.height();
-    return { S, svg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, storeGroups, nearStores,
+    return { S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, storeGroups, nearStores,
       taxRate, calcTotal, storeName, calMonth, calShift, calCells, calList, dayLabel, removeHist, openHist, saveHist, histPrice, pickGenre, memOf, onDial, cands, onName, pickCand, MAYBE, maybeGroups, searchAddr, pickAddr, prio, cyclePrio, top2, PRIO_KEY, prioStore, UNIT_LIST, LETTERS, cmpResult, unitInfo, perText, addCmp, clearCmp, isCount, fmtPer, recInfo, priceBook, priceNames, rowHint, openSave, savePrice, removePrice, groupIds, openRecStore, setRecStore, recDetail, num, normName, genreFor, cmpCands, cmpFocus, cmpBlur, cmpName, pickCmpName, cancelBlur, saveBlur, compareFromRec, addRecToCmp, cmpLabel, cycleTax, taxLabel, taxCalc, iconKey, CAT_ICON,
       logout, addItem, toggle, removeItem, clearDone, setStoreMode, findHere, addLine, clearLines,
       askAI, menuAdd, tidyApply, tidyCount, rvMonths, rvOf, openReview, thisMonth,
@@ -1463,7 +1465,7 @@ const App = {
     <div class="small muted" style="margin:0 4px 8px">左のアイコンを押すと、アイコンを選べます。↑↓ で並べかえ</div>
     <div class="list">
       <div v-for="(g, i) in S.genreDraft" :key="i" class="crow">
-        <button class="cic" @click="S.pickFor = i" v-html="svg(iconKey(g))"></button>
+        <button class="cic" @click="S.pickFor = i" v-html="gsvg(iconKey(g))"></button>
         <input class="gname" v-model="g['名前']" placeholder="名前" maxlength="10">
         <button @click="gMove(i, -1)">↑</button><button @click="gMove(i, 1)">↓</button><button @click="S.genreDraft.splice(i, 1)">✕</button>
       </div>
@@ -1484,7 +1486,7 @@ const App = {
     <div class="glens"></div>
     <div class="gscroll" @scroll.passive="onDial">
       <button v-for="g in sortedGenres" :key="g['名前']" class="gbtn" :data-g="g['名前']" :class="{ on: S.genre === g['名前'], auto: S.autoGenre && S.genre === g['名前'] }" @mousedown.prevent @click="pickGenre(g['名前'])">
-        <span v-html="svg(iconKey(g))"></span><small>{{ g['名前'] }}</small></button>
+        <span v-html="gsvg(iconKey(g))"></span><small>{{ g['名前'] }}</small></button>
     </div>
   </div>
   <button class="gadd" @mousedown.prevent @click="addItem"><b>追加</b><small>{{ S.genre }}</small></button>
@@ -1496,7 +1498,7 @@ const App = {
 <div v-if="S.pickFor >= 0 && S.genreDraft" class="modal" @click.self="S.pickFor = -1"><div class="sheet">
   <div class="title" style="margin-top:0">アイコンをえらぶ</div>
   <div class="ipick"><button v-for="k in Object.keys(CAT_ICON).filter(k => !['store','calc','pin','locate','wallet','logout','pencil','tag','piggy'].includes(k))" :key="k"
-    :class="{ on: iconKey(S.genreDraft[S.pickFor]) === k }" @click="S.genreDraft[S.pickFor]['アイコン'] = 'i:' + k; S.pickFor = -1" v-html="svg(k)"></button></div>
+    :class="{ on: iconKey(S.genreDraft[S.pickFor]) === k }" @click="S.genreDraft[S.pickFor]['アイコン'] = 'i:' + k; S.pickFor = -1" v-html="gsvg(k)"></button></div>
   <button class="btn" style="margin-top:14px" @click="S.pickFor = -1">閉じる</button>
 </div></div>
 
