@@ -5,6 +5,8 @@ from pathlib import Path
 
 import streamlit as st
 
+import sqlstore
+
 LOCAL_DIR = Path(__file__).parent / "history"
 
 # シート名 -> 列見出し（日時と名前は自動で先頭に付く）
@@ -95,6 +97,14 @@ def log_result(sheet, who=None, **fields):
     """
     row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or st.session_state.get("player_name") or "ななしさん"]
     row += [fields.get(col, "") for col in SHEETS[sheet]]
+    if sqlstore.enabled():
+        try:
+            sqlstore.insert(sheet, BASE_COLUMNS + SHEETS[sheet], [dict(zip(BASE_COLUMNS + SHEETS[sheet], row))])
+            return "mysql"
+        except Exception as e:
+            print(f"[history] {sheet} を MySQL に 書けない: {type(e).__name__}: {e}", flush=True)
+            st.toast(f"記録を保存できなかったよ：{e}", icon=":material/warning:")
+            return None
     book = _spreadsheet()
     if book is not None:
         try:
@@ -120,6 +130,12 @@ def log_once(sheet, token, **fields):
 
 def read_history(sheet):
     """履歴を行のリスト（見出し付きの dict）で返す。"""
+    if sqlstore.enabled():
+        try:
+            return sqlstore.records(sheet, BASE_COLUMNS + SHEETS[sheet])     # 数字は 数に（スプレッドシートの ときと 同じ）
+        except Exception as e:
+            print(f"[history] {sheet} を MySQL から 読めない: {type(e).__name__}: {e}", flush=True)
+            return []
     book = _spreadsheet()
     if book is not None:
         try:
@@ -134,4 +150,6 @@ def read_history(sheet):
 
 
 def storage_label():
+    if sqlstore.enabled():
+        return "MySQL（このサーバーの データベース）"
     return "Googleスプレッドシート" if _spreadsheet() is not None else "このパソコンのCSV（historyフォルダ）"

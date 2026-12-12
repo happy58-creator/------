@@ -9,6 +9,7 @@ import re
 import time
 
 import history
+import sqlstore
 import story_logic
 
 SHEET = "ストーリー保存"
@@ -34,9 +35,11 @@ def _local_path(user_id):
 
 def load_profile(user_id):
     """プロフィールを読み込む。なければ新しいプロフィール"""
-    book = history._spreadsheet()
+    book = None if sqlstore.enabled() else history._spreadsheet()
     raw = None
-    if book is not None:
+    if sqlstore.enabled():
+        raw = next((r["データ"] for r in sqlstore.rows(SHEET, HEADER) if r["名前"] == user_id), None) or None
+    elif book is not None:
         ws = _worksheet(book)
         names = ws.col_values(1)
         if user_id in names:
@@ -52,6 +55,9 @@ def save_profile(user_id, data):
     """プロフィールを保存する"""
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    if sqlstore.enabled():
+        sqlstore.upsert(SHEET, HEADER, "名前", {"名前": user_id, "データ": text, "更新日時": stamp})
+        return
     book = history._spreadsheet()
     if book is not None:
         ws = _worksheet(book)

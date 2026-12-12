@@ -19,6 +19,22 @@ if getattr(sys, "_kyouzai_code_stamp", None) != _STAMP:
             pass
     sys._kyouzai_code_stamp = _STAMP
 
+import streamlit as st  # noqa: E402
+
+# 引っこし（自分の サーバーへ 移った あと）：secrets に MOVED_TO（新しい アドレス）が あれば、案内だけ 出して 止める。
+# 前の 置き場所（Streamlit Cloud）で 記録が 書かれて、新しい データベースと ずれない ように するため
+try:
+    _MOVED = str(st.secrets.get("MOVED_TO", "") or "").strip()
+except Exception:
+    _MOVED = ""
+if _MOVED:
+    st.set_page_config(page_title="きょうざい（引っこししました）", page_icon=":material/home:")
+    st.title("アプリは 引っこし しました")
+    st.write("新しい アドレスで 使ってね。これまでの 記録も そのまま 引きついで います。")
+    st.link_button("新しい アドレスを ひらく", _MOVED, type="primary", icon=":material/open_in_new:")
+    st.caption("ホーム画面に アイコンを 置いて いる ときは、新しい アドレスで 置きなおしてね。")
+    st.stop()
+
 import common  # noqa: E402
 
 common.build_navigation().run()

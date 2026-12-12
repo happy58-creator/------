@@ -7,7 +7,8 @@ Google への問い合わせ（1分に読み60回・書き60回まで）をへ�
   ・表の中身は、アプリの中に「写し」を持つ（5分たつか、アプリが再起動するまで読み直さない）。
     保存したときは、その表の写しだけを差しかえる（全部の表を読み直さない）。写しは家計簿・買い物リスト・夫婦の両方で共通
   ・シートの場所は、一度調べたら覚えておく
-  ・表を書きかえるときは、1回の書きこみですませる（前より短くなった分は空の行で上書きする）"""
+  ・表を書きかえるときは、1回の書きこみですませる（前より短くなった分は空の行で上書きする）
+secrets に [mysql] が あれば、スプレッドシートの 代わりに MySQL（表の 名前は「家計簿_」＋表の名前）に 保存する。"""
 import csv
 import threading
 import time
@@ -16,6 +17,12 @@ from datetime import datetime
 from pathlib import Path
 
 import streamlit as st
+
+import sys
+_ROOT = str(Path(__file__).resolve().parent.parent)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+import sqlstore  # noqa: E402   教材の sqlstore.py（MySQL）
 
 TABLES = {
     "記録": ["ID", "日付", "種類", "金額", "カテゴリ", "メモ", "登録日時", "支払方法", "明細"],   # 明細：撮影入力の品物（JSON）     # 支払方法：現金・クレカ（支出だけ）
@@ -41,7 +48,20 @@ LOCAL_DIR = Path(__file__).parent / "data"
 CACHE_SECONDS = 300   # 写しを使う時間（スプレッドシートを直接さわったときは、これだけたつと画面に出る）
 
 
+SQL_PREFIX = "家計簿_"   # MySQL の 表の 名前（教材の 表と まざらない ように）
+
+
+def using_sql():
+    """secrets に [mysql] が あれば MySQL に 保存（sqlstore.py）"""
+    return sqlstore.enabled()
+
+
 def using_sheets():
+    """保存先が 手元の CSV では ない（MySQL か スプレッドシート）。画面の「このパソコンだけに 保存」の 注意を 出すか どうか"""
+    return using_sql() or _gs()
+
+
+def _gs():
     try:
         return bool(st.secrets["gcp_service_account"]) and bool(st.secrets["KAKEIBO_SPREADSHEET_ID"])
     except Exception:
@@ -96,7 +116,9 @@ def _clean(name, rows):
 
 def _read(name):
     cols = TABLES[name]
-    if using_sheets():
+    if using_sql():
+        return sqlstore.rows(SQL_PREFIX + name, cols)
+    if _gs():
         rows = _sheet(name).get_all_values()
     else:
         path = LOCAL_DIR / f"{name}.csv"
@@ -132,7 +154,9 @@ def save(name, rows):
     values = [cols] + [[r[c] for c in cols] for r in rows]
     m = _memo()
     with m["lock"]:
-        if using_sheets():
+        if using_sql():
+            sqlstore.replace(SQL_PREFIX + name, cols, rows)
+        elif _gs():
             ws = _sheet(name)
             before = m["rows"].get(name)
             if before is not None and len(before) > len(rows):        # 前より短くなった分は、空の行で上書き（消す問い合わせをしない）
@@ -154,7 +178,13 @@ def append(name, row):
         row["ID"] = uuid.uuid4().hex[:10]
     if "登録日時" in TABLES[name]:
         row["登録日時"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if using_sheets():
+    if using_sql():
+        current = load(name)
+        m = _memo()
+        with m["lock"]:
+            sqlstore.insert(SQL_PREFIX + name, TABLES[name], _clean(name, [row]))
+            _keep(name, _clean(name, current) + _clean(name, [row]))
+    elif _gs():
         current = load(name)                                          # 写し（たいていは問い合わせなし）
         m = _memo()
         with m["lock"]:

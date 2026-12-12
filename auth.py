@@ -29,6 +29,7 @@ import icons
 import streamlit.components.v1 as components
 
 import history
+import sqlstore
 
 USERS_SHEET = "ユーザー"
 USERS_HEADER = ["名前", "パスワード", "誕生日", "管理者"]
@@ -91,6 +92,8 @@ def _birthday_password(text):
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _load_users():
+    if sqlstore.enabled():
+        return sqlstore.records(USERS_SHEET, USERS_HEADER)           # 数字は 数に（スプレッドシートの ときと 同じ）
     book = history._spreadsheet()
     if book is None:
         return None

@@ -2,11 +2,13 @@
 問題の保存・とめはねの記録・レポートなど、いろいろな ページで 使う。
 - read(tab, cols)：行の一覧（dict）。少しのあいだ（TTL 秒）は 読みなおさない
 - append(tab, cols, rows)：行を 足す
-- put(tab, cols, key_col, row)：key_col が 同じ行が あれば 書きかえ、なければ 足す"""
+- put(tab, cols, key_col, row)：key_col が 同じ行が あれば 書きかえ、なければ 足す
+secrets に [mysql] が あれば、スプレッドシートの 代わりに MySQL の 同じ名前の 表を 使う（sqlstore.py）"""
 import csv
 import time
 
 import history
+import sqlstore
 
 TTL = 90
 _cache = {}          # tab → (読んだ時刻, rows)
@@ -53,8 +55,14 @@ def read(tab, cols, fresh=False):
     if hit and not fresh and time.time() - hit[0] < TTL:
         return hit[1]
     try:
-        ws = _ws(tab, cols)
-        if ws is None:
+        if sqlstore.enabled():
+            rows = sqlstore.rows(tab, cols)
+            ws = False
+        else:
+            ws = _ws(tab, cols)
+        if ws is False:
+            pass
+        elif ws is None:
             rows = _csv_read(tab, cols)
         else:
             vals = ws.get_all_values()
@@ -72,8 +80,14 @@ def append(tab, cols, rows):
     if not rows:
         return
     try:
-        ws = _ws(tab, cols)
-        if ws is None:
+        if sqlstore.enabled():
+            sqlstore.insert(tab, cols, rows)
+            ws = False
+        else:
+            ws = _ws(tab, cols)
+        if ws is False:
+            pass
+        elif ws is None:
             _csv_write(tab, cols, _csv_read(tab, cols) + rows)
         else:
             ws.append_rows([[str(r.get(c, "")) for c in cols] for r in rows], value_input_option="RAW")
@@ -87,8 +101,14 @@ def append(tab, cols, rows):
 def put(tab, cols, key_col, row):
     """key_col の値が 同じ行を 書きかえる（なければ 足す）"""
     try:
-        ws = _ws(tab, cols)
-        if ws is None:
+        if sqlstore.enabled():
+            sqlstore.upsert(tab, cols, key_col, row)
+            ws = False
+        else:
+            ws = _ws(tab, cols)
+        if ws is False:
+            pass
+        elif ws is None:
             rows = _csv_read(tab, cols)
             rows = [r for r in rows if r.get(key_col) != row.get(key_col)] + [row]
             _csv_write(tab, cols, rows)
@@ -111,8 +131,14 @@ def delete(tab, cols, key_col, keys):
     if not keys:
         return
     try:
-        ws = _ws(tab, cols)
-        if ws is None:
+        if sqlstore.enabled():
+            sqlstore.delete(tab, cols, key_col, keys)
+            ws = False
+        else:
+            ws = _ws(tab, cols)
+        if ws is False:
+            pass
+        elif ws is None:
             _csv_write(tab, cols, [r for r in _csv_read(tab, cols) if r.get(key_col) not in keys])
         else:
             col = ws.col_values(cols.index(key_col) + 1)

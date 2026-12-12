@@ -7,6 +7,7 @@ import csv
 import time
 
 import history
+import sqlstore
 
 SHEET = "録音"
 N = 10                      # 1回の問題数
@@ -19,6 +20,8 @@ META = 5                    # キー・名前・日時・鍵・形式（一覧�
 
 # ---------------------------------------------------------------- 置き場（スプレッドシート か CSV）
 def _ws():
+    if sqlstore.enabled():
+        return None                  # MySQL の ときは CSV と 同じ 道すじ（_csv_rows・_csv_write が MySQL を 読み書き する）
     book = history._spreadsheet()
     if book is None:
         return None
@@ -36,6 +39,8 @@ def _csv():
 
 
 def _csv_rows():
+    if sqlstore.enabled():
+        return [[r[c] for c in COLS] for r in sqlstore.rows(SHEET, COLS)]
     p = _csv()
     if not p.exists():
         return []
@@ -45,6 +50,9 @@ def _csv_rows():
 
 
 def _csv_write(rows):
+    if sqlstore.enabled():
+        sqlstore.replace(SHEET, COLS, [dict(zip(COLS, list(r) + [""] * len(COLS))) for r in rows if r])
+        return
     history.LOCAL_DIR.mkdir(exist_ok=True)
     with _csv().open("w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)

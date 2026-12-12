@@ -13,6 +13,7 @@ import numpy as np
 
 import common
 import history
+import sqlstore
 
 SHEET = "声"
 COLS = ["キー", "形式", "音", "日時"]
@@ -63,6 +64,15 @@ def cached(words):
             need[k] = w
     if not need:
         return out
+    if sqlstore.enabled():
+        try:
+            for r in sqlstore.find(SHEET, COLS, "キー", need):
+                if r["音"].startswith("data:audio"):
+                    _mem[r["キー"]] = r["音"]
+                    out[need[r["キー"]]] = r["音"]
+        except Exception as e:
+            print(f"[声] 読みこみ: {type(e).__name__}: {e}", flush=True)
+        return out
     try:
         ws = _ws()
         if ws is None:
@@ -84,6 +94,13 @@ def cached(words):
 def _save(pairs):
     for k, url in pairs:
         _mem[k] = url
+    if sqlstore.enabled():
+        try:
+            have = {r["キー"] for r in sqlstore.find(SHEET, COLS, "キー", [k for k, _ in pairs])}
+            sqlstore.insert(SHEET, COLS, [{"キー": k, "形式": "audio/wav", "音": url, "日時": time.strftime("%Y-%m-%d %H:%M:%S")} for k, url in pairs if k not in have])
+        except Exception as e:
+            print(f"[声] 保存: {type(e).__name__}: {e}", flush=True)
+        return
     try:
         ws = _ws()
         if ws is None:

@@ -3,3 +3,4 @@ pandas
 reportlab
 google-genai
 gspread
+pymysql
