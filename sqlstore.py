@@ -50,8 +50,12 @@ def _connect():
         con.isolation_level = None          # BEGIN・COMMIT を 自分で 書く
         return con
     import pymysql
-    return pymysql.connect(host=c.get("host", "127.0.0.1"), port=int(c.get("port", 3306)), user=c["user"], password=c["password"],
-                           database=c["database"], charset="utf8mb4", autocommit=True, connect_timeout=10)
+    # 同じ パソコンの MySQL には ソケット（unix_socket）で つなぐ。MySQL 8 の 標準の パスワード方式は、
+    # 暗号なしの TCP では 使えない ことが あるが、ソケットなら そのまま 使える
+    sock = c.get("unix_socket")
+    return pymysql.connect(host=c.get("host", "localhost"), port=int(c.get("port", 3306)), unix_socket=sock or None,
+                           user=c["user"], password=c["password"], database=c["database"],
+                           charset="utf8mb4", autocommit=True, connect_timeout=10)
 
 
 def _con():
