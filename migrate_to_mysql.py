@@ -55,7 +55,9 @@ def table_rows(values):
 
 def sheets_of(book, prefix):
     out = []
-    for ws in book.worksheets():
+    wss = book.worksheets()
+    for i, ws in enumerate(wss, 1):
+        print(f"  読んでいます（{i}/{len(wss)}）：{prefix}{ws.title}", flush=True)
         values = ws.get_all_values()
         time.sleep(1.1)                     # Google の 読みこみ 回数の 上限（1分に 60回）に かからない ように
         cols, rows = table_rows(values)
@@ -84,6 +86,7 @@ def migrate(books, run):
     plan = []
     for book, prefix in books:
         plan += sheets_of(book, prefix)
+    print()
     names = [t for t, _, _ in plan]
     dup = {t for t in names if names.count(t) > 1}
     if dup:
@@ -135,6 +138,7 @@ def main():
     if s.get("KAKEIBO_SPREADSHEET_ID"):
         books.append((gc.open_by_key(s["KAKEIBO_SPREADSHEET_ID"]), KB_PREFIX))
     print("うつします（MySQL の 同じ名前の 表は まるごと 書きかえ）…" if run else "下見（何も 書きません）：")
+    print("スプレッドシートを 1つずつ 読みます（Google の 回数の 上限に かからない ように、1つ 約1秒 待ちます）", flush=True)
     plan, ng = migrate(books, run)
     print(f"\n表 {len(plan)} 個・行 {sum(len(r) for _, _, r in plan):,} 行")
     if run:
