@@ -53,16 +53,25 @@ def table_rows(values):
     return cols, rows
 
 
+def kb_tables():
+    """家計簿・買い物リストが 使う 表の 名前（kb_store.TABLES）"""
+    sys.path.insert(0, str(HERE / "kakeibo"))
+    import kb_store
+    return set(kb_store.TABLES)
+
+
 def sheets_of(book, prefix):
+    """prefix：文字なら 全部の 表に 付ける。関数なら タブの 名前 → 表の 名前"""
+    name = prefix if callable(prefix) else (lambda t: prefix + t)
     out = []
     wss = book.worksheets()
     for i, ws in enumerate(wss, 1):
-        print(f"  読んでいます（{i}/{len(wss)}）：{prefix}{ws.title}", flush=True)
+        print(f"  読んでいます（{i}/{len(wss)}）：{name(ws.title)}", flush=True)
         values = ws.get_all_values()
         time.sleep(1.1)                     # Google の 読みこみ 回数の 上限（1分に 60回）に かからない ように
         cols, rows = table_rows(values)
         if cols:
-            out.append((prefix + ws.title, cols, rows))
+            out.append((name(ws.title), cols, rows))
     return out
 
 
@@ -134,9 +143,14 @@ def main():
         use_mysql(s)
     import gspread
     gc = gspread.service_account_from_dict(dict(s["gcp_service_account"]))
-    books = [(gc.open_by_key(s["SPREADSHEET_ID"]), "")]
-    if s.get("KAKEIBO_SPREADSHEET_ID"):
-        books.append((gc.open_by_key(s["KAKEIBO_SPREADSHEET_ID"]), KB_PREFIX))
+    main_id, kb_id = s["SPREADSHEET_ID"], s.get("KAKEIBO_SPREADSHEET_ID")
+    if kb_id and kb_id != main_id:
+        books = [(gc.open_by_key(main_id), ""), (gc.open_by_key(kb_id), KB_PREFIX)]
+    else:
+        # 教材と 家計簿が 同じ スプレッドシート：家計簿・買い物リストの タブだけ「家計簿_」を 付ける
+        kb = kb_tables()
+        books = [(gc.open_by_key(main_id), lambda t: KB_PREFIX + t if t in kb else t)]
+        print("教材と 家計簿は 同じ スプレッドシートです（家計簿・買い物リストの タブだけ「家計簿_」を 付けます）")
     print("うつします（MySQL の 同じ名前の 表は まるごと 書きかえ）…" if run else "下見（何も 書きません）：")
     print("スプレッドシートを 1つずつ 読みます（Google の 回数の 上限に かからない ように、1つ 約1秒 待ちます）", flush=True)
     plan, ng = migrate(books, run)
