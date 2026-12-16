@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="../app_common/app.css">
+<style>
+.courses { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 10px; }
+.course { background: #fff; border: 1px solid rgba(120, 80, 60, .14); border-radius: 1.1rem; padding: .9rem .7rem; text-align: center; box-shadow: 0 4px 12px rgba(120, 80, 60, .08); }
+.course h3 { margin: 0; font-size: 1.4rem; color: #542b69; } .course p { margin: .2rem 0 .6rem; font-size: .82rem; color: #6b5d68; }
+.course .best { font-size: .8rem; color: #b0569f; font-weight: 700; margin-top: .4rem; }
+.ready { text-align: center; padding: 40px 0; } .num { font-size: 7rem; font-weight: 900; color: #ff4b4b; line-height: 1.2; }
+.bar { height: 14px; border-radius: 99px; background: #f1e4d4; overflow: hidden; } .bar div { height: 100%; width: 0; background: linear-gradient(90deg, #ffb347, #ff4b4b); }
+.left { text-align: center; margin: 6px 0 2px; font-weight: 700; }
+.score { text-align: center; font-size: 3.5rem; font-weight: 900; color: #ff4b4b; line-height: 1.2; } .score small { font-size: 1.3rem; }
+#hit { display: block; width: 100%; height: min(46vh, 400px); min-height: 220px; margin-top: 10px; border: 0; border-radius: 24px; background: #ff4b4b; color: #fff;
+  font: inherit; font-size: 2rem; font-weight: 900; box-shadow: 0 8px 18px rgba(190, 45, 68, .24); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+#hit.pressed { transform: scale(.97); background: #e63e3e; } #hit:disabled { background: #b9aeb6; box-shadow: none; }
+.rank { text-align: center; font-size: 1.6rem; font-weight: 900; color: #542b69; margin: .4rem 0; }
+.hist li { margin: .2rem 0; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="../app_common/app.js"></script>
+<script>
+"use strict";
+// 限界突破！連打ゲーム。回数は この 画面の 中で 数え、終わったら 記録（「連打」の 表。その人の 名前で）
+const COURSES = [[3, "3秒", "まずはおためし"], [10, "10秒", "集中力チャレンジ"], [60, "1分", "本気モード"], [300, "5分", "持久力チャレンジ"], [600, "10分", "限界突破！"]];
+const RANKS = [[4, "🌱", "チャレンジャー", "いいスタート！自分のペースで続けてみよう。"], [7, "⭐", "スピードスター", "リズムよく押せているね！"],
+  [10, "🔥", "プロゲーマー級", "すごい集中力！ナイスチャレンジ！"], [15, "🚀", "超人級", "目にもとまらぬ速さ！"], [Infinity, "🏅", "神の指", "驚きの記録！まさに限界突破！"]];
+const rankOf = cps => RANKS.find(r => cps < r[0]);
+const app = document.getElementById("app");
+const S = { view: "menu", best: {}, recent: [], sec: 0, clicks: 0, newBest: false };
+const label = sec => COURSES.find(c => c[0] === sec)[1];
+let timer = null;
+
+// これまでの ベスト（記録の 表から）
+KZ.mine("連打").then(rows => {
+  for (const r of rows) { const s = +r["コース秒数"], n = +r["回数"]; if (s && n > (S.best[s] || 0)) S.best[s] = n; }
+  if (S.view === "menu") render();
+});
+
+function hero() { return `<div class="hero"><h1>⚡ 限界突破！超高速連打ゲーム</h1><p>時間内にボタンを連打して、自己ベストに挑戦しよう！</p></div>`; }
+function recent() {
+  return S.recent.length ? `<div class="box"><h2>🕘 最近のチャレンジ</h2><ol class="hist">${S.recent.map(a => `<li>${label(a.sec)} — ${a.clicks.toLocaleString()}回（${(a.clicks / a.sec).toFixed(2)}回/秒）</li>`).join("")}</ol></div>` : "";
+}
+function render() {
+  if (S.view === "menu") {
+    app.innerHTML = hero() + `<div class="box"><h2>🎮 チャレンジコースを選ぼう</h2><p class="muted">コースを選ぶと3秒のカウントダウンが始まるよ。準備してね！</p>
+      <div class="courses">${COURSES.map(([s, l, d]) => `<div class="course"><h3>${l}</h3><p>${d}</p><button class="btn primary wide" data-sec="${s}">スタート</button>
+      <div class="best">🏆 ${S.best[s] ? S.best[s].toLocaleString() + " 回" : "—"}</div></div>`).join("")}</div></div>` + recent();
+  } else if (S.view === "result") {
+    const cps = S.clicks / S.sec, [, e, name, msg] = rankOf(cps);
+    app.innerHTML = hero() + `<div class="box" style="text-align:center"><h2>🏁 チャレンジ終了！</h2>
+      ${S.newBest ? `<div class="msg win pop">🎉 新しいベストスコア！</div>` : ""}
+      <div class="rank pop">${e} ランク：${name}</div><p class="muted">${msg}</p>
+      ${S.clicks === 0 ? `<div class="msg draw">次はボタンを押してみよう！</div>` : ""}
+      <p style="font-size:1.2rem"><b>${S.sec >= 60 ? label(S.sec) : S.sec + "秒"}で ${S.clicks.toLocaleString()} 回 連打！</b></p></div>
+      <div class="stats"><div class="stat"><b>${cps.toFixed(2)}</b><span>⚡ 1秒あたり（回）</span></div>
+      <div class="stat"><b>${S.clicks ? (S.sec / S.clicks).toFixed(2) : "—"}</b><span>⏱️ 1回あたり（秒）</span></div>
+      <div class="stat"><b>${(S.best[S.sec] || 0).toLocaleString()}</b><span>🏆 このコースのベスト（回）</span></div></div>
+      <div class="seg"><button class="on" data-sec="${S.sec}">🔁 同じコースでもう一度</button><button data-a="menu">🎮 コースを選びなおす</button></div>` + recent();
+  }
+}
+function play(sec) {
+  S.view = "play"; S.sec = sec;
+  app.innerHTML = hero() + `<div class="ready" id="ready"><h2>準備はいい？</h2><div class="num" id="count">3</div><p class="muted">${label(sec)}コースに挑戦！</p></div>
+    <div id="play" hidden><div class="bar"><div id="fill"></div></div><div class="left" id="left"></div>
+    <div class="score"><span id="score">0</span><small> 回</small></div><button id="hit">🔴 ここを連打！</button>
+    <p class="muted" style="text-align:center">ボタンを押した回数を数えるよ。時間切れまでがんばろう！</p>
+    <button class="btn wide" data-a="quit" style="margin-top:10px">↩️ やめて コースを選びなおす</button></div>`;
+  const $ = id => document.getElementById(id);
+  const countEnd = performance.now() + 3000;
+  let start = 0, hits = 0, done = false;
+  clearInterval(timer);
+  timer = setInterval(() => {
+    if (!start) {
+      const left = countEnd - performance.now();
+      if (left > 0) { $("count").textContent = Math.ceil(left / 1000); return; }
+      $("ready").hidden = true; $("play").hidden = false; start = performance.now();
+    }
+    const el = (performance.now() - start) / 1000, left = Math.max(0, sec - el);
+    $("fill").style.width = Math.min(100, el / sec * 100) + "%";
+    $("left").textContent = `残り ${left.toFixed(1)} 秒`;
+    if (left > 0 || done) return;
+    clearInterval(timer); done = true;
+    $("hit").disabled = true; $("hit").textContent = "⏰ そこまで！";
+    setTimeout(() => finish(hits), 700);
+  }, 50);
+  $("hit").addEventListener("pointerdown", e => { e.preventDefault(); if (done || !start) return; hits++; $("score").textContent = hits.toLocaleString(); $("hit").classList.add("pressed"); });
+  const up = () => $("hit").classList.remove("pressed");
+  $("hit").addEventListener("pointerup", up); $("hit").addEventListener("pointerleave", up);
+  $("hit").addEventListener("contextmenu", e => e.preventDefault());
+}
+function finish(clicks) {
+  const sec = S.sec, cps = clicks / sec;
+  S.clicks = clicks; S.newBest = clicks > (S.best[sec] || 0);
+  S.best[sec] = Math.max(S.best[sec] || 0, clicks);
+  S.recent.unshift({ sec, clicks }); S.recent.length = Math.min(S.recent.length, 5);
+  KZ.record("連打", { "コース秒数": sec, "回数": clicks, "回/秒": Math.round(cps * 100) / 100, "ランク": rankOf(cps)[2] });
+  S.view = "result"; render();
+}
+app.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.id === "hit") return;
+  if (b.dataset.sec) play(+b.dataset.sec);
+  else if (b.dataset.a === "menu" || b.dataset.a === "quit") { clearInterval(timer); S.view = "menu"; render(); }
+});
+render();
+</script>
+</body>
+</html>

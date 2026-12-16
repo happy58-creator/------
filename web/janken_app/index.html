@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="../app_common/app.css">
+<style>
+.hands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.hands button { min-height: 7.5rem; border-radius: 1.2rem; border: 2px solid rgba(120, 80, 60, .14); background: #fff; font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; box-shadow: 0 4px 12px rgba(120, 80, 60, .08); }
+.hands button:active { transform: scale(.95); background: #fbf3ff; }
+.hands .e { font-size: 3.2rem; line-height: 1; } .hands .n { font-weight: 900; }
+.vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 8px; }
+.vs .e { font-size: 5rem; line-height: 1.1; } .vs small { display: block; font-weight: 700; color: #6b5d68; }
+.vs .mid { font-weight: 900; font-size: 1.6rem; color: #b0569f; }
+.hide { filter: blur(0); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script src="../app_common/app.js"></script>
+<script>
+"use strict";
+// じゃんけん：コンピューターと 勝負、または 2人で 対戦（ぜんぶ この 画面の 中。記録は 残さない：前と 同じ）
+const HANDS = [["グー", "✊"], ["チョキ", "✌️"], ["パー", "🖐️"]];
+const BEATS = { グー: "チョキ", チョキ: "パー", パー: "グー" };
+const emoji = n => HANDS.find(h => h[0] === n)[1];
+const judge = (a, b) => a === b ? "draw" : (BEATS[a] === b ? "win" : "lose");
+const S = { mode: "cpu", score: { win: 0, lose: 0, draw: 0 }, streak: 0, best: 0, last: null, p1: null, p2: null, pvp: { p1: 0, p2: 0, draw: 0 } };
+try { Object.assign(S, JSON.parse(sessionStorage.getItem("kz_janken") || "{}")); } catch (e) {}
+const save = () => { try { sessionStorage.setItem("kz_janken", JSON.stringify(S)); } catch (e) {} };
+const app = document.getElementById("app");
+
+function handButtons(tag) {
+  return `<div class="hands">${HANDS.map(([n, e]) => `<button data-hand="${n}" data-tag="${tag}"><span class="e">${e}</span><span class="n">${n}</span></button>`).join("")}</div>`;
+}
+function vs(a, la, b, lb) {
+  return `<div class="box vs pop"><div><div class="e">${emoji(a)}</div><small>${la}（${a}）</small></div><div class="mid">VS</div>
+    <div><div class="e">${emoji(b)}</div><small>${lb}（${b}）</small></div></div>`;
+}
+function render() {
+  let body = `<div class="hero"><h1>✊✌️🖐️ じゃんけんゲーム</h1><p>コンピューターと勝負！ または2人でたいせん！</p></div>
+    <div class="box"><div class="seg"><button data-mode="cpu" class="${S.mode === "cpu" ? "on" : ""}">コンピューターとたいせん</button>
+    <button data-mode="pvp" class="${S.mode === "pvp" ? "on" : ""}">2人でたいせん</button></div></div>`;
+  if (S.mode === "cpu") {
+    const s = S.score;
+    body += `<div class="stats"><div class="stat"><b>${s.win}</b><span>🎉 かち</span></div><div class="stat"><b>${s.lose}</b><span>👾 まけ</span></div>
+      <div class="stat"><b>${s.draw}</b><span>🤔 あいこ</span></div><div class="stat"><b>${S.streak}</b><span>🔥 れんしょう（さいこう ${S.best}）</span></div></div>
+      <div class="box"><h2>じぶんの手を えらんでね！</h2>${handButtons("cpu")}</div>`;
+    if (S.last) {
+      const [mine, cpu, r] = S.last;
+      body += vs(mine, "あなた", cpu, "コンピューター");
+      body += { draw: `<div class="msg draw pop">🤔 あいこ！ もう一回！</div>`, win: `<div class="msg win pop">🎉 やったね！ あなたの 勝ち！${S.streak >= 3 ? ` ${S.streak}れんしょう！` : ""}</div>`, lose: `<div class="msg lose pop">👾 ざんねん！ 相手の 勝ち！</div>` }[r];
+    }
+    if (s.win + s.lose + s.draw > 0) body += `<button class="btn" data-a="reset">せいせきを リセット</button>`;
+  } else {
+    const w = S.pvp;
+    body += `<div class="stats"><div class="stat"><b>${w.p1}</b><span>プレイヤー1 の かち</span></div><div class="stat"><b>${w.p2}</b><span>プレイヤー2 の かち</span></div><div class="stat"><b>${w.draw}</b><span>あいこ</span></div></div>`;
+    if (!S.p1) body += `<div class="box"><h2>【プレイヤー1】の手を えらんでね</h2><p class="muted">次の人に 見られないように！</p>${handButtons("p1")}</div>`;
+    else if (!S.p2) body += `<div class="box"><h2>【プレイヤー2】の手を えらんでね</h2><p class="muted">プレイヤー1の手は かくれているよ。</p>${handButtons("p2")}</div>`;
+    else {
+      const r = judge(S.p1, S.p2);
+      body += vs(S.p1, "プレイヤー1", S.p2, "プレイヤー2");
+      body += r === "draw" ? `<div class="msg draw pop">🤔 あいこ！ もう一回！</div>` : `<div class="msg win pop">🎉 プレイヤー${r === "win" ? 1 : 2} の 勝ち！</div>`;
+      body += `<button class="btn primary wide" data-a="again">もういちど あそぶ</button>`;
+    }
+  }
+  app.innerHTML = body;
+}
+app.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.mode) { S.mode = b.dataset.mode; S.p1 = S.p2 = S.last = null; }
+  else if (b.dataset.hand) {
+    const h = b.dataset.hand, tag = b.dataset.tag;
+    if (tag === "cpu") {
+      const cpu = HANDS[Math.floor(Math.random() * 3)][0], r = judge(h, cpu);
+      S.score[r]++;
+      if (r === "win") { S.streak++; S.best = Math.max(S.best, S.streak); } else if (r === "lose") S.streak = 0;
+      S.last = [h, cpu, r];
+    } else if (tag === "p1") S.p1 = h;
+    else { S.p2 = h; const r = judge(S.p1, h); S.pvp[r === "draw" ? "draw" : (r === "win" ? "p1" : "p2")]++; }
+  } else if (b.dataset.a === "reset") { S.score = { win: 0, lose: 0, draw: 0 }; S.streak = S.best = 0; S.last = null; }
+  else if (b.dataset.a === "again") { S.p1 = S.p2 = null; }
+  save(); render();
+});
+render();
+</script>
+</body>
+</html>

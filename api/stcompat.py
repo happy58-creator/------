@@ -209,6 +209,39 @@ def _tabs(names, *a, **k):
     return [_Dummy() for _ in names]
 
 
+def _fragment(fn=None, *, run_every=None, **_):
+    """st.fragment：その場で 1回 実行する だけ（くり返しは 画面が 見に くる：kz_bridge.js の data-poll）"""
+    def deco(f):
+        return f
+    return deco(fn) if callable(fn) else deco
+
+
+class _QueryProxy:
+    """st.query_params（いま 開いて いる ページの ?room=… など）"""
+
+    def _q(self):
+        r = _run.get()
+        return r.query if r is not None else {}
+
+    def get(self, k, d=None):
+        return self._q().get(k, d)
+
+    def __getitem__(self, k):
+        return self._q()[k]
+
+    def __contains__(self, k):
+        return k in self._q()
+
+    def __delitem__(self, k):
+        self._q().pop(k, None)
+
+    def __setitem__(self, k, v):
+        self._q()[k] = v
+
+    def to_dict(self):
+        return dict(self._q())
+
+
 def _rerun(*a, **k):
     raise Rerun()
 
@@ -265,8 +298,9 @@ def _install():
     for n in ("text_input", "text_area", "number_input", "selectbox", "radio", "slider", "select_slider",
               "multiselect", "date_input", "time_input", "file_uploader", "camera_input", "color_picker", "pills", "segmented_control"):
         setattr(st, n, lambda *a, **k: k.get("value"))
-    st.query_params = {}
+    st.query_params = _QueryProxy()
     st.context = types.SimpleNamespace(cookies={}, headers={})
+    st.fragment = _fragment
 
     components = types.ModuleType("streamlit.components")
     v1 = types.ModuleType("streamlit.components.v1")
@@ -289,20 +323,21 @@ if str(ROOT) not in sys.path:
 
 # ---------------------------------------------------------------- ページを 1回 実行する
 class Run:
-    def __init__(self, state):
+    def __init__(self, state, query=None):
         self.state = state
+        self.query = dict(query or {})
         self.rendered = []
         self.notices = []
 
 
-def run_page(script, state, value=None, value_key=None):
+def run_page(script, state, value=None, value_key=None, query=None):
     """pages/〇〇.py を 実行して、出した 部品（最後の もの）と お知らせを 返す。
     value：画面から 来た 値（value_key の 部品の 値に する）"""
     if value_key is not None:
         state.setdefault("__component_values__", {})[value_key] = value
     last = None
     for _ in range(4):                       # st.rerun() は 3回まで
-        run = Run(state)
+        run = Run(state, query)
         token = _run.set(run)
         try:
             runpy.run_path(str(script), run_name="__main__")

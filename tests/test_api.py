@@ -267,3 +267,37 @@ def test_calc_round_trip(env):
     assert r["args"]["reply"]["nonce"] == "n2" and r["args"]["reply"]["n"] == 10
     rows = env["db"].run("SELECT `名前`, `点数` FROM `計算`", fetch=True)        # 記録は 今までの 表に、その人の 名前で
     assert rows and rows[0][0] == "たろう"
+
+
+def test_online_two_people(env):
+    """オンライン対戦：別の 家族の 子どうしで 同じ 部屋に 入れる（部屋は サーバーの メモリ）"""
+    from fastapi.testclient import TestClient
+    c1 = env["c"]
+    login(c1)
+    c1.post("/api/profile", json={"profile_id": env["kid"]})
+    c2 = TestClient(env["main"].app, base_url="http://localhost")
+    c2.headers["x-kyouzai"] = "1"
+    login(c2, pw="password-2", lid="otouto")
+    c2.post("/api/profile", json={"profile_id": env["cousin"]})
+    a = c1.get("/api/a/online").json()["args"]
+    assert a["me"] == "たろう" and a["room"] is None
+    r = c1.post("/api/a/online", json={"value": {"op": "create", "game": "janken", "nonce": "o1"}}).json()["args"]
+    rid = r["room"]["id"]
+    r2 = c2.post("/api/a/online", json={"value": {"op": "join", "room": rid, "nonce": "o2"}}).json()["args"]
+    names = lambda room: {p["name"] if isinstance(p, dict) else p for p in room["players"]}
+    assert r2["room"]["id"] == rid and names(r2["room"]) == {"たろう", "いとこ"}
+    assert "いとこ" in names(c1.get("/api/a/online").json()["args"]["room"])
+
+
+def test_standalone_games(env):
+    c = env["c"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    for key, d in (("janken", "janken_app"), ("lottery", "lottery_app"), ("rapid", "rapid_app")):
+        page = c.get(f"/a/{key}").text
+        assert f'<base href="/web/{d}/">' in page and "/icons/kyouzai-180.png" in page
+    assert c.get("/web/app_common/app.js").status_code == 200 and c.get("/web/amida/amida.js").status_code == 200
+    assert c.post("/api/record", json={"sheet": "計算", "fields": {}}).status_code == 400      # ほかの 表には 書けない
+    c.post("/api/record", json={"sheet": "連打", "fields": {"コース秒数": 10, "回数": 55, "回/秒": 5.5, "ランク": "スター", "名前": "にせもの"}})
+    rows = c.get("/api/record?sheet=連打").json()["rows"]
+    assert len(rows) == 1 and rows[0]["名前"] == "たろう" and rows[0]["回数"] == 55

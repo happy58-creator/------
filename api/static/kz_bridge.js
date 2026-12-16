@@ -5,7 +5,8 @@
 (() => {
   "use strict";
   const KEY = document.currentScript.dataset.key;
-  const API = "/api/a/" + KEY;
+  const POLL = +(document.currentScript.dataset.poll || 0);   // オンライン対戦：この 間かくで サーバーを 見に くる
+  const API = "/api/a/" + KEY, Q = location.search;
   const sendQueue = [];
   let busy = false;
 
@@ -13,7 +14,8 @@
   const render = (args) => { if (args) origPost({ type: "streamlit:render", args }, location.origin); };
 
   function request(method, body, keepalive) {
-    return fetch(API, {
+    if (body) body.q = Q;
+    return fetch(method === "GET" ? API + "?q=" + encodeURIComponent(Q) : API, {
       method, credentials: "same-origin", keepalive: !!keepalive,
       headers: { "x-kyouzai": "1", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
@@ -68,9 +70,25 @@
 
   function sendNow() { for (const v of sendQueue) request("POST", { value: v }, true).catch(() => {}); }
 
+  let polling = false;
+  function poll() {
+    if (!POLL) return;
+    setTimeout(async () => {
+      if (!busy && !sendQueue.length && !polling && document.visibilityState === "visible") {
+        polling = true;
+        try { show(await call("GET")); } catch (e) { if (e.message === "login") return; }
+        polling = false;
+      }
+      poll();
+    }, POLL);
+  }
+
   window.postMessage = function (msg, ...rest) {
     if (msg && msg.isStreamlitMessage) {
-      if (msg.type === "streamlit:componentReady") call("GET").then(show).catch((e) => { if (e.message !== "login") notice("よみこめなかったよ。ページを ひらきなおしてね"); });
+      if (msg.type === "streamlit:componentReady") {
+        call("GET").then(show).catch((e) => { if (e.message !== "login") notice("よみこめなかったよ。ページを ひらきなおしてね"); });
+        poll();
+      }
       else if (msg.type === "streamlit:setComponentValue") {
         sendQueue.push(msg.value);
         if (document.visibilityState === "hidden") sendNow();

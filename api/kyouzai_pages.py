@@ -35,7 +35,12 @@ PAGES = {
     "chess": ("pages/7_チェスVS.py", "chess"),
     "boards": ("pages/16_オセロ・五目並べ.py", "boards"),
     "cards": ("pages/17_トランプ.py", "cards"),
+    "online": ("pages/15_オンライン対戦.py", "online"),      # 1秒ごとに 部屋を 見に くる（POLL）
 }
+POLL = {"online": 1000}
+# 画面だけで 動く アプリ（もとは Streamlit の ボタンで 作って いた ので、画面を 作り直した）
+STANDALONE = {"janken": "janken_app", "lottery": "lottery_app", "rapid": "rapid_app"}
+RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/api/record）           # 画面が サーバーを 見に くる 間かく（ミリ秒）
 
 _STATES = {}                      # (端末, 利用者) → session_state
 _LOCKS = {}
@@ -82,19 +87,25 @@ def _answer(key, comp, notices):
     return JSONResponse(content=json.loads(json.dumps({"args": comp["args"], "notices": notices}, default=str, ensure_ascii=False)))
 
 
+def _query(q):
+    """画面の ?room=1234 など（ページの URL の うしろ）"""
+    from urllib.parse import parse_qsl
+    return dict(parse_qsl(str(q).lstrip("?")))
+
+
 def _need(request: Request):
     from .main import need_profile, need_login      # 循環 import を さける
     return need_profile(need_login(request))
 
 
 @router.get("/api/a/{key}")
-def get_args(key: str, request: Request):
+def get_args(key: str, request: Request, q: str = ""):
     if key not in PAGES:
         raise HTTPException(404)
     s = _need(request)
     st, lock = _state_for(s)
     with lock:
-        comp, notices = stcompat.run_page(_script(key), st)
+        comp, notices = stcompat.run_page(_script(key), st, query=_query(q))
         if comp:
             st.setdefault("__main_key__", {})[key] = comp["key"]
     return _answer(key, comp, notices)
@@ -112,13 +123,13 @@ def post_value(key: str, body: dict, request: Request):
             comp, _ = stcompat.run_page(_script(key), st)
             ck = comp["key"] if comp else key
             st.setdefault("__main_key__", {})[key] = ck
-        comp, notices = stcompat.run_page(_script(key), st, value=body.get("value"), value_key=ck)
+        comp, notices = stcompat.run_page(_script(key), st, value=body.get("value"), value_key=ck, query=_query(body.get("q") or ""))
     return _answer(key, comp, notices)
 
 
 def page(key, request: Request):
     """/a/{key} の ページ。動く アプリなら その 画面、まだなら None（「ひっこし中」の 画面に する）"""
-    if key not in PAGES:
+    if key not in PAGES and key not in STANDALONE:
         return None
     from .main import _session
     s = _session(request)
@@ -126,11 +137,16 @@ def page(key, request: Request):
         return RedirectResponse(f"/login?next=/a/{key}", status_code=303)
     if not s.profile:
         return RedirectResponse(f"/who?next=/a/{key}", status_code=303)
+    title = apps.all_keys()[key][2][0]
+    if key in STANDALONE:
+        d = STANDALONE[key]
+        html = (WEB / d / "index.html").read_text(encoding="utf-8")
+        html = html.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="/web/{d}/">\n{_head("kyouzai", title)}', 1)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     d = PAGES[key][1]
     html = (WEB / d / "index.html").read_text(encoding="utf-8")
-    title = apps.all_keys()[key][2][0]
     inject = (f'<base href="/web/{d}/">\n{_head("kyouzai", title)}\n'
-              f'<script src="/static/kz_bridge.js" data-key="{key}"></script>\n'
+              f'<script src="/static/kz_bridge.js" data-key="{key}" data-poll="{POLL.get(key, 0)}"></script>\n'
               # Streamlit の 中では まわりに 余白が あった ので、同じ くらいに。下は「ホーム」ボタンの ぶん あける
               '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 76px!important;box-sizing:border-box}</style>')
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + inject, 1)
@@ -144,3 +160,31 @@ def web_file(d: str, name: str):
     if d.startswith("_") or not path.is_relative_to(base) or not path.is_file() or path.suffix in (".py", ".md"):
         raise HTTPException(404)
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+# ---------------------------------------------------------------- 記録（画面だけで 動く アプリ から）
+def _me(request):
+    s = _need(request)
+    return s, s.profile["元の名前"] or s.profile["名前"]
+
+
+@router.post("/api/record")
+def add_record(body: dict, request: Request):
+    import history
+    sheet = body.get("sheet")
+    if sheet not in RECORD_SHEETS:
+        raise HTTPException(400)
+    _, name = _me(request)
+    fields = {k: v for k, v in (body.get("fields") or {}).items() if k in history.SHEETS[sheet]}
+    history.log_result(sheet, who=name, **fields)
+    return {"ok": True}
+
+
+@router.get("/api/record")
+def my_records(sheet: str, request: Request):
+    import history
+    if sheet not in RECORD_SHEETS:
+        raise HTTPException(400)
+    _, name = _me(request)
+    rows = [r for r in history.read_history(sheet) if str(r.get("名前")) == name]
+    return {"rows": rows[-500:]}
