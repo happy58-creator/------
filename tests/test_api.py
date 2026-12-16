@@ -115,10 +115,14 @@ def test_icons_head(env, tmp_path, monkeypatch):
     dist.mkdir()
     (dist / "index.html").write_text("<head><!--kz-head--></head>", encoding="utf-8")
     monkeypatch.setattr(main.config, "DIST", dist)
-    page = c.get("/a/kanji").text
-    assert "/icons/kanji-180.png" in page and "漢字のかきとり" in page
-    assert "/icons/home-180.png" in c.get("/").text
-    m = c.get("/manifest/kanji.webmanifest").json()
-    assert m["start_url"] == "/a/kanji"
+    page = c.get("/a/kanji").text                    # 教材の 中の ページは 教材の アイコン
+    assert "/icons/kyouzai-180.png" in page and "<title>漢字のかきとり</title>" in page
+    assert 'apple-mobile-web-app-title" content="教材"' in page
+    assert "/icons/kyouzai-180.png" in c.get("/").text
+    for g, name, start in (("kakeibo", "家計簿", "/a/kakeibo"), ("kaimono", "買い物", "/a/kaimono")):
+        assert f"/icons/{g}-180.png" in c.get(start).text
+        m = c.get(f"/manifest/{g}.webmanifest").json()
+        assert m["name"] == name and m["start_url"] == start
+    assert c.get("/manifest/kanji.webmanifest").status_code == 404
     for bad in ("/icons/..%2F..%2Fapi%2Fmain.py", "/assets/..%2F..%2Fapi%2Fmain.py"):
         assert "sqlstore" not in c.get(bad).text       # リポジトリの ファイルは 出さない

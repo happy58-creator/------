@@ -217,39 +217,45 @@ def health():
 # ---------------------------------------------------------------------------
 # 画面（Vite で 作った もの）と、アプリごとの ホーム画面アイコン
 # ---------------------------------------------------------------------------
+# ホーム画面に 置ける アプリは 3つ。家計簿と 買い物 以外の ページは ぜんぶ「教材」の アイコンに なる
+HOME_APPS = {
+    "kyouzai": {"name": "教材", "start": "/", "bg": "#ece2ff"},
+    "kakeibo": {"name": "家計簿", "start": "/a/kakeibo", "bg": "#dcf3ec"},
+    "kaimono": {"name": "買い物", "start": "/a/kaimono", "bg": "#fde4dc"},
+}
+
+
 def _app_meta(path):
-    """URL から アプリを きめる（/a/calc → 算数マスター）。それ以外は ホーム"""
+    """URL から（ホーム画面アイコンの アプリ, タブの 題名）を きめる。/a/kanji → (kyouzai, 漢字のかきとり)"""
     parts = [p for p in path.split("/") if p]
     table = apps.all_keys()
     if len(parts) >= 2 and parts[0] == "a" and parts[1] in table:
-        a = table[parts[1]]
-        return parts[1], a[2][0]
-    return "home", "きょうざい"
+        key = parts[1]
+        return (key if key in HOME_APPS else "kyouzai"), table[key][2][0]
+    return "kyouzai", "きょうざい"
 
 
-def _head(key, title):
-    t = html.escape(title)
-    return (f'<title>{t}</title>\n'
-            f'<link rel="icon" type="image/svg+xml" href="/icons/{key}.svg">\n'
-            f'<link rel="apple-touch-icon" href="/icons/{key}-180.png">\n'
-            f'<link rel="manifest" href="/manifest/{key}.webmanifest">\n'
-            f'<meta name="apple-mobile-web-app-title" content="{t}">\n'
+def _head(group, title):
+    h = HOME_APPS[group]
+    return (f'<title>{html.escape(title)}</title>\n'
+            f'<link rel="icon" type="image/svg+xml" href="/icons/{group}.svg">\n'
+            f'<link rel="apple-touch-icon" href="/icons/{group}-180.png">\n'
+            f'<link rel="manifest" href="/manifest/{group}.webmanifest">\n'
+            f'<meta name="apple-mobile-web-app-title" content="{html.escape(h["name"])}">\n'
             f'<meta name="apple-mobile-web-app-capable" content="yes">\n'
             f'<meta name="mobile-web-app-capable" content="yes">\n'
-            f'<meta name="theme-color" content="#7b3fa1">')
+            f'<meta name="theme-color" content="{h["bg"]}">')
 
 
-@app.get("/manifest/{key}.webmanifest")
-def manifest(key: str):
-    table = apps.all_keys()
-    if key != "home" and key not in table:
+@app.get("/manifest/{group}.webmanifest")
+def manifest(group: str):
+    h = HOME_APPS.get(group)
+    if not h:
         raise HTTPException(404)
-    title = "きょうざい" if key == "home" else table[key][2][0]
-    start = "/" if key == "home" else f"/a/{key}"
-    body = {"name": title, "short_name": title, "start_url": start, "scope": "/", "display": "standalone",
-            "background_color": "#fff7f0", "theme_color": "#7b3fa1",
-            "icons": [{"src": f"/icons/{key}-192.png", "sizes": "192x192", "type": "image/png"},
-                      {"src": f"/icons/{key}-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
+    body = {"id": h["start"], "name": h["name"], "short_name": h["name"], "start_url": h["start"], "scope": "/",
+            "display": "standalone", "background_color": h["bg"], "theme_color": h["bg"],
+            "icons": [{"src": f"/icons/{group}-192.png", "sizes": "192x192", "type": "image/png"},
+                      {"src": f"/icons/{group}-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
     return Response(json.dumps(body, ensure_ascii=False), media_type="application/manifest+json")
 
 

@@ -10,6 +10,9 @@ const route = useRoute();
 const app = ref<AppItem | null>(null);
 const missing = ref(false);
 const key = computed(() => String(route.params.key ?? ""));
+// ホーム画面アイコンは 3つ（教材・家計簿・買い物）
+const homeIcon = computed(() => (key.value === "kakeibo" || key.value === "kaimono" ? key.value : "kyouzai"));
+const homeName = computed(() => ({ kakeibo: "家計簿", kaimono: "買い物" } as Record<string, string>)[homeIcon.value] ?? "教材");
 
 onMounted(async () => {
   const h = await api.home();
@@ -22,11 +25,11 @@ onMounted(async () => {
   <main class="page narrow">
     <RouterLink to="/" class="btn small back"><Icon n="home" />ホームに もどる</RouterLink>
     <div v-if="app" class="box center">
-      <img class="appicon" :src="`/icons/${app.key}-180.png`" alt="">
+      <img class="appicon" :src="`/icons/${homeIcon}-180.png`" alt="">
       <h1>{{ app.title }}</h1>
       <p class="muted">新しい 版は じゅんび中です。いまは 今までの 版で ひらきます。</p>
       <a class="btn primary wide" :href="app.legacy"><Icon n="play" />今までの 版で ひらく</a>
-      <p class="muted hint"><Icon n="info" />この 画面で「ホーム画面に 追加」すると、{{ app.title }} の アイコンが できます。</p>
+      <p class="muted hint"><Icon n="info" />この 画面で「ホーム画面に 追加」すると、「{{ homeName }}」の アイコンが できます。</p>
     </div>
     <div v-else-if="missing" class="box center">
       <p>この アプリは ここでは 使えないよ。</p>
