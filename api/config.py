@@ -16,8 +16,6 @@ PIN_IDLE_SECONDS = int(os.environ.get("KZ_PIN_IDLE", 2 * 3600))  # PIN つきの
 COOKIE_NAME = "kz_device"
 # クッキーの Secure（https だけで 送る）。手元で http://localhost を 試す ときだけ KZ_INSECURE_COOKIE=1
 COOKIE_SECURE = os.environ.get("KZ_INSECURE_COOKIE", "") != "1"
-# 今の Streamlit 版の アドレス（まだ ひっこして いない アプリは ここへ 案内する）
-LEGACY_URL = os.environ.get("KZ_LEGACY_URL", "https://nogamiimac.tailb15bf3.ts.net").rstrip("/")
 
 
 def db_config():

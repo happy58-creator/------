@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// アプリの 入口。ひっこしが 終わるまでは、今の 版（Streamlit）へ 案内する。
+// アプリの 入口。ひっこしが 終わるまでは「ひっこし中」と 出す（Streamlit 版は 止めた）。
 // この URL（/a/〇〇）で ホーム画面に 追加すると、アプリごとの アイコンに なる（サーバーが 入れる）
 import { computed, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
@@ -27,8 +27,8 @@ onMounted(async () => {
     <div v-if="app" class="box center">
       <img class="appicon" :src="`/icons/${homeIcon}-180.png`" alt="">
       <h1>{{ app.title }}</h1>
-      <p class="muted">新しい 版は じゅんび中です。いまは 今までの 版で ひらきます。</p>
-      <a class="btn primary wide" :href="app.legacy"><Icon n="play" />今までの 版で ひらく</a>
+      <p class="muted">この アプリは いま 新しい 版へ ひっこし中です。もうすぐ 使えるように なります。</p>
+      <RouterLink class="btn primary wide" to="/"><Icon n="home" />ホームに もどる</RouterLink>
       <p class="muted hint"><Icon n="info" />この 画面で「ホーム画面に 追加」すると、「{{ homeName }}」の アイコンが できます。</p>
     </div>
     <div v-else-if="missing" class="box center">

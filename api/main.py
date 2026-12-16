@@ -202,9 +202,6 @@ def leave_profile(s: Session = Depends(need_login)):
 def home(s: Session = Depends(need_profile)):
     feats = db.jload(s.family.info().get("使える機能"), {})
     band, sections, items = apps.for_profile(s.profile, feats)
-    legacy = {a[0]: a[7] for a in apps.APPS + apps.ADULT_APPS}
-    for a in items:
-        a["legacy"] = f"{config.LEGACY_URL}/{legacy[a['key']]}"
     return {"band": band, "sections": sections, "apps": items}
 
 

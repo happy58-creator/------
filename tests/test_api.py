@@ -88,7 +88,6 @@ def test_kid_home(env):
     keys = [a["key"] for a in h["apps"]]
     assert h["band"] == "小"
     assert "kakeibo" not in keys and "itpass" not in keys and "calc" in keys
-    assert h["apps"][0]["legacy"].endswith("/calc")
 
 
 def test_pin_idle(env):

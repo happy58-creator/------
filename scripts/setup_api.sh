@@ -6,7 +6,7 @@
 # - Python：今の .venv とは 別の .venv-api に 入れる（Streamlit 版には さわらない）
 # - 画面：frontend で npm ci と npm run build（Node が いる）
 # - launchd「com.kyouzai.api」で 127.0.0.1:8000 に 常に 起動（ログ：~/Library/Logs/kyouzai-api.log）
-# - 公開：Tailscale Funnel の 8443番 → 8000番（今の 443番の Streamlit 版は そのまま）
+# - 公開：Tailscale Funnel の 443番（今の アドレス https://〜.ts.net/）→ 8000番。Streamlit 版は 止めた
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -71,12 +71,13 @@ for i in $(seq 1 20); do
   [ "$i" = 20 ] && { echo "起動しませんでした。ログ："; tail -30 "$HOME/Library/Logs/kyouzai-api.log"; exit 1; }
 done
 
-say "Tailscale Funnel（8443番）"
+say "Tailscale Funnel（443番 → $PORT番）"
 TS="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
-if "$TS" funnel status 2>/dev/null | grep -q ":8443"; then
-  echo "8443番は もう 公開して います。"
+if "$TS" funnel status 2>/dev/null | grep -q "127.0.0.1:$PORT"; then
+  echo "もう $PORT番を 公開して います。"
 else
-  "$TS" funnel --bg --https=8443 "http://127.0.0.1:$PORT"
+  "$TS" funnel --https=443 off 2>/dev/null || true       # 前の Streamlit（8501番）の 公開を はずす
+  "$TS" funnel --bg --https=443 "http://127.0.0.1:$PORT"
 fi
 "$TS" funnel status || true
 

@@ -13,7 +13,8 @@
 
 ## iMac で
 ```
-cd ~/server/kyouzai && git pull && bash scripts/setup_api.sh     # 入れる・更新する（8443番で 公開）
+cd ~/server/kyouzai && git pull && bash scripts/setup_api.sh     # 入れる・更新する（443番＝今の アドレスで 公開）
+bash scripts/stop_streamlit.sh                                  # Streamlit 版を 止める（最初の 1回）
 .venv-api/bin/python -m api.manage init-family                  # 最初の 1回：今の「ユーザー」から 野上家を 作る
 .venv-api/bin/python -m api.manage list | set-pin | set-password
 ```
