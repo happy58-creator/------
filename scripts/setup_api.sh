@@ -31,7 +31,7 @@ if ! command -v npm >/dev/null; then
 fi
 (cd frontend && npm ci --no-audit --no-fund && npm run build)
 
-say "launchd（$LABEL）"
+say "launchd（${LABEL}）"
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 cat > "$PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -71,10 +71,10 @@ for i in $(seq 1 20); do
   [ "$i" = 20 ] && { echo "起動しませんでした。ログ："; tail -30 "$HOME/Library/Logs/kyouzai-api.log"; exit 1; }
 done
 
-say "Tailscale Funnel（443番 → $PORT番）"
+say "Tailscale Funnel（443番 → ${PORT}番）"
 TS="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"
 if "$TS" funnel status 2>/dev/null | grep -q "127.0.0.1:$PORT"; then
-  echo "もう $PORT番を 公開して います。"
+  echo "もう ${PORT}番を 公開して います。"
 else
   "$TS" funnel --https=443 off 2>/dev/null || true       # 前の Streamlit（8501番）の 公開を はずす
   "$TS" funnel --bg --https=443 "http://127.0.0.1:$PORT"
