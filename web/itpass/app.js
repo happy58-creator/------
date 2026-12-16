@@ -96,8 +96,8 @@ const app = createApp({
     const place = (name, ratio) => document.documentElement.style.setProperty(name, Math.round(visibleTop() + visibleHeight() * ratio) + "px");
     let toastTimer = 0;
     const toast = m => { place("--tt", 0.04); S.toast = m; clearTimeout(toastTimer); toastTimer = setTimeout(() => S.toast = "", 2400); };
-    const send = v => Streamlit.setValue({ ...v, nonce: uid() });
-    const sendLog = v => Streamlit.sendSure({ ...v, nonce: uid() }, S.user);   // 成績は とどくまで 送りなおす
+    const send = v => KZ.setValue({ ...v, nonce: uid() });
+    const sendLog = v => KZ.sendSure({ ...v, nonce: uid() }, S.user);   // 成績は とどくまで 送りなおす
     const top = () => { window.scrollTo(0, 0); try { window.frameElement && window.frameElement.scrollIntoView({ block: "start" }); } catch (e) { } };
 
     // ---- 成績（この端末＋スプレッドシート） ----
@@ -248,7 +248,7 @@ const app = createApp({
     function askCoach() {
       S.coachWait = true;
       const weak = weakCats.value.map(c => `${c.name} ${pct(c.s.c, c.s.n)}%`);
-      Streamlit.setValue({ type: "coach", nonce: uid(), reasons: Object.fromEntries(allWhy.value.map(w => [w.name, w.n])), weak,
+      KZ.setValue({ type: "coach", nonce: uid(), reasons: Object.fromEntries(allWhy.value.map(w => [w.name, w.n])), weak,
         estimate: goalEst.value.map(g => `${g.name}：予想 ${g.score ?? "—"}点（合格ライン ${g.pass}点・${g.seen}/${g.total}問 解いた）`),
         days_left: daysLeft.value, today: `今日 ${todayCount.value}問・${streakDays.value}日 連続`, pace: paceText.value });
     }
@@ -409,7 +409,7 @@ const app = createApp({
       const nonce = uid(); S.aiWait = q.id;
       const chat = S.chat[q.id] || [];
       if (follow) { S.chat[q.id] = [...chat, { who: "me", text: extra }]; S.chatIn[q.id] = ""; }
-      Streamlit.setValue({ type: "ask", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp), extra: extra || "", follow: follow ? chat : null });
+      KZ.setValue({ type: "ask", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp), extra: extra || "", follow: follow ? chat : null });
       S.aiQ = { id: q.id, nonce };
     }
     function askMore(q) { const t = String(S.chatIn[q.id] || "").trim(); if (t) askAI(q, t, true); }
@@ -419,7 +419,7 @@ const app = createApp({
     function askSimilar(q) {
       const r = S.run, mine = r ? r.answers[q.id] : null;
       const nonce = uid(); S.simWait = q.id;
-      Streamlit.setValue({ type: "ask", mode: "similar", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp) });
+      KZ.setValue({ type: "ask", mode: "similar", nonce, id: q.id, q: strip(q.q), choices: q.choices.map(strip), answer: q.answer, mine, exp: strip(q.exp) });
       S.simQ = { id: q.id, nonce };
     }
     const simFor = id => (S.sims || {})[id] || null;
@@ -484,10 +484,10 @@ const app = createApp({
     watch(() => [L.cardSrs, L.why, L.trace, L.flags, L.syncT], queueMemo, { deep: true });
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushMemo(); });
 
-    // ---- Streamlit から ----
-    Streamlit.ready(args => {
+    // ---- サーバーから ----
+    KZ.ready(args => {
       S.user = args.user || "";
-      if (Streamlit.settle(args.acked, S.user)) toast("前に 保存できなかった 結果を 保存しています…");
+      if (KZ.settle(args.acked, S.user)) toast("前に 保存できなかった 結果を 保存しています…");
       if (args.stats) S.server = args.stats;
       if (args.sessions) S.serverSessions = args.sessions;
       if (args.ai && args.ai.nonce && S.simQ && args.ai.nonce === S.simQ.nonce) {

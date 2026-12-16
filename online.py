@@ -1,7 +1,7 @@
 """オンライン対戦：別の家の 端末どうしで あそぶ ための「部屋」（Firebase などは 使わない）。
 
 しくみ
-- 部屋は この アプリの サーバーの 中（メモリ）に 置く。全員の 画面は 1秒 ごとに 部屋を 見に くる（st.fragment の run_every）
+- 部屋は この アプリの サーバーの 中（メモリ）に 置く。全員の 画面は 1秒 ごとに 部屋を 見に くる
 - 部屋が 変わったら スプレッドシートの「オンライン対戦の部屋」タブにも 書く → アプリが 再起動しても 続きから
 - サーバーは ゲームの ルールを 知らない。決まった 形の「手」を 順番に 並べて 全員に 配るだけ（ゲームの ルールは web/online/games.js）
   - move   ：順番に 指す ゲーム（チェスなど）。ply（何手目か）が 合わないと 受け付けない。turns="alternate" なら 指す人も 確かめる
@@ -14,10 +14,10 @@
 - ゲスト（お試しの 名前）は 参加できない。ログインした 人どうしだけ"""
 import json
 import random
+import functools
 import threading
 import time
 
-import streamlit as st
 
 import datastore
 import history
@@ -48,7 +48,7 @@ SAVE_TAB, SAVE_COLS = "みらいすごろくセーブ", ["名前", "期", "デ�
 history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])   # history.py にも ある
 
 
-@st.cache_resource(show_spinner=False)
+@functools.cache
 def _store():
     """全員で 共有する 部屋の 置き場（アプリが 動いている あいだ）"""
     s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "logged": set(), "loaded": False, "saves": None}
@@ -507,53 +507,42 @@ def act(me, a):
 
 
 # ---------------------------------------------------------------- ページ
-def run_page():
-    import auth
-    import common
-    import web_games
+def run(value=None):
+    """画面（web/online）に わたす もの。画面は 1秒ごとに 見に くる。value は 画面からの 操作（nonce つき）"""
+    import kzctx
 
-    ss = st.session_state
-    me = ss.get("player_name") or ""
-    if not me or ss.get("auth_guest"):
-        st.info("オンライン対戦は、自分の アカウントで ログインした 人どうしで あそべます（ゲストでは あそべません）。", icon=":material/info:")
-        return
-    age = ss.get("auth_age")
-    if age is None:                       # 開き直した 直後は 保存してある ログイン情報から（すごろくの 勉強マスで 使う）
-        try:
-            entry = auth.read_token(auth._stored_token() or "")
-            age = (entry or {}).get("age")
-        except Exception:
-            age = None
-    q = st.query_params.get("room")
+    c = kzctx.ctx()
+    ss = c.state
+    me = c.name
+    if not me or c.guest:
+        kzctx.toast("オンライン対戦は、自分の アカウントで ログインした 人どうしで あそべます（ゲストでは あそべません）。")
+        return {"me": "", "room": None, "lobby": None, "online": [], "games": GAMES, "stamps": STAMPS, "err": ""}
+    q = c.query.get("room")
     if q and not ss.get("ol_room") and ss.get("ol_q") != q:      # 招待リンク（?room=1234）から 来たら 入る
-        ss.ol_q = q
+        ss["ol_q"] = q
         rid, err = act(me, {"op": "join", "room": q})
-        ss.ol_room, ss.ol_err = rid, err
-
-    @st.fragment(run_every=1.0)
-    def board():
-        heartbeat(me, age)
+        ss["ol_room"], ss["ol_err"] = rid, err
+    done = ss.setdefault("ol_done", set())
+    val = value
+    if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
+        done.add(val["nonce"])
         rid = ss.get("ol_room")
-        view = room_view(rid, me) if rid else None
-        if rid and view is None:
-            ss.ol_room = rid = None
-        lob = None if view else lobby(me)
-        online = sorted(n for n, t in _store()["seen"].items() if time.time() - t < ONLINE_SEC and n != me)
-        val = web_games.online_game(key="online", me=me, room=view, lobby=lob, online=online, games=GAMES, stamps=STAMPS, err=ss.get("ol_err") or "")
-        done = ss.setdefault("ol_done", set())
-        if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
-            done.add(val["nonce"])
-            if val.get("op") == "lobby":
-                ss.ol_room, ss.ol_err = None, ""
-            elif val.get("op") == "open":
-                ss.ol_room, ss.ol_err = (val.get("room") if room_view(val.get("room"), me) else None), ""
-            else:
-                rid2, err = act(me, {**val, "room": val.get("room") or rid})
-                ss.ol_err = err
-                if val.get("op") in ("create", "join"):
-                    ss.ol_room = rid2 or rid
-                elif val.get("op") == "leave":
-                    ss.ol_room = None
-            st.rerun(scope="fragment")
-
-    board()
+        if val.get("op") == "lobby":
+            ss["ol_room"], ss["ol_err"] = None, ""
+        elif val.get("op") == "open":
+            ss["ol_room"], ss["ol_err"] = (val.get("room") if room_view(val.get("room"), me) else None), ""
+        else:
+            rid2, err = act(me, {**val, "room": val.get("room") or rid})
+            ss["ol_err"] = err
+            if val.get("op") in ("create", "join"):
+                ss["ol_room"] = rid2 or rid
+            elif val.get("op") == "leave":
+                ss["ol_room"] = None
+    heartbeat(me, c.age)
+    rid = ss.get("ol_room")
+    view = room_view(rid, me) if rid else None
+    if rid and view is None:
+        ss["ol_room"] = rid = None
+    lob = None if view else lobby(me)
+    online = sorted(n for n, t in _store()["seen"].items() if time.time() - t < ONLINE_SEC and n != me)
+    return {"me": me, "room": view, "lobby": lob, "online": online, "games": GAMES, "stamps": STAMPS, "err": ss.get("ol_err") or ""}

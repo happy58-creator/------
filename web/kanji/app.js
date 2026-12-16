@@ -69,7 +69,7 @@ createApp({
     const fmtTime = s => { const m = Math.floor(s / 60), r = Math.round((s % 60) * 10) / 10; return m ? `${m}分 ${r}秒` : `${r}秒`; };
     const mark = it => it.points >= 9 ? "award" : it.points >= (S.args.okPoints || 8) ? "star" : !it.skipped ? "thumb" : "minus";   // けっかの しるし（アイコン）
     const readingOf = ch => ((S.result && S.result.rows) || []).find(r => r.ch === ch)?.reading || "";
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { S, modeOf, start, quit, fmtTime, mark, readingOf, Kit };
   },
   template: `

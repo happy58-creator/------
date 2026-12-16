@@ -17,19 +17,19 @@
 """
 from pathlib import Path
 
-import streamlit.components.v1 as components
+import story_ui as ui
 
 import story_assets
 import story_data
 import story_logic
 
-_component = components.declare_component(
+_component = ui.component(
     "story_battle", path=str(Path(__file__).resolve().parent / "web" / "story")
 )
 
 
 def fullscreen_css():
-    """戦闘コンポーネントの iframe を画面いっぱいに広げる CSS（st.markdown(..., unsafe_allow_html=True) で出す）"""
+    """戦闘コンポーネントの iframe を画面いっぱいに広げる CSS（ui.markdown(..., unsafe_allow_html=True) で出す）"""
     return """
 <style>
 iframe[title="story_battle.story_battle"], div[data-testid="stCustomComponentV1"] iframe, iframe[data-testid="stCustomComponentV1"] {

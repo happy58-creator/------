@@ -151,8 +151,8 @@ def delete(tab, cols, key_col, keys):
 
 def my_history(sheet, name=None, days=None):
     """その人の 記録（新しい順）。days を渡すと その日数ぶんだけ"""
-    import streamlit as st
-    name = name or st.session_state.get("player_name") or ""
+    import kzctx
+    name = name or kzctx.player_name()
     rows = [r for r in history.read_history(sheet) if str(r.get("名前")) == name]
     if days:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - days * 86400))

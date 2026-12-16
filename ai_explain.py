@@ -1,19 +1,15 @@
 """まちがえた問題を、AIがやさしく解説する（どこでまちがえたか・正しい解き方）。1回の呼び出しでまとめて作る。"""
 import json
 
-import streamlit as st
-
 import common
+import kzctx
 
 
 def ai_available():
-    """AIのカギがあるか（ないときは、AIの解説を出さない。common.get_gemini_client はカギがないと画面を止めるため先に確かめる）"""
+    """AIのカギがあるか（ないときは、AIの解説を出さない）"""
     import os
-    try:
-        if st.secrets.get("GEMINI_API_KEY"):
-            return True
-    except Exception:
-        pass
+    if kzctx.secret("GEMINI_API_KEY"):
+        return True
     return bool(os.environ.get("GEMINI_API_KEY"))
 
 
@@ -57,10 +53,9 @@ def explain_mistakes(subject, grade_name, items):
 
 def cached_explanations(key, subject, grade_name, items):
     """同じ結果画面で何度も呼ばないよう、セッションにとっておく"""
-    store = st.session_state.setdefault("ai_explain_cache", {})
+    store = kzctx.state().setdefault("ai_explain_cache", {})
     if key not in store:
-        with st.spinner("AI先生が、まちがえた問題の解説を書いているよ..."):
-            store[key] = explain_mistakes(subject, grade_name, items)
+        store[key] = explain_mistakes(subject, grade_name, items)
     return store[key]
 
 

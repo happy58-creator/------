@@ -5,10 +5,13 @@
 2. .streamlit/secrets.toml の [mysql] … 今の Streamlit 版と 同じ 設定を、プログラムが 読む
 """
 import os
+import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent           # リポジトリの いちばん上（~/server/kyouzai）
+if str(ROOT) not in sys.path:                           # 教材の モジュール（kzctx・history・kz_apps など）を 読める ように
+    sys.path.insert(0, str(ROOT))
 DIST = ROOT / "frontend" / "dist"                        # 画面（npm run build の でき上がり）
 
 DEVICE_DAYS = int(os.environ.get("KZ_DEVICE_DAYS", 30))          # 端末の ログインを 保つ 日数（使う たびに「今から 30日」に 延びる）

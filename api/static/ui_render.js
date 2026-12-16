@@ -1,8 +1,8 @@
-// ボタンで できた 教材の ページ（ストーリーモード）を 出す、小さな Streamlit の 代わり。
-// サーバー（/api/w/〇〇）が ページの Python を 実行して「ページの 形の 木」を 返す。それを Streamlit と 同じ 形の HTML に する
+// ボタンで できた 教材の ページ（ストーリーモード）を 出す、画面の 部品。
+// サーバー（/api/w/〇〇）が ページの Python を 実行して「ページの 形の 木」を 返す。それを HTML に する
 // （ページの CSS は Streamlit の 形［data-testid・st-key-〇〇］を 目あてに 書いて あるので、そのまま 効く）。
 // ・ボタン → {click: key} を 送る
-// ・部品（戦闘画面など：web/〇〇）→ iframe で 出し、Streamlit と 同じ やりとりを する（ここが 親の 役）
+// ・部品（戦闘画面など：web/〇〇）→ iframe で 出し、kz:ready・kz:value・kz:render で やりとり する（ここが 親の 役）
 // ・前と 同じ ところは 作り直さない（戦闘中の 画面が 消えない ように）
 (() => {
   "use strict";
@@ -127,7 +127,7 @@
         break;
       }
       case "container": {
-        // 今の Streamlit と 同じく、わく・高さ・st-key-〇〇 は 1つの stVerticalBlock に つく
+        // もとの 形と 同じく、わく・高さ・st-key-〇〇 は 1つの stVerticalBlock に つく
         x = block(n);
         if (n.border) x.classList.add("kz-border");
         if (n.height) { x.style.height = n.height + "px"; x.style.overflowY = "auto"; }
@@ -168,7 +168,7 @@
         x = document.createElement("div");
     }
     if (["columns", "container", "expander", "tabs"].includes(n.t)) return x;
-    // ふつうの 部品は stElementContainer で つつむ（Streamlit と 同じ）
+    // ふつうの 部品は stElementContainer で つつむ（もとの 形と 同じ）
     const wrap = document.createElement("div");
     wrap.className = "stElementContainer element-container" + keyClass(n.key) + (n.t === "html" ? " kz-html" : "");
     wrap.setAttribute("data-testid", "stElementContainer");
@@ -220,7 +220,7 @@
     }
   }
 
-  // ---------------------------------------------------------------- 部品（iframe）と Streamlit の やりとり
+  // ---------------------------------------------------------------- 部品（iframe）との やりとり
   function componentFrame(n) {
     let f = frames.get(n.key);
     if (f && f.iframe.isConnected) { f.args = n.args; render(f); return f.iframe; }
@@ -236,16 +236,16 @@
     return iframe;
   }
   function render(f) {
-    if (f.ready && f.iframe.contentWindow) f.iframe.contentWindow.postMessage({ type: "streamlit:render", args: f.args, dfs: [], disabled: false }, "*");
+    if (f.ready && f.iframe.contentWindow) f.iframe.contentWindow.postMessage({ type: "kz:render", args: f.args, dfs: [], disabled: false }, "*");
   }
   window.addEventListener("message", e => {
     const m = e.data;
-    if (!m || !m.isStreamlitMessage) return;
+    if (!m || !m.isKzMessage) return;
     const f = [...frames.values()].find(x => x.iframe.contentWindow === e.source);
     if (!f) return;
-    if (m.type === "streamlit:componentReady") { f.ready = true; render(f); }
-    else if (m.type === "streamlit:setFrameHeight") f.iframe.style.height = (m.height || 0) + "px";
-    else if (m.type === "streamlit:setComponentValue") send({ component: { key: f.key, value: m.value } });
+    if (m.type === "kz:ready") { f.ready = true; render(f); }
+    else if (m.type === "kz:height") f.iframe.style.height = (m.height || 0) + "px";
+    else if (m.type === "kz:value") send({ component: { key: f.key, value: m.value } });
   });
 
   // ---------------------------------------------------------------- 小物

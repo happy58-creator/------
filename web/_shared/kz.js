@@ -1,15 +1,16 @@
-/* Streamlit とのやりとり（カスタムコンポーネントの約束ごと）。 */
-const Streamlit = (() => {
-  const send = (type, data) => window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+/* 画面と サーバーの やりとり（KZ.ready で args を 受けとり、KZ.setValue で たのみごとを 送る）。
+   送った メッセージは /static/kz_bridge.js が 受けて サーバー（/api/a/〇〇）へ 送る。 */
+const KZ = (() => {
+  const send = (type, data) => window.parent.postMessage({ isKzMessage: true, type, ...data }, "*");
   let onRender = null;
   let lastHeight = -1;
   window.addEventListener("message", (e) => {
-    if (e.data && e.data.type === "streamlit:render" && onRender) onRender(e.data.args || {});
+    if (e.data && e.data.type === "kz:render" && onRender) onRender(e.data.args || {});
   });
   function setHeight() {
     if (window.__holdHeight) return;          // 画面いっぱいに 広げている あいだは 高さを 送らない（チェス）
     const h = Math.ceil(document.body.getBoundingClientRect().height) + 4;
-    if (h !== lastHeight) { lastHeight = h; send("streamlit:setFrameHeight", { height: h }); }
+    if (h !== lastHeight) { lastHeight = h; send("kz:height", { height: h }); }
   }
   // さわっている あいだは「使っている」と ログインの 部品（auth_bridge）に 知らせる → ログインの 期限が 延びる
   let lastPing = 0;
@@ -30,7 +31,7 @@ const Streamlit = (() => {
       const v = JSON.parse(JSON.stringify(value));
       qSave([...q().filter(x => x.v.nonce !== v.nonce), { v, user: user || "", at: Date.now() }]);
       resentAt = Date.now();
-      send("streamlit:setComponentValue", { value: v, dataType: "json" });
+      send("kz:value", { value: v, dataType: "json" });
     },
     // 描くたびに よぶ：acked（サーバーが 受けとった nonce）を 消し、のこりが あれば 1つ 送りなおす。送りなおした 数を かえす
     settle(acked, user) {
@@ -40,16 +41,16 @@ const Streamlit = (() => {
       const mine = left.filter(x => x.user === (user || ""));
       if (!mine.length || now - resentAt < 5000) return 0;
       resentAt = now;
-      send("streamlit:setComponentValue", { value: mine[0].v, dataType: "json" });
+      send("kz:value", { value: mine[0].v, dataType: "json" });
       return mine.length;
     },
     ready(cb) {
       onRender = cb;
-      send("streamlit:componentReady", { apiVersion: 1 });
+      send("kz:ready", { apiVersion: 1 });
       new ResizeObserver(setHeight).observe(document.body);
       setHeight();
     },
-    setValue(value) { send("streamlit:setComponentValue", { value: JSON.parse(JSON.stringify(value)), dataType: "json" }); },
+    setValue(value) { send("kz:value", { value: JSON.parse(JSON.stringify(value)), dataType: "json" }); },
     setHeight,
   };
 })();

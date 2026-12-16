@@ -434,7 +434,7 @@
     S.reported = true;
     save();
     const o = S.over;
-    Streamlit.setValue({
+    KZ.setValue({
       type: "game_over",
       id: S.gameId,
       result: o.winner === "w" ? "1-0" : o.winner === "b" ? "0-1" : "1/2-1/2",
@@ -505,7 +505,7 @@
     try { if (pd && (pd.fullscreenElement || pd.webkitFullscreenElement)) (pd.exitFullscreen || pd.webkitExitFullscreen).call(pd); } catch (e) {}
     if (fe && FULL.mode === "cover") { fe.setAttribute("style", FULL.saved); if (pd) pd.documentElement.style.overflow = FULL.pover; }
     FULL.mode = ""; window.__holdHeight = false;
-    fit(); render(); setTimeout(() => Streamlit.setHeight(), 60);
+    fit(); render(); setTimeout(() => KZ.setHeight(), 60);
   }
   function watchFull() {                    // Esc などで 全画面が 終わったら こちらも もどす
     const pd = pdoc(); if (!pd) return;
@@ -699,7 +699,7 @@
   }
 
   let started = false;
-  Streamlit.ready(() => {
+  KZ.ready(() => {
     if (started) return;
     started = true;
     init();

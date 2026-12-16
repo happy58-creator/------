@@ -105,7 +105,7 @@ class Amida {
     this.yTop = 84; // スタートの 丸
     this.yBottom = h - 62; // よこ線の おわり
     this.draw();
-    Streamlit.setHeight();
+    KZ.setHeight();
   }
 
   x(i) { return this.side + (i * (this.W - 2 * this.side)) / (this.n - 1); }
@@ -195,7 +195,7 @@ class Amida {
     this.$("result").innerHTML = html;
     this.burst();
     this.refresh();
-    Streamlit.setHeight();
+    KZ.setHeight();
   }
 
   burst() {

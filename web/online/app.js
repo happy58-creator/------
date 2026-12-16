@@ -11,14 +11,14 @@
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
                            pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null, wstep: {} });
-      // サーバーへ 送る：Streamlit は つづけて 送ると 前の 値が 上書きされて 消えることが あるので、
+      // サーバーへ 送る：つづけて 送ると 前の 値が 上書きされて 消えることが あるので、
       // 1つずつ 順番に（前の 返事＝画面の 更新が 来てから つぎ。来なくても 2.5秒で つぎ）
       const SQ = []; let inflight = 0, lastSent = 0;
       function pump() {
         if (!SQ.length) return;
         if (inflight && Date.now() - lastSent < 2500) return;
         const v = SQ.shift(); inflight = 1; lastSent = Date.now();
-        S.busy = true; Streamlit.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000);
+        S.busy = true; KZ.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000);
       }
       function send(v) {
         if (v.op === "live") { const j = SQ.findIndex(x => x.op === "live" && x.room === v.room); if (j >= 0) { SQ[j] = v; return; } }   // 指の 位置などは 新しい ほうだけ
@@ -43,7 +43,7 @@
         };
         if (ask) S.confirm = { msg: ask, go, y: visibleMid() }; else go();
       }
-      Streamlit.ready(a => {
+      KZ.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
         S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
         inflight = 0; setTimeout(pump, 80);
@@ -86,7 +86,7 @@
         if (pd) pd.documentElement.style.overflow = pover;
         saved = null; window.__holdHeight = false;
         for (const k of ["--bs", "--sq-othello", "--sq-gomoku"]) document.documentElement.style.removeProperty(k);
-        setTimeout(() => Streamlit.setHeight(), 60);
+        setTimeout(() => KZ.setHeight(), 60);
       }
       window.addEventListener("resize", () => { if (S.full) fit(); });
       // 部屋の 対戦が はじまったら 広げる（自分で 小さく したら、その 回は もう 広げない）。部屋を 出たら もどす

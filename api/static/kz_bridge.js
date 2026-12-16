@@ -1,6 +1,6 @@
 // 教材の アプリ（/a/〇〇）の 画面と FastAPI（/api/a/〇〇）の 橋わたし。
-// 画面（web/〇〇）は Streamlit の 部品として 作った ので、Streamlit と 同じ 形の メッセージで 話す。
-// この ファイルが Streamlit の かわりに それを 受けて サーバーへ 送り、返事を「streamlit:render」で 画面に わたす。
+// 画面（web/〇〇）は kz.js で「kz:ready」「kz:value」の メッセージを 出す。
+// この ファイルが それを 受けて サーバーへ 送り、返事を「kz:render」で 画面に わたす。
 // 画面からの メッセージは window.postMessage を 横どりして その場で 受ける（閉じる ときの 最後の 記録も 送りきる）。
 (() => {
   "use strict";
@@ -11,7 +11,7 @@
   let busy = false;
 
   const origPost = window.postMessage.bind(window);
-  const render = (args) => { if (args) origPost({ type: "streamlit:render", args }, location.origin); };
+  const render = (args) => { if (args) origPost({ type: "kz:render", args }, location.origin); };
 
   function request(method, body, keepalive) {
     if (body) body.q = Q;
@@ -84,12 +84,12 @@
   }
 
   window.postMessage = function (msg, ...rest) {
-    if (msg && msg.isStreamlitMessage) {
-      if (msg.type === "streamlit:componentReady") {
+    if (msg && msg.isKzMessage) {
+      if (msg.type === "kz:ready") {
         call("GET").then(show).catch((e) => { if (e.message !== "login") notice("よみこめなかったよ。ページを ひらきなおしてね"); });
         poll();
       }
-      else if (msg.type === "streamlit:setComponentValue") {
+      else if (msg.type === "kz:value") {
         sendQueue.push(msg.value);
         if (document.visibilityState === "hidden") sendNow();
         flush();

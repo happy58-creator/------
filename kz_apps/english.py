@@ -4,19 +4,17 @@ import json
 import random
 import time
 
-import streamlit as st
 from google.genai import types
 
 import common
 import datastore
 import history
 import js_page
+import kzctx
 import pdfgen
-import web_games
 
-common.setup_page("AI英語チャレンジ", ":material/translate:")
-ss = st.session_state
-client = common.get_gemini_client()
+ss = kzctx.SS
+client = common.lazy_client
 
 TOTAL_Q = 10
 # 年齢層 -> (AIへの指示, 日本語表示を ひらがな中心にするか)
@@ -316,13 +314,14 @@ def handle(v):
         ss.pop("en_weak", None)
         history.log_once("英語", f"en-{v.get('run')}", コース=course, 年齢層=level, テーマ=topic or "おまかせ", 点数=score * 10, 正解数=score,
                          詳細=pdfgen.make_record("AI英語チャレンジ", info, rows))
-        pdf = pdfgen.build_pdf("AI英語チャレンジ", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score * 10, rows)
+        pdf = pdfgen.build_pdf("AI英語チャレンジ", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score * 10, rows)
         return {"pdf": js_page.pdf_b64(pdf)}
     return {}
 
 
-levels = list(LEVELS)
-js_page.serve(web_games.english_study, "en", handle,
-              levels=levels, level=levels[common.age_level_index(len(levels))], age=ss.get("auth_age"),
-              weak=weak_counts(),
-              courses=[{"id": c, "icon": v["icon"], "dirs": [{"id": d, "desc": x[0], "ask": x[1]} for d, x in v["dirs"].items()]} for c, v in COURSES.items()])
+def run(value=None):
+    levels = list(LEVELS)
+    return js_page.serve("en", value, handle, lambda: dict(
+        levels=levels, level=levels[common.age_level_index(len(levels))], age=kzctx.ctx().age,
+        weak=weak_counts(),
+        courses=[{"id": c, "icon": v["icon"], "dirs": [{"id": d, "desc": x[0], "ask": x[1]} for d, x in v["dirs"].items()]} for c, v in COURSES.items()]))

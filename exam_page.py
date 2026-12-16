@@ -12,12 +12,11 @@ Python は「スプレッドシートの記録を画面に渡す」「1回分の
 import json
 import time
 
-import streamlit as st
-
 import ai_explain
 import common
 import datastore
 import history
+import kzctx
 
 REPORT_TAB, REPORT_COLS = "問題の報告", ["日時", "名前", "試験", "問題ID", "内容", "メモ"]
 MEMO_TAB, MEMO_COLS = "学習メモ", ["キー", "名前", "試験", "データ", "日時"]
@@ -140,10 +139,11 @@ def coach(v, cfg):
         return f"AIのアドバイスを作れませんでした（{e}）。少し時間をおいて、もう一度ためしてください。"
 
 
-def run(cfg):
-    """cfg：sheet・exam・who・how・len・modes（模試の モード）・key（画面の 名前）・component（web_games の 関数）"""
-    ss = st.session_state
-    me = ss.get("player_name") or ""
+def run(cfg, value=None):
+    """cfg：sheet・exam・who・how・len・modes（模試の モード）・key（画面の 名前）。
+    value（画面からの たのみごと）が あれば 先に 受けて、画面に わたす もの（args）を 返す"""
+    ss = kzctx.state()
+    me = kzctx.player_name()
     K = cfg["key"]
     if ss.get(f"{K}_rows_for") != me:       # この人の記録（ページを開いたときに1回だけ読む）
         try:
@@ -151,7 +151,6 @@ def run(cfg):
         except Exception:
             ss[f"{K}_rows"] = []
         ss[f"{K}_rows_for"] = me
-    rows = ss[f"{K}_rows"]
     memo_key = f"{me}|{K}"
     if me and ss.get(f"{K}_memo_for") != me:  # 学習メモ（別の 端末で 付けた 記録）も ひらいたときに 1回だけ 読む
         memo = {}
@@ -162,13 +161,19 @@ def run(cfg):
             print(f"[学習メモ] 読みこみ: {type(e).__name__}: {e}", flush=True)
         ss[f"{K}_memo"] = {"at": time.time(), "data": memo if isinstance(memo, dict) else {}}
         ss[f"{K}_memo_for"] = me
-    stats, sessions, days = stats_from(rows, cfg["modes"])
     done = ss.setdefault(f"{K}_done", set())
     acked = ss.setdefault(f"{K}_acked", [])      # 保存できた 成績の nonce（画面は これを 見て「送りなおし」リストから 消す）
-    val = cfg["component"](key=K, user=me, stats=stats, sessions=sessions, days=days, ai=ss.get(f"{K}_ai"), memo=ss.get(f"{K}_memo"),
-                           acked=acked[-40:])
-    if not (isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done):
-        return
+    if isinstance(value, dict) and value.get("nonce") and value["nonce"] not in done:
+        _take(cfg, value, ss, me, memo_key, done, acked)
+    stats, sessions, days = stats_from(ss[f"{K}_rows"], cfg["modes"])
+    return {"user": me, "stats": stats, "sessions": sessions, "days": days, "ai": ss.get(f"{K}_ai"), "memo": ss.get(f"{K}_memo"),
+            "acked": acked[-40:]}
+
+
+def _take(cfg, val, ss, me, memo_key, done, acked):
+    """画面からの たのみごと 1つ"""
+    K = cfg["key"]
+    rows = ss[f"{K}_rows"]
     kind = val.get("type")
     if kind not in ("log", "ask", "coach"):      # AI は 答えが できてから「済み」に する（とちゅうで 読み直しが 入っても やりなおせる）
         done.add(val["nonce"])
@@ -185,15 +190,14 @@ def run(cfg):
         key = str(val.get("key") or "")
         if key and any(f'"k":{json.dumps(key, ensure_ascii=False)}' in str(r.get("正誤") or "") for r in rows):
             acked.append(val["nonce"])            # 送りなおし：もう 保存されている
-            st.rerun()
+            return
         where = history.log_result(cfg["sheet"], **fields)
-        if where == "sheets" or (where == "csv" and history.storage_label().startswith("このパソコン")):
-            # 読みなおさずに、手元の記録にも足しておく（スプレッドシートへの問い合わせをへらす）
+        if where in ("mysql", "sheets") or (where == "csv" and history.storage_label().startswith("このパソコン")):
+            # 読みなおさずに、手元の記録にも足しておく
             ss[f"{K}_rows"] = rows + [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, **fields}]
             acked.append(val["nonce"])
         else:
             done.discard(val["nonce"])            # 保存できなかった：画面が あとで 送りなおす
-        st.rerun()                                # 画面に「保存できた」を すぐ 返す
     elif kind == "memo":
         data = val.get("data")
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if isinstance(data, dict) else ""
@@ -210,15 +214,11 @@ def run(cfg):
             ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"), "sim": ai_explain.similar_question(val, cfg["exam"])}
         except Exception as e:
             print(f"[似た問題] {type(e).__name__}: {e}", flush=True)
-            ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"),
-                             "simErr": common.ai_error_text(e) if hasattr(common, "ai_error_text") else "似た問題を 作れませんでした"}
+            ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"), "simErr": common.ai_error_text(e)}
         done.add(val["nonce"])
-        st.rerun()
     elif kind == "ask":
         ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": val.get("id"), "text": ask_ai(val, cfg), "q": val.get("extra") if val.get("follow") else ""}
         done.add(val["nonce"])
-        st.rerun()
     elif kind == "coach":
         ss[f"{K}_ai"] = {"nonce": val["nonce"], "id": "__coach__", "text": coach(val, cfg)}
         done.add(val["nonce"])
-        st.rerun()

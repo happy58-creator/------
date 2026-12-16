@@ -4,27 +4,28 @@
 import json
 import time
 
-import streamlit as st
-
 import auth
 import common
 import history
 import js_page
+import kzctx
 import pdfgen
 import voice_store
-import web_games
 
-common.setup_page("せいせきの履歴", ":material/assignment:")
-ss = st.session_state
+ss = kzctx.SS
 ADMIN_ONLY = {"ログイン", "入力チェック"}   # ログインの記録・ふざけた入力の記録は管理者だけ
 HIDDEN = {"詳細", "正誤"}                    # 長いので表には出さない（詳細は PDF で見る）
-admin = auth.is_admin()
-me = ss.get("player_name") or ""
-sheets = [s for s in history.SHEETS if s not in ADMIN_ONLY or admin]
+
+
+def _who():
+    """（管理者か, 自分の 名前, 見られる シート）"""
+    admin = auth.is_admin()
+    return admin, kzctx.player_name(), [s for s in history.SHEETS if s not in ADMIN_ONLY or admin]
 
 
 def rows_of(sheet):
     """この人が見てよい記録（新しい順ではなく、記録した順）。60秒はとっておいたものを使う"""
+    admin, me, sheets = _who()
     cache = ss.setdefault("hist_cache", {})
     hit = cache.get(sheet)
     if not hit or time.time() - hit[0] > 60:
@@ -46,6 +47,7 @@ def rec_key(r):
 
 def people():
     """管理者が レポートを 見られる人（ユーザーの 一覧）"""
+    admin, me, sheets = _who()
     if not admin:
         return [me]
     try:
@@ -56,6 +58,7 @@ def people():
 
 
 def handle(v):
+    admin, me, sheets = _who()
     t, sheet = v.get("type"), v.get("sheet")
     if t == "report":                                # 週の レポート（自分の分。管理者は えらんだ人）
         import weekly_report
@@ -106,5 +109,7 @@ def handle(v):
     return {}
 
 
-js_page.serve(web_games.history_view, "hist", handle, sheets=sheets, admin=admin, me=me, storage=history.storage_label(),
-              people=people() if admin else [me])
+def run(value=None):
+    admin, me, sheets = _who()
+    return js_page.serve("hist", value, handle, lambda: dict(
+        sheets=sheets, admin=admin, me=me, storage=history.storage_label(), people=people() if admin else [me]))

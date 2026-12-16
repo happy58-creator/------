@@ -9,22 +9,20 @@ import random
 import re
 import time
 
-import streamlit as st
-
 import ai_explain
 import auth
 import common
 import history
 import kokugo_logic as K       # 学年（年齢 → 学年）は国語と同じ
+import kzctx
 import learn_log
 import math_check as M
 import math_lessons as LS
 import math_units as U
 import pdfgen
-import web_games
+import js_page
 
-common.setup_page("算数・数学マスター", ":material/calculate:")
-ss = st.session_state
+ss = kzctx.SS
 TOTAL_Q = 10
 POINT = 100 // TOTAL_Q
 MIX = "__mix__"
@@ -58,7 +56,7 @@ def plain(tex):
     return t.replace("{", "").replace("}", "").replace("\\", "")
 
 
-@st.cache_data
+@kzctx.cache
 def catalog():
     """単元の一覧（学年 → 科目 → 単元）と、学ぶの目次。どれも変わらないので1回だけ作る"""
     by_grade = {}
@@ -137,7 +135,7 @@ def check_answers(sid, answers):
     else:
         comment = "最後までよく頑張りました！解き方を見直して、もう一回練習すれば絶対にできるようになるよ。応援しているよ！"
     try:
-        pdf = base64.b64encode(pdfgen.build_pdf("算数・数学マスター", info, ss.get("player_name", ""), played_at, score, pdf_rows, comment)).decode("ascii")
+        pdf = base64.b64encode(pdfgen.build_pdf("算数・数学マスター", info, kzctx.player_name(), played_at, score, pdf_rows, comment)).decode("ascii")
     except Exception:
         pdf = ""
     s["rows"] = rows
@@ -158,13 +156,24 @@ def ai_notes(sid):
                                           K.GRADE_NAMES.get(s["grade"], ""), items)
 
 
+def age_grade():
+    return K.grade_for_age(kzctx.ctx().age)
+
+
+def max_grade():
+    """えらべる 学年：管理者・年齢が わからない 人は ぜんぶ（None）。ほかの 人は いまの 学年まで"""
+    g = age_grade()
+    return None if (auth.is_admin() or g is None) else g
+
+
 def handle(v):
     t = v.get("type")
     if t == "start":
         grade, course, unit = v.get("grade"), v.get("course"), v.get("unit") or MIX
         if grade not in K.GRADES or course not in U.COURSES or (unit != MIX and unit not in U.UNITS):
             return {"error": "えらび方がおかしいよ"}
-        if max_grade and K.GRADES.index(grade) > K.GRADES.index(max_grade):
+        mg = max_grade()
+        if mg and K.GRADES.index(grade) > K.GRADES.index(mg):
             return {"error": "その学年は まだ えらべないよ"}
         return make_questions(grade, course, unit)
     if t == "check":
@@ -182,21 +191,11 @@ def handle(v):
     return {}
 
 
-cat, order, lessons = catalog()
-if "calc_examples" not in ss:                      # 学ぶの「数字を変えた例題」（単元ごとに1つ。ほかの数字はたのまれたら作る）
-    ss.calc_examples = {uid: one_example(uid) for uid in lessons if uid in U.UNITS}
-age_grade = K.grade_for_age(ss.get("auth_age"))
-# えらべる学年：管理者・年齢がわからない人は全部。ほかの人は、いまの学年まで（maxGrade）
-max_grade = None if (auth.is_admin() or age_grade is None) else age_grade
-me = {"grade": age_grade or "小3", "maxGrade": max_grade, "age": ss.get("auth_age"), "band": common.age_band()}
-done = ss.setdefault("calc_done", set())
-val = web_games.calc_study(key="calc", cat=cat, order=order, lessons=lessons, examples=ss.calc_examples,
-                           learned=sorted(learn_log.learned(SUBJECT)), best=ss.get("calc_best2") or {}, me=me, reply=ss.get("calc_reply"))
-if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
-    done.add(val["nonce"])
-    try:
-        out = handle(val)
-    except Exception as e:                          # 画面が待ちつづけないように、かならず返事をする
-        out = {"error": f"うまくいかなかったよ（{type(e).__name__}）"}
-    ss.calc_reply = {**out, "nonce": val["nonce"]}
-    st.rerun()
+def run(value=None):
+    cat, order, lessons = catalog()
+    if "calc_examples" not in ss:                      # 学ぶの「数字を変えた例題」（単元ごとに1つ。ほかの数字はたのまれたら作る）
+        ss.calc_examples = {uid: one_example(uid) for uid in lessons if uid in U.UNITS}
+    me = {"grade": age_grade() or "小3", "maxGrade": max_grade(), "age": kzctx.ctx().age, "band": common.age_band()}
+    return js_page.serve("calc", value, handle, lambda: dict(
+        cat=cat, order=order, lessons=lessons, examples=ss.calc_examples, learned=sorted(learn_log.learned(SUBJECT)),
+        best=ss.get("calc_best2") or {}, me=me))

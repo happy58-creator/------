@@ -78,7 +78,7 @@ createApp({
     }
     const fmtTime = s => { const m = Math.floor(s / 60), r = Math.round((s % 60) * 10) / 10; return m ? `${m}分 ${r}秒` : `${r}秒`; };
     const weak = computed(() => ((S.raw && S.raw.weakKeys) || []).map(([k, n]) => `「${String(k).toUpperCase()}」（${n}回）`).join("、"));
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { S, MODES, THEMES, ura, start, playTyping, playCode, playSandbox, quit, fmtTime, weak, Kit };
   },
   template: `

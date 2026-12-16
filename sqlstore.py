@@ -39,8 +39,8 @@ def _cfg():
     if p:
         return {"sqlite": p}
     try:
-        import streamlit as st
-        m = {k: st.secrets["mysql"][k] for k in st.secrets["mysql"]}
+        import kzctx
+        m = dict(kzctx.secrets()["mysql"])
     except Exception:
         return None
     # enabled = false の あいだは 使わない（切り替えの 日まで、つながるかの 確かめ だけ する ため）

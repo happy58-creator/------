@@ -6,19 +6,17 @@ import json
 import random
 import time
 
-import streamlit as st
 from google.genai import types
 
 import common
 import history
 import js_page
+import kzctx
 import pdfgen
 import voice_store
-import web_games
 
-common.setup_page("AI英語スピーキング", ":material/record_voice_over:")
-ss = st.session_state
-client = common.get_gemini_client()
+ss = kzctx.SS
+client = common.lazy_client
 
 TOTAL_Q = 10
 SUBJECT = "AI英語スピーキング"
@@ -250,19 +248,20 @@ def handle(v):
             clips = [x.get("keep") if isinstance(x.get("keep"), dict) else None for x in (v.get("items") or [])][:TOTAL_Q]
             try:
                 key = f"sp-{v.get('run')}"
-                if voice_store.save(key, ss.get("player_name") or "ななしさん", [it["en"] for it in items], clips):
+                if voice_store.save(key, kzctx.player_name() or "ななしさん", [it["en"] for it in items], clips):
                     d = json.loads(detail); d["a"] = key; detail = json.dumps(d, ensure_ascii=False, separators=(",", ":"))
                     out["saved"] = True
             except Exception as e:
                 print(f"[スピーキング] 録音を残せなかった：{type(e).__name__}: {e}", flush=True)
         history.log_once("スピーキング", f"sp-{v.get('run')}", モード=MODES[mode], コース=course, 年齢層=level, テーマ=topic or "おまかせ",
                          点数=score, 正解数=right, 詳細=detail)
-        pdf = pdfgen.build_pdf(SUBJECT, info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score, rows, comment=comment)
+        pdf = pdfgen.build_pdf(SUBJECT, info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score, rows, comment=comment)
         return {**out, "score": score, "pdf": js_page.pdf_b64(pdf)}
     return {}
 
 
-levels = list(LEVELS)
-js_page.serve(web_games.speaking_study, "sp", handle,
-              levels=levels, level=levels[common.age_level_index(len(levels))], age=ss.get("auth_age"),
-              modes=[{"id": m, "desc": d, "courses": [{"id": c, "desc": x[0], "ask": x[1]} for c, x in COURSES[m].items()]} for m, d in MODES.items()])
+def run(value=None):
+    levels = list(LEVELS)
+    return js_page.serve("sp", value, handle, lambda: dict(
+        levels=levels, level=levels[common.age_level_index(len(levels))], age=kzctx.ctx().age,
+        modes=[{"id": m, "desc": d, "courses": [{"id": c, "desc": x[0], "ask": x[1]} for c, x in COURSES[m].items()]} for m, d in MODES.items()]))

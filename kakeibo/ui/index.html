@@ -289,10 +289,10 @@ body.kbd #app, body.kbd .wrap { padding-bottom:55vh !important; }
 "use strict";
 // ===== サーバーとのやりとり（決まった形の メッセージを 送る。受けるのは bridge.js：FastAPI へ 送る） =====
 const SL = {
-  send(type, extra) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, extra), "*"); },
-  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
-  height() { let h = 800; try { h = window.parent.innerHeight || h; } catch (e) {} this.send("streamlit:setFrameHeight", { height: h }); },
-  value(v) { this.send("streamlit:setComponentValue", { value: v, dataType: "json" }); },
+  send(type, extra) { window.parent.postMessage(Object.assign({ isKzMessage: true, type }, extra), "*"); },
+  ready() { this.send("kz:ready", { apiVersion: 1 }); },
+  height() { let h = 800; try { h = window.parent.innerHeight || h; } catch (e) {} this.send("kz:height", { height: h }); },
+  value(v) { this.send("kz:value", { value: v, dataType: "json" }); },
 };
 
 // ===== ログインの証明（24時間）をブラウザに保存する =====
@@ -763,7 +763,7 @@ function askReview(remake) {
 }
 window.addEventListener("message", e => {
   const m = e.data;
-  if (!m || m.type !== "streamlit:render") return;
+  if (!m || m.type !== "kz:render") return;
   const o = (m.args || {}).ai;
   if (!o || !o.id || o.id !== AIR.pending) return;
   AIR.pending = ""; AIR.busy = "";
@@ -1131,11 +1131,11 @@ document.addEventListener("change", e => {
   }
 });
 
-// ===== Streamlit から新しいデータが来たとき =====
+// ===== サーバーから新しいデータが来たとき =====
 let pendingRender = false;
 window.addEventListener("message", e => {
   const m = e.data;
-  if (!m || m.type !== "streamlit:render") return;
+  if (!m || m.type !== "kz:render") return;
   const args = m.args || {};
   if (args.mode === "probe") {          // ログイン画面の見えない部品：保存した証明を Python に渡すだけ
     if (!window.__probed) { window.__probed = true; SL.value({ token: TOKEN.get() }); }
@@ -1186,7 +1186,7 @@ function keyboardHelper(getScroller) {
   if (v) { v.addEventListener("resize", fit); v.addEventListener("scroll", fit); }
 }
 keyboardHelper(() => document.getElementById("scroll"));
-// receipt.js（下）を読みおえてから、Streamlit に「準備できた」と知らせる
+// receipt.js（下）を読みおえてから、サーバーに「準備できた」と知らせる
 document.addEventListener("DOMContentLoaded", () => { SL.ready(); SL.height(); });
 </script>
 <script src="geo.js"></script>

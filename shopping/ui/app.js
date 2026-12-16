@@ -1,6 +1,6 @@
 "use strict";
 // 買い物リストの画面（Vue 3）。画面は 入力・一覧・店舗別・計算・メニュー。
-// もとは Streamlit の 部品。いまは /static/bridge.js が サーバー（/api/kaimono）との やりとりを する（家計簿と 同じ しくみ）。
+// /static/bridge.js が サーバー（/api/kaimono）との やりとりを する（家計簿と 同じ しくみ）。
 // 押したらすぐ画面を変えて、保存は後ろで行う。
 const { createApp, reactive, computed, nextTick, watch } = Vue;
 
@@ -139,12 +139,12 @@ function loadLeaflet() {
   return leafletP;
 }
 
-// ---------- Streamlit とのやりとり（ライブラリなしで、決まった形のメッセージを送る） ----------
+// ---------- サーバーとの やりとり（/static/bridge.js が 受ける 決まった 形の メッセージを 送る） ----------
 const SL = {
-  send(type, extra) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, extra), "*"); },
-  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
-  height() { let h = 800; try { h = window.parent.innerHeight || h; } catch (e) {} this.send("streamlit:setFrameHeight", { height: h }); },
-  value(v) { this.send("streamlit:setComponentValue", { value: JSON.parse(JSON.stringify(v)), dataType: "json" }); },   // Vue のデータは、ふつうのデータに写してから送る
+  send(type, extra) { window.parent.postMessage(Object.assign({ isKzMessage: true, type }, extra), "*"); },
+  ready() { this.send("kz:ready", { apiVersion: 1 }); },
+  height() { let h = 800; try { h = window.parent.innerHeight || h; } catch (e) {} this.send("kz:height", { height: h }); },
+  value(v) { this.send("kz:value", { value: JSON.parse(JSON.stringify(v)), dataType: "json" }); },   // Vue のデータは、ふつうのデータに写してから送る
 };
 // ログインの証明（家計簿と同じ置き場所。同じアプリなので家計簿と共通）
 const TOKEN = {
@@ -294,7 +294,7 @@ const App = {
     function logout() { TOKEN.clear(); clearTimeout(sendTimer); SL.value({ queue: QUEUE, logout: uid() }); }
     window.addEventListener("message", e => {
       const m = e.data;
-      if (!m || m.type !== "streamlit:render") return;
+      if (!m || m.type !== "kz:render") return;
       const args = m.args || {};
       if (args.mode === "probe") {          // ログイン画面の見えない部品：保存した証明を Python に渡すだけ
         if (!window.__probed) { window.__probed = true; SL.value({ token: TOKEN.get() }); }

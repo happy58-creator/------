@@ -1,0 +1,160 @@
+"""教材の アプリ（kz_apps/〇〇.py）に、画面と 同じ たのみごとを 送って 確かめる（AI は 使わない ものだけ）。
+python -m pytest tests/test_kz_apps.py"""
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+from test_api import env, login  # noqa: E402,F401  （同じ 準備を 使う）
+
+
+@pytest.fixture()
+def kid(env):
+    c = env["c"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    return env
+
+
+def ask(c, key, value):
+    r = c.post(f"/api/a/{key}", json={"value": value})
+    assert r.status_code == 200, r.text[:300]
+    return r.json()
+
+
+def rows_of(env, table):
+    return env["db"].run(f"SELECT * FROM `{table}`", fetch=True)
+
+
+def test_no_streamlit_anywhere():
+    """Streamlit は どこからも 読まない（ふりを する 部品も ない）"""
+    import importlib
+    for name in ("common", "auth", "history", "datastore", "exam_page", "online", "js_page", "story_ui", "story_guide",
+                 "story_battle", "story_inventory", "web_games"):
+        importlib.import_module(name)
+    for f in ("calc", "kokugo", "english", "speaking", "kanji", "typing_app", "programming", "itpass", "fe", "seiseki",
+              "chess", "boards", "cards", "online_page"):
+        importlib.import_module("kz_apps." + f)
+    assert "streamlit" not in sys.modules
+    for p in list(ROOT.glob("*.py")) + list((ROOT / "kz_apps").glob("*.py")) + list((ROOT / "api").glob("*.py")):
+        text = p.read_text(encoding="utf-8")
+        assert "import streamlit" not in text and "from streamlit" not in text, p
+
+
+def test_kanji_start_and_done(kid):
+    c = kid["c"]
+    r = ask(c, "kanji", {"type": "start", "grade": 1, "kind": "new", "nonce": "k1"})["args"]["reply"]
+    assert r["nonce"] == "k1" and len(r["kanjis"]) == 10
+    results = [{"ch": k["c"], "points": 10, "misses": 0, "hints": 0, "strokes": 3} for k in r["kanjis"]]
+    r = ask(c, "kanji", {"type": "done", "grade": 1, "mode": list(__import__("kz_apps.kanji", fromlist=["MODES"]).MODES)[0],
+                         "level": list(__import__("kz_apps.kanji", fromlist=["LEVEL_TOL"]).LEVEL_TOL)[0],
+                         "results": results, "run": "r1", "nonce": "k2"})["args"]["reply"]
+    assert r["score"] == 100 and r["good"] == 10 and r["pdf"]
+    assert [x[0] for x in kid["db"].run("SELECT `名前` FROM `漢字`", fetch=True)] == ["たろう"]
+    # 同じ nonce は 2回 受けない（返事は 前の まま）
+    again = ask(c, "kanji", {"type": "done", "results": [], "run": "r1", "nonce": "k2"})["args"]["reply"]
+    assert again["score"] == 100 and len(rows_of(kid, "漢字")) == 1
+
+
+def test_typing_done_and_unlock(kid):
+    c = kid["c"]
+    from kz_apps import typing_app as T
+    level = list(T.LEVEL_TARGET)[0]
+    res = {"total": 10, "perfect": 9, "missedQuestions": 1, "kpm": 120, "time": T.SECRET_TIME_LIMIT - 1, "details": [{"text": "あ", "miss": 0}], "rank": "S"}
+    r = ask(c, "typing", {"type": "typing_done", "level": level, "mode": "ふつう", "theme": "どうぶつ", "result": res, "run": "t1", "nonce": "t1"})
+    assert r["args"]["reply"]["unlocked"] is True and r["args"]["unlocked"] is True       # 解放が 画面にも すぐ 出る
+    assert rows_of(kid, "タイピング")
+
+
+def test_english_kokugo_programming_logs(kid):
+    c = kid["c"]
+    from kz_apps import english as E
+    course = list(E.COURSES)[0]
+    d = list(E.COURSES[course]["dirs"])[0]
+    rows = [["q", "a", "a", True]] * 10
+    assert ask(c, "english", {"type": "log", "course": course, "dir": d, "level": list(E.LEVELS)[0], "rows": rows, "run": "e1", "nonce": "e1"})["args"]["reply"]["pdf"]
+    assert ask(c, "kokugo", {"type": "done", "rows": rows, "score": 80, "theme": "うみ", "run": "j1", "nonce": "j1"})["args"]["reply"]["pdf"]
+    assert ask(c, "programming", {"type": "log", "lang": "Python", "level": "x", "rows": rows[:5], "run": "p1", "nonce": "p1"})["args"]["reply"]["pdf"]
+    assert rows_of(kid, "英語") and rows_of(kid, "国語") and rows_of(kid, "プログラミング")
+    # 学んだ ✓（国語）は 次の 画面に すぐ 出る
+    a = ask(c, "kokugo", {"type": "learned", "uid": "lec_test", "title": "テスト", "nonce": "j2"})["args"]
+    assert "lec_test" in a["learned"]
+
+
+def test_exam_log_memo_report(kid):
+    c = kid["c"]
+    a = c.get("/api/a/itpass").json()["args"]
+    assert a["user"] == "たろう" and a["acked"] == []
+    log = {"type": "log", "mode": "mini", "title": "ミニ模試", "total": 70, "c": 7, "n": 10, "secs": 300, "pass": True,
+           "key": "itp-1", "rows": [["q1", 1, 10]], "nonce": "x1"}
+    a = ask(c, "itpass", log)["args"]
+    assert "x1" in a["acked"] and a["stats"]                          # 保存できたら すぐ「受けとった」に なる
+    a = ask(c, "itpass", {**log, "nonce": "x2"})["args"]               # 送りなおし：2回は 記録しない
+    assert "x2" in a["acked"] and len(rows_of(kid, "ITパスポート")) == 1
+    a = ask(c, "itpass", {"type": "memo", "data": {"star": ["q1"]}, "nonce": "x3"})["args"]
+    assert a["memo"]["data"] == {"star": ["q1"]}
+    ask(c, "itpass", {"type": "report", "id": "q1", "what": "答えが ちがう", "note": "", "nonce": "x4"})
+    assert c.get("/api/a/fe").json()["args"]["user"] == "たろう"
+
+
+def test_history_load_and_pdf(kid):
+    c = kid["c"]
+    ask(c, "calc", {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "nonce": "c1"})
+    sid = c.get("/api/a/calc").json()["args"]["reply"]["id"]
+    ask(c, "calc", {"type": "check", "id": sid, "answers": ["1"] * 10, "nonce": "c2"})
+    a = c.get("/api/a/history").json()["args"]
+    assert a["me"] == "たろう" and a["admin"] is False and "ログイン" not in a["sheets"]
+    r = ask(c, "history", {"type": "load", "sheet": "計算", "nonce": "h1"})["args"]["reply"]
+    assert len(r["rows"]) == 1 and r["rows"][0]["名前"] == "たろう"
+    r = ask(c, "history", {"type": "pdf", "sheet": "計算", "i": 0, "nonce": "h2"})["args"]["reply"]
+    assert r.get("pdf")
+    assert "error" in ask(c, "history", {"type": "load", "sheet": "ログイン", "nonce": "h3"})["args"]["reply"]   # 管理者だけの 表
+
+
+def test_games_record_once(kid):
+    c = kid["c"]
+    r = c.post("/api/a/chess", json={"value": {"type": "game_over", "id": "g1", "mode": "CPU", "level": "ふつう", "result": "勝ち", "moves": 30}}).json()
+    assert r["notices"] and r["notices"][0]["kind"] == "success"
+    c.post("/api/a/chess", json={"value": {"type": "game_over", "id": "g1", "mode": "CPU", "level": "ふつう", "result": "勝ち", "moves": 30}})
+    assert len(rows_of(kid, "チェス")) == 1
+    c.post("/api/a/boards", json={"value": {"type": "game_over", "id": "b1", "game": "オセロ", "mode": "CPU", "level": "1", "result": "勝ち", "moves": 60}})
+    c.post("/api/a/cards", json={"value": {"type": "game_over", "id": "d1", "game": "ババ抜き", "players": 3, "result": "1位"}})
+    assert rows_of(kid, "ボードゲーム") and rows_of(kid, "トランプ")
+
+
+def test_people_are_separate(kid):
+    """同じ 端末でも、人が ちがえば 状態（作った 問題など）は 別"""
+    c, env = kid["c"], kid
+    ask(c, "calc", {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "nonce": "s1"})
+    sid = c.get("/api/a/calc").json()["args"]["reply"]["id"]
+    c.post("/api/profile", json={"profile_id": env["dad"], "pin": "1234"})
+    r = ask(c, "calc", {"type": "check", "id": sid, "answers": ["1"] * 10, "nonce": "s2"})["args"]["reply"]
+    assert "error" in r                                               # 父の 状態には その 問題は ない
+
+
+def test_story_quest_flow(kid):
+    """ストーリー：クエスト → 本編 → 難易度 → 出発 で 戦闘の 画面（部品）が 出る"""
+    c = kid["c"]
+
+    def walk(n, out):
+        out.append(n)
+        for ch in n.get("children", []):
+            walk(ch, out)
+        return out
+
+    def keys(t):
+        return [n["key"] for n in walk(t, []) if n["t"] == "button"]
+
+    c.get("/api/w/story")
+    c.post("/api/w/story", json={"click": "_story_quest"})
+    c.post("/api/w/story", json={"click": "_story_q_main"})
+    t = c.post("/api/w/story", json={"click": "_story_mode_main_easy"}).json()["tree"]
+    assert "_story_go" in keys(t)
+    t = c.post("/api/w/story", json={"click": "_story_go"}).json()["tree"]                    # 出発 → 戦闘
+    comps = [n for n in walk(t, []) if n["t"] == "component"]
+    assert comps and comps[0]["name"] == "story_battle" and comps[0]["dir"] == "story"
+    assert comps[0]["args"]                                                                   # 戦闘の 画面に わたす もの

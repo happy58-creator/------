@@ -8,17 +8,15 @@ import re
 import time
 from pathlib import Path
 
-import streamlit as st
 
 import common
 import datastore
 import history
 import js_page
+import kzctx
 import pdfgen
-import web_games
 
-common.setup_page("漢字のかきとり", ":material/edit:")
-ss = st.session_state
+ss = kzctx.SS
 DATA_FILE = Path(__file__).resolve().parent.parent / "data" / "kanji.json"
 QUESTIONS = 10
 
@@ -39,7 +37,7 @@ MODES = {
 POINTS_OK = 8  # 1文字 10点中、これ以上なら「よくできた」
 
 
-@st.cache_data(show_spinner=False)
+@kzctx.cache
 def load_kanji():
     return json.loads(DATA_FILE.read_text(encoding="utf-8"))
 
@@ -102,7 +100,7 @@ def ai_comment(items, level, mode, th=False):
 
 次の JSON だけで 答えてください（items は {len(lines)}個、番号の順）。
 {{"items": ["...", "..."], "overall": "..."}}"""
-    client = common.get_gemini_client()
+    client = common.lazy_client
     res = client.models.generate_content(model=getattr(common, "GEMINI_CHEAP", common.GEMINI_MODEL), contents=[prompt] + parts,
                                          config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2))
     data = json.loads(res.text)
@@ -201,7 +199,7 @@ def handle(v):
         else:
             pool = [ch for ch, e in data.items() if int(e["g"]) == grade]
             chosen = random.sample(pool, min(QUESTIONS, len(pool)))
-        marks = th_marks(ss.get("player_name", ""))
+        marks = th_marks(kzctx.player_name())
         return {"kanjis": [{"c": ch, **data[ch], "warn": marks.get(ch, []), **({"sent": sents[ch]} if ch in sents else {})} for ch in chosen]}
     if t == "done":                               # 書きおわった：点数・記録・表彰状
         grade, mode, level, th = int(v.get("grade") or 1), v.get("mode"), v.get("level"), bool(v.get("th"))
@@ -220,13 +218,13 @@ def handle(v):
         info = pdf_info(grade, mode, level, th)
         if th:
             try:
-                th_update(ss.get("player_name", ""), items)
+                th_update(kzctx.player_name(), items)
             except Exception as e:
                 print(f"[漢字] とめはねの記録：{type(e).__name__}: {e}", flush=True)
         ss.pop("kj_weak", None)
         history.log_once("漢字", f"kj-{v.get('run')}", 学年=f"{grade}年生", モード=MODES[mode][0], 年齢層=level, 点数=score, 正解数=good,
                          詳細=pdfgen.make_record("漢字のかきとり", info, pdf_rows))
-        pdf = pdfgen.build_pdf("漢字のかきとり", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
+        pdf = pdfgen.build_pdf("漢字のかきとり", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
         return {"score": score, "good": good, "rows": rows, "info": info, "pdf": js_page.pdf_b64(pdf)}
     if t == "comment":                            # AI先生の ひとこと（書いた字の画像を まとめて1回）
         if ss.get(f"kj_cmt_{v.get('run')}"):          # 同じ回は1回だけ（回数の節約）
@@ -255,15 +253,15 @@ def weak_count():
     return n
 
 
-try:
-    counts = {}
-    for e in load_kanji().values():
-        counts[int(e["g"])] = counts.get(int(e["g"]), 0) + 1
-except FileNotFoundError:
-    st.error("漢字のデータ（data/kanji.json）が見つからないよ。`python3 scripts/build_kanji_data.py` で作ってね。")
-    st.stop()
-levels = list(LEVEL_TOL)
-js_page.serve(web_games.kanji_study, "kj", handle,
-              counts=counts, modes=[{"id": k, "name": v[0], "desc": v[1]} for k, v in MODES.items()],
-              levels=[{"id": k, "tol": v} for k, v in LEVEL_TOL.items()], level=levels[common.age_level_index(len(levels))],
-              n=QUESTIONS, okPoints=POINTS_OK, weak=weak_count())
+def run(value=None):
+    try:
+        counts = {}
+        for e in load_kanji().values():
+            counts[int(e["g"])] = counts.get(int(e["g"]), 0) + 1
+    except FileNotFoundError:
+        raise RuntimeError("漢字の データ（data/kanji.json）が 見つからないよ。`python3 scripts/build_kanji_data.py` で 作ってね。")
+    levels = list(LEVEL_TOL)
+    return js_page.serve("kj", value, handle, lambda: dict(
+        counts=counts, modes=[{"id": k, "name": v[0], "desc": v[1]} for k, v in MODES.items()],
+        levels=[{"id": k, "tol": v} for k, v in LEVEL_TOL.items()], level=levels[common.age_level_index(len(levels))],
+        n=QUESTIONS, okPoints=POINTS_OK, weak=weak_count()))

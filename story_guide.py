@@ -5,7 +5,7 @@ Lv.10 と Lv.11 の2体は「謎多き者」として、名前を伏せ、形だ
 """
 import html
 
-import streamlit as st
+import story_ui as ui
 
 import story_assets
 import story_data
@@ -233,7 +233,7 @@ def section_allies(profile):
             mark = "🔒 まだ仲間ではない"
         parts.append(card(story_assets.ally_thumb(lv), esc(ally["name"]), f"{stats}　／　{mark}", body,
                           gray=lv not in owned))
-    st.markdown(CSS + "".join(parts), unsafe_allow_html=True)
+    ui.markdown(CSS + "".join(parts), unsafe_allow_html=True)
 
 
 def equip_how(equip):
@@ -290,7 +290,7 @@ def section_equipment():
         else:
             how = f"宝箱から{nuance_weight(item['weight'])}出る"
         parts.append(card(story_assets.item_thumb(item["id"]), esc(item["name"]), how, esc("・".join(effect)), small=True))
-    st.markdown(CSS + "".join(parts), unsafe_allow_html=True)
+    ui.markdown(CSS + "".join(parts), unsafe_allow_html=True)
 
 
 def section_enemies(profile):
@@ -342,19 +342,19 @@ def section_enemies(profile):
     chips = status_chips(extra["gimmicks"]) + '<span class="chip">天変地異：雷が効かない</span>'
     parts.append(card(story_assets.thumb_uri(f"enemies/{extra['image']}", 300), f"Lv.??? {esc(extra['name'])}",
                       f"{esc(extra['title'])}　／　HP ???　攻撃力 ???　防御力 ???", esc(EXTRA_TEXT), chips=chips))
-    st.markdown(CSS + "".join(parts), unsafe_allow_html=True)
+    ui.markdown(CSS + "".join(parts), unsafe_allow_html=True)
 
 
 def section_tips():
     parts = [card(None, esc(title), "", esc(text)) for title, text in TIPS]
-    st.markdown(CSS + "".join(parts), unsafe_allow_html=True)
+    ui.markdown(CSS + "".join(parts), unsafe_allow_html=True)
 
 
 def render(profile, box=None):
     """攻略ページ。box を渡すと、タブの中身をその箱（中だけスクロール）に入れる。タブ自体は箱の上に出る"""
     from contextlib import nullcontext
     wrap = box or (lambda i: nullcontext())
-    tab_ally, tab_equip, tab_enemy, tab_tips = st.tabs(["味方", "装備・アイテム", "敵", "攻略のコツ"])
+    tab_ally, tab_equip, tab_enemy, tab_tips = ui.tabs(["味方", "装備・アイテム", "敵", "攻略のコツ"])
     with tab_ally, wrap(0):
         section_allies(profile)
     with tab_equip, wrap(1):

@@ -6,7 +6,7 @@ const Kit = (() => {
   // Python へのたのみごと（nonce つき）。返事（args.reply）が来たら then を呼ぶ
   const waits = {};
   let lastReply = "";
-  function ask(v, then) { const nonce = uid(); if (then) waits[nonce] = then; Streamlit.setValue({ ...v, nonce }); return nonce; }
+  function ask(v, then) { const nonce = uid(); if (then) waits[nonce] = then; KZ.setValue({ ...v, nonce }); return nonce; }
   function takeReply(args) {
     const r = args && args.reply;
     if (r && r.nonce && r.nonce !== lastReply) { lastReply = r.nonce; const f = waits[r.nonce]; delete waits[r.nonce]; if (f) f(r); }

@@ -1,10 +1,11 @@
-"""教材の アプリ（/a/〇〇）。今の pages/*.py を stcompat で そのまま 動かし、画面（web/〇〇）と つなぐ。
+"""教材の アプリ（/a/〇〇）。中身は kz_apps/〇〇.py の run(value)、画面は web/〇〇。
 
   ・ページ：/a/calc など → web/calc/index.html（/static/kz_bridge.js を 先に 読ませる）
-  ・GET  /api/a/{key}       … ページを 実行して、部品に 渡す args を 返す
-  ・POST /api/a/{key}       … 画面からの 値を 部品の 値に して 実行し、新しい args を 返す
+  ・GET  /api/a/{key}       … run() で 画面に わたす もの（args）を 返す
+  ・POST /api/a/{key}       … 画面からの 値で run(value) を 呼び、新しい args を 返す
 ログインは 教材の 家族アカウント（だれが使う？で 選んだ 人）。記録の「名前」は その人の 今までの 名前。
 """
+import importlib
 import json
 import re
 import threading
@@ -13,46 +14,46 @@ from datetime import date
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from . import apps, config, stcompat
+from . import apps, config
 from .pages import _head
 
+import kzctx  # noqa: E402
 import web_games  # noqa: E402,F401   起動の ときに 共通ファイル（web/_shared）を 各フォルダへ コピーする
 
 router = APIRouter()
 WEB = config.ROOT / "web"
 
-# アプリ → (ページの スクリプト, 画面の フォルダ)。ここに ある ものが FastAPI 版で 動く
+# アプリ → (中身の モジュール（kz_apps/〇〇.py）, 画面の フォルダ（web/〇〇）)
 PAGES = {
-    "calc": ("pages/0_計算マスター.py", "calc"),
-    "kokugo": ("pages/1_国語.py", "kokugo"),
-    "english": ("pages/2_英語.py", "english"),
-    "speaking": ("pages/14_英語スピーキング.py", "speaking"),
-    "kanji": ("pages/10_漢字.py", "kanji"),
-    "typing": ("pages/3_タイピング.py", "typing"),
-    "programming": ("pages/4_プログラミング.py", "programming"),
-    "itpass": ("pages/12_ITパスポート.py", "itpass"),
-    "fe": ("pages/13_基本情報.py", "fe"),
-    "history": ("pages/9_履歴.py", "seiseki"),
-    "chess": ("pages/7_チェスVS.py", "chess"),
-    "boards": ("pages/16_オセロ・五目並べ.py", "boards"),
-    "cards": ("pages/17_トランプ.py", "cards"),
-    "online": ("pages/15_オンライン対戦.py", "online"),      # 1秒ごとに 部屋を 見に くる（POLL）
+    "calc": ("calc", "calc"),
+    "kokugo": ("kokugo", "kokugo"),
+    "english": ("english", "english"),
+    "speaking": ("speaking", "speaking"),
+    "kanji": ("kanji", "kanji"),
+    "typing": ("typing_app", "typing"),
+    "programming": ("programming", "programming"),
+    "itpass": ("itpass", "itpass"),
+    "fe": ("fe", "fe"),
+    "history": ("seiseki", "seiseki"),
+    "chess": ("chess", "chess"),
+    "boards": ("boards", "boards"),
+    "cards": ("cards", "cards"),
+    "online": ("online_page", "online"),      # 1秒ごとに 部屋を 見に くる（POLL）
 }
 POLL = {"online": 1000}
 # 画面だけで 動く アプリ（もとは Streamlit の ボタンで 作って いた ので、画面を 作り直した）
 STANDALONE = {"janken": "janken_app", "lottery": "lottery_app", "rapid": "rapid_app"}
 RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/api/record）
-# ボタンで できた ページ（Python が ページの 形を 返し、st_render.js が 出す）
-WIDGET = {"story": "pages/11_ストーリーモード.py"}
+# ボタンで できた ページ（Python が ページの 形を 返し、/static/ui_render.js が 出す。story_ui.py）
+WIDGET = {"story": "kz_apps/story_page.py"}
 
 import common  # noqa: E402
-common.PAGES.setdefault("home", "/")        # st.switch_page(common.PAGES["home"]) で ホームへ
 
 
 def _pdf_viewer():
     """表彰状（PDF）の ビューア：画面の「表彰状を 見る」は、ページの 中の data-pdf の ボタンを 押す しくみ（kit.js の openPdf）。
-    前は Streamlit の 外側の ページに あった ので、同じ ものを 教材の ページに 入れる（common.py の _PDF_OPEN_JS と その CSS）"""
-    css = "\n".join(l for l in common._CSS.splitlines() if ".kz-pdf" in l)
+    前は Streamlit の 外側の ページに あった ので、同じ ものを 教材の ページに 入れる（common.py の _PDF_OPEN_JS と _PDF_CSS）"""
+    css = common._PDF_CSS
     js = common._PDF_OPEN_JS.replace('const CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";',
                                      'const CDN = "/static/pdfjs/";')      # pdf.js は アプリの 中の もの（外の サイトに 頼らない）
     return f"<style>{css}</style>\n{js}"
@@ -71,16 +72,6 @@ _LOCKS = {}
 _GLOBAL = threading.Lock()
 
 
-def _script(key):
-    import unicodedata
-    rel = WIDGET[key] if key in WIDGET else PAGES[key][0]
-    folder, name = rel.split("/")
-    for p in (config.ROOT / folder).iterdir():              # Mac の 濁点の 分かれ方に 左右されない ように
-        if unicodedata.normalize("NFC", p.name) == unicodedata.normalize("NFC", name):
-            return p
-    raise HTTPException(404)
-
-
 def _is_page_admin(fam, prof):
     """教材の ページの「管理者」（記録の 画面で ぜんいんの 記録が 見える・学年の しばりが ない）。
     今の 記録は「名前」で 持ち主を 表すので、家族の 壁が ない。だから ほかの 家族の 管理者には させない：
@@ -93,35 +84,37 @@ def _is_page_admin(fam, prof):
     return any("システム管理者" in fam.roles(x["利用者ID"]) for x in fam.profiles(include_paused=True))
 
 
-def _state_for(s):
-    """この 端末・この 人の session_state（Streamlit の ログイン後と 同じ 中身を 入れておく）"""
+def _ctx_for(s, query=None):
+    """この 端末・この 人の Ctx（state は たのみごとを またいで 残る）と、その 人の 鍵"""
     k = (s.device["端末ID"], s.profile["利用者ID"])
     with _GLOBAL:
-        st = _STATES.get(k)
+        state = _STATES.setdefault(k, {})
         lock = _LOCKS.setdefault(k, threading.Lock())
-    if st is None:
-        st = stcompat._State()
-        p = s.profile
-        name = p["元の名前"] or p["名前"]
-        age = None
-        try:
-            y, m, d = (int(x) for x in p["誕生日"].split("-"))
-            age = apps.age_on(date(y, m, d))
-        except ValueError:
-            pass
-        if age is None and p["種類"] == "大人":
-            age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
-        st.update({"auth_name": name, "player_name": name, "auth_age": age, "auth_guest": False,
-                   "auth_admin": _is_page_admin(s.family, p), "auth_expires": 2 ** 40, "auth_cookie_at": 2 ** 40})
-        with _GLOBAL:
-            _STATES[k] = st
-    return st, lock
+    p = s.profile
+    age = None
+    try:
+        y, m, d = (int(x) for x in p["誕生日"].split("-"))
+        age = apps.age_on(date(y, m, d))
+    except ValueError:
+        pass
+    if age is None and p["種類"] == "大人":
+        age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
+    c = kzctx.Ctx(name=p["元の名前"] or p["名前"], age=age, admin=_is_page_admin(s.family, p), state=state, query=query)
+    return c, lock
 
 
-def _answer(key, comp, notices):
-    if not comp:
-        return {"args": None, "notices": notices}
-    return JSONResponse(content=json.loads(json.dumps({"args": comp["args"], "notices": notices}, default=str, ensure_ascii=False)))
+def _run(key, s, value=None, q=""):
+    mod = importlib.import_module("kz_apps." + PAGES[key][0])
+    c, lock = _ctx_for(s, _query(q))
+    with lock, kzctx.using(c):
+        args = mod.run(value)
+    return JSONResponse(content=json.loads(json.dumps({"args": args, "notices": c.notices}, default=_json_default, ensure_ascii=False)))
+
+
+def _json_default(o):
+    if isinstance(o, (set, frozenset)):
+        return sorted(o)
+    return str(o)
 
 
 def _query(q):
@@ -139,29 +132,14 @@ def _need(request: Request):
 def get_args(key: str, request: Request, q: str = ""):
     if key not in PAGES:
         raise HTTPException(404)
-    s = _need(request)
-    st, lock = _state_for(s)
-    with lock:
-        comp, notices = stcompat.run_page(_script(key), st, query=_query(q))
-        if comp:
-            st.setdefault("__main_key__", {})[key] = comp["key"]
-    return _answer(key, comp, notices)
+    return _run(key, _need(request), q=q)
 
 
 @router.post("/api/a/{key}")
 def post_value(key: str, body: dict, request: Request):
     if key not in PAGES:
         raise HTTPException(404)
-    s = _need(request)
-    st, lock = _state_for(s)
-    with lock:
-        ck = st.get("__main_key__", {}).get(key)
-        if ck is None:                                      # まだ 1回も 開いて いない（ふつうは ない）
-            comp, _ = stcompat.run_page(_script(key), st)
-            ck = comp["key"] if comp else key
-            st.setdefault("__main_key__", {})[key] = ck
-        comp, notices = stcompat.run_page(_script(key), st, value=body.get("value"), value_key=ck, query=_query(body.get("q") or ""))
-    return _answer(key, comp, notices)
+    return _run(key, _need(request), body.get("value"), body.get("q") or "")
 
 
 def page(key, request: Request):
@@ -180,11 +158,11 @@ def page(key, request: Request):
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 {_head("kyouzai", title)}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700;900&display=swap">
-<link rel="stylesheet" href="/static/st_render.css"></head>
+<link rel="stylesheet" href="/static/ui_render.css"></head>
 <body><div class="stApp" data-testid="stApp"><div data-testid="stAppViewContainer"><div data-testid="stMain">
 <div class="block-container" data-testid="stMainBlockContainer"><div id="kz-root" class="stVerticalBlock" data-testid="stVerticalBlock"></div></div>
 </div></div></div>
-<script src="/static/st_render.js" data-key="{key}"></script></body></html>"""
+<script src="/static/ui_render.js" data-key="{key}"></script></body></html>"""
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     if key in STANDALONE:
         d = STANDALONE[key]
@@ -242,20 +220,20 @@ def my_records(sheet: str, request: Request):
 
 
 # ---------------------------------------------------------------- ボタンで できた ページ（ストーリーモード）
-def _tree(run):
-    return JSONResponse(content=json.loads(json.dumps(
-        {"tree": run.tree, "notices": run.notices, "redirect": run.redirect}, default=str, ensure_ascii=False)))
+def _widget(key, s, clicked=None, comp=None):
+    import story_ui
+    comp = comp or {}
+    c, lock = _ctx_for(s)
+    with lock, kzctx.using(c):
+        out = story_ui.run_script(config.ROOT / WIDGET[key], clicked=clicked, value=comp.get("value"), value_key=comp.get("key"))
+    return JSONResponse(content=json.loads(json.dumps({**out, "notices": c.notices}, default=_json_default, ensure_ascii=False)))
 
 
 @router.get("/api/w/{key}")
 def widget_get(key: str, request: Request):
     if key not in WIDGET:
         raise HTTPException(404)
-    s = _need(request)
-    st, lock = _state_for(s)
-    with lock:
-        run = stcompat.run_page(_script(key), st, full=True)
-    return _tree(run)
+    return _widget(key, _need(request))
 
 
 @router.post("/api/w/{key}")
@@ -263,13 +241,7 @@ def widget_post(key: str, body: dict, request: Request):
     """{click: ボタンの key} か {component: {key, value}}"""
     if key not in WIDGET:
         raise HTTPException(404)
-    s = _need(request)
-    st, lock = _state_for(s)
-    comp = body.get("component") or {}
-    with lock:
-        run = stcompat.run_page(_script(key), st, full=True, clicked=body.get("click"),
-                                value=comp.get("value"), value_key=comp.get("key"))
-    return _tree(run)
+    return _widget(key, _need(request), body.get("click"), body.get("component"))
 
 
 @router.get("/kz-assets/{name:path}")

@@ -158,14 +158,14 @@
     if (e.isTrusted && performance.now() < quietUntil && e.detail !== 0) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 })();
-const Streamlit = {
-  send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*"); },
-  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
-  setHeight() { this.send("streamlit:setFrameHeight", { height: Math.max(480, window.innerHeight) }); },
-  setValue(value) { this.send("streamlit:setComponentValue", { value, dataType: "json" }); },
+const KZ = {
+  send(type, data) { window.parent.postMessage(Object.assign({ isKzMessage: true, type }, data), "*"); },
+  ready() { this.send("kz:ready", { apiVersion: 1 }); },
+  setHeight() { this.send("kz:height", { height: Math.max(480, window.innerHeight) }); },
+  setValue(value) { this.send("kz:value", { value, dataType: "json" }); },
 };
-window.addEventListener("message", (ev) => { const d = ev.data; if (d && d.type === "streamlit:render") start(d.args.config); });
-window.addEventListener("resize", () => Streamlit.setHeight());
+window.addEventListener("message", (ev) => { const d = ev.data; if (d && d.type === "kz:render") start(d.args.config); });
+window.addEventListener("resize", () => KZ.setHeight());
 
 const $ = (id) => document.getElementById(id);
 let S = null;        // 画面の状態
@@ -190,7 +190,7 @@ function start(cfg) {
   $("storeHint").textContent = "押すとくわしく・長押しで移動";
   $("who").textContent = mode === "item" ? (cfg.in_run ? "挑戦中のかばん" : "") : `${cfg.ally} の装備` + (cfg.in_run ? "（挑戦中）" : "");
   sel = null; render(); showDetail(); msg(cfg.notice || "", cfg.notice ? "ok" : undefined);
-  Streamlit.setHeight();
+  KZ.setHeight();
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +474,7 @@ function sendState(action, useId) {
   if (!S || S.done) return;
   S.done = true; $("save").disabled = true; $("cancel").disabled = true;
   const deleted = S.cfg.equipment.filter((e) => S.place[e.uid] === "deleted").map((e) => e.uid);
-  Streamlit.setValue({
+  KZ.setValue({
     round: S.round, action, use: useId || null,
     store: Object.fromEntries(Object.entries(S.store).filter(([, n]) => n > 0)),
     pack: Object.fromEntries(Object.entries(S.pack).filter(([, n]) => n > 0)),
@@ -487,10 +487,10 @@ $("save").onclick = () => sendState("save");
 $("cancel").onclick = () => {
   if (!S || S.done) return;
   S.done = true;
-  Streamlit.setValue({ round: S.round, action: "cancel" });
+  KZ.setValue({ round: S.round, action: "cancel" });
 };
 
-Streamlit.ready();
+KZ.ready();
 </script>
 </body>
 </html>

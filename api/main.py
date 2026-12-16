@@ -13,7 +13,6 @@ from pydantic import BaseModel
 
 import sqlstore
 
-from . import stcompat  # noqa: F401  （いちばん先に：Streamlit の 置きかえ）
 from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, security
 from .pages import HOME_APPS, _app_meta, _head
 

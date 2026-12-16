@@ -170,7 +170,7 @@ createApp({
     const scoreOf = k => S.result && S.result.scores ? S.result.scores[k] : null;
     const label = p => p ? `${p.mode === "聞く" ? "聞く" : "話す"}・${p.course}` : "";
 
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { aiOf, S, TOPICS, SHOWS, mainOf, memoOf, COURSE_IC, MODE_IC, Voice, Rec, keep, modeOf, courseList, courseNow, infoOf, start, q, isListen, say, listen, score, decide, optClass, isBuild, tileOf, put, pull, slotOk, isRight,
       take, mic, playMine, pctClass, next, again, quit, toMenu, wrong, scoreOf, label, Kit };
   },

@@ -93,7 +93,7 @@ createApp({
       if (Date.now() - quitAt > 2500) { quitAt = Date.now(); toast("もう一度押すと、レッスンを やめます"); return; }
       S.view = "menu"; Kit.top();
     }
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { S, PHASES, langOf, pickLang, start, go, steps, step, soFar, marks, check, nextStep, onKey, quiz, q, score, decide, nextQ, optClass, quit, begin, Kit };
   },
   template: `

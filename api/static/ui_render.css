@@ -1,7 +1,7 @@
-/* 小さな Streamlit の 代わり（st_render.js）の 見た目。Streamlit の ふつうの 見た目に 近づける。
+/* ボタンで できた ページ（ui_render.js）の 見た目。
    ページ（ストーリーモード など）の CSS が この 上に 重なる */
 * { box-sizing: border-box; }
-/* 色は .streamlit/config.toml の テーマ（primary #ff7a59・背景 #fffaf3・文字 #3a2e39） */
+/* 色：primary #ff7a59・背景 #fffaf3・文字 #3a2e39 */
 html, body { margin: 0; background: #fffaf3; color: #3a2e39; font-family: "Zen Maru Gothic", "Source Sans Pro", "Hiragino Sans", sans-serif; font-size: 16px; line-height: 1.6; }
 .stApp { min-height: 100vh; }
 .block-container { max-width: 900px; margin: 0 auto; padding: .8rem 1rem 6rem; }

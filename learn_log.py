@@ -1,5 +1,5 @@
 """「まなぶ」でまなんだ単元の記録（まなんだ ✓）。履歴の「学習」シートに残し、次に開いても ✓ が出る。"""
-import streamlit as st
+import kzctx
 
 import history
 
@@ -11,15 +11,16 @@ def _key(subject):
 def learned(subject):
     """いまの人が まなんだ単元id の集合（最初の1回だけシートを読み、あとはセッションに置いておく）"""
     key = _key(subject)
-    if key not in st.session_state:
-        me = st.session_state.get("player_name") or "ななしさん"
+    ss = kzctx.state()
+    if key not in ss:
+        me = kzctx.player_name()
         try:
             rows = history.read_history("学習")
         except Exception:
             rows = []
-        st.session_state[key] = {str(r.get("単元")) for r in rows
+        ss[key] = {str(r.get("単元")) for r in rows
                                  if str(r.get("名前")) == me and str(r.get("教科")) == subject}
-    return st.session_state[key]
+    return ss[key]
 
 
 def mark(subject, grade, unit_id, unit_name):

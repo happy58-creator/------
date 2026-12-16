@@ -307,7 +307,7 @@ class KanjiGame {
     this.cv.width = this.cv.height = Math.round(size * dpr);
     this.dpr = dpr;
     this.draw();
-    Streamlit.setHeight();
+    KZ.setHeight();
   }
 
   load() {
@@ -795,7 +795,7 @@ class KanjiGame {
   finish() {
     const time = Math.round((performance.now() - (this.startedAt || performance.now())) / 100) / 10;
     this.root.innerHTML = `<div class="kj kj-final"><div class="big">${Icon.svg("flag")}</div><h2>おつかれさま！</h2><p>けっかを 計算中…</p></div>`;
-    Streamlit.setHeight();
+    KZ.setHeight();
     setTimeout(() => this.onDone({ type: "kanji_done", round: this.round, time, results: this.results }), 900);
   }
 }

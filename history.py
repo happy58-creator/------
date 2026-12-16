@@ -3,7 +3,7 @@ import csv
 import time
 from pathlib import Path
 
-import streamlit as st
+import kzctx
 
 import sqlstore
 
@@ -36,14 +36,14 @@ BASE_COLUMNS = ["日時", "名前"]
 def _spreadsheet():
     """secrets に gcp_service_account と SPREADSHEET_ID があれば接続する。なければ None。"""
     try:
-        info = dict(st.secrets["gcp_service_account"])
-        sheet_id = st.secrets["SPREADSHEET_ID"]
+        info = dict(kzctx.secrets()["gcp_service_account"])
+        sheet_id = kzctx.secrets()["SPREADSHEET_ID"]
     except Exception:
         return None
     return _open_spreadsheet(tuple(sorted(info.items())), sheet_id)
 
 
-@st.cache_resource(show_spinner=False)
+@kzctx.cache
 def _open_spreadsheet(info_items, sheet_id):
     import gspread
 
@@ -95,7 +95,7 @@ def log_result(sheet, who=None, **fields):
 
     who を渡すと、その名前で記録する（ログイン失敗など、まだ名前が決まっていないとき用）。
     """
-    row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or st.session_state.get("player_name") or "ななしさん"]
+    row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or kzctx.player_name()]
     row += [fields.get(col, "") for col in SHEETS[sheet]]
     if sqlstore.enabled():
         try:
@@ -104,7 +104,7 @@ def log_result(sheet, who=None, **fields):
             return "mysql"
         except Exception as e:
             print(f"[history] {sheet} を MySQL に 書けない: {type(e).__name__}: {e}", flush=True)
-            st.toast(f"記録を保存できなかったよ：{e}", icon=":material/warning:")
+            kzctx.toast(f"記録を保存できなかったよ：{e}", "warning")
             return None
     book = _spreadsheet()
     if book is not None:
@@ -112,7 +112,7 @@ def log_result(sheet, who=None, **fields):
             _worksheet(book, sheet).append_row(row, value_input_option="USER_ENTERED")
             return "sheets"
         except Exception as e:
-            st.toast(f"スプレッドシートに保存できなかったので、パソコンのCSVに保存したよ：{e}", icon=":material/warning:")
+            kzctx.toast(f"スプレッドシートに保存できなかったので、パソコンのCSVに保存したよ：{e}", "warning")
     try:
         _append_csv(sheet, row)
         return "csv"
@@ -122,7 +122,7 @@ def log_result(sheet, who=None, **fields):
 
 def log_once(sheet, token, **fields):
     """同じ token の結果は1回しか保存しない（再描画で二重に記録しないため）。"""
-    done = st.session_state.setdefault("history_logged", set())
+    done = kzctx.state().setdefault("history_logged", set())
     if token in done:
         print(f"[記録] {sheet}：{token} は もう 記録ずみ", flush=True)
         return None

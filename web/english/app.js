@@ -82,7 +82,7 @@ createApp({
       S.view = "menu"; Kit.top();
     }
     const optClass = c => S.decided == null ? { on: S.pick === c } : { right: c === q.value.answer, wrong: c === S.decided && c !== q.value.answer };
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     const SRC = { pool: ["folder", "保存してある問題から（AIの回数を 使わない）"], pool_noai: ["folder", "AIの回数切れなので、保存してある問題から"],
                   ai: ["spark", "AIが 新しく 作った問題"], weak: ["target", "苦手だけ もう一回"], weakai: ["spark", "苦手を使って AIが 作った問題"] };
     return { SRC, weakN, S, TOTAL, TOPICS, courses, courseOf, dirOf, infoOf, label, setDir, keep, start, q, score, decide, next, again, wrong, quit, optClass, Kit };

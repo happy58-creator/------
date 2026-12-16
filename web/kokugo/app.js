@@ -189,7 +189,7 @@ createApp({
     const isOrig = w => ["kobun", "waka", "kindai"].includes(w.kind);
     const nl = t => Kit.esc(t).replace(/\n/g, "<br>");
 
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { S, C, D, me, THEMES, learned, allowed, gradeRows, courses, pickGrade, gen, again, qs, q, chapter, passage, correctText,
       decideChoice, decideText, essayLen, sendEssay, next, wrongList, kindParts, optClass, quit, keep,
       classicOk, learnItems, learnHeads, learnDone, isOpen, toggle, itemAt, item, openItem, stepItem, lquiz, lqCheck, lqResult, lqNew, markLearned, workCourse, isOrig, nl, Kit };

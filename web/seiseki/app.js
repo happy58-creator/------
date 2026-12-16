@@ -68,7 +68,7 @@ createApp({
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
     const when = d => String(d || "").slice(0, 16);
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     // ---- 録音（AI英語スピーキング「話す」）：聞く・鍵をかける
     function openVoice(r) {
       if (S.voice[r._rec]) { S.voice[r._rec].show = !S.voice[r._rec].show; return; }

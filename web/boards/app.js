@@ -115,7 +115,7 @@
         const c = cur.value; if (!c || c.reported) return;
         c.reported = true; save();
         const res = o.winner === 0 ? "引き分け" : S.mode === "cpu" ? (o.winner === S.color ? "勝ち" : "負け") : `${STONE[o.winner]}の勝ち`;
-        Streamlit.setValue({ type: "game_over", id: c.id, game: G.value.name, mode: S.mode === "cpu" ? "CPU対戦" : "2人対戦",
+        KZ.setValue({ type: "game_over", id: c.id, game: G.value.name, mode: S.mode === "cpu" ? "CPU対戦" : "2人対戦",
                              level: S.mode === "cpu" ? LV[S.level] : "", result: res + (S.game === "othello" ? `（${o.text}）` : ""), moves: st.value.n });
       }
       const resultView = computed(() => {
@@ -211,7 +211,7 @@
         try { if (pd && (pd.fullscreenElement || pd.webkitFullscreenElement)) (pd.exitFullscreen || pd.webkitExitFullscreen).call(pd); } catch (e) {}
         if (fe && FULL.mode === "cover") { fe.setAttribute("style", FULL.saved); if (pd) pd.documentElement.style.overflow = FULL.pover; }
         FULL.mode = ""; window.__holdHeight = false;
-        fit(); setTimeout(() => Streamlit.setHeight(), 80);
+        fit(); setTimeout(() => KZ.setHeight(), 80);
       }
       try {
         const pd = pdoc();
@@ -235,7 +235,7 @@
       const changed = computed(() => cur.value && cur.value.hist.length > 1 && !over.value && (S.next.mode !== S.mode || (S.next.mode === "cpu" && S.next.color !== S.color)));
       const cellStyle = computed(() => ({ "--sq": S.sq + "px" }));
 
-      Streamlit.ready(() => { if (!S.games[S.game]) newGame(); else { fit(); advance(); } });
+      KZ.ready(() => { if (!S.games[S.game]) newGame(); else { fit(); advance(); } });
       fit();
       return { S, G, st, over, legal, myTurn, score, winLine, tap, undo, canUndo, hint, hintsLeft, start, newGame, enterFull, exitFull, setGame,
                statusText, explain, changed, resultView, cellStyle, LV, STONE, save };

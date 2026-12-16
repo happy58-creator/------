@@ -1,6 +1,6 @@
 // 家計簿・買い物リストの 画面と FastAPI（/api/kakeibo・/api/kaimono）の 橋わたし。
-// 画面は もともと Streamlit の 部品として 作った ので、Streamlit と 同じ 形の メッセージで 話す。
-// この ファイルが Streamlit の かわりに それを 受けて、サーバーへ 送り、返事を「streamlit:render」として 画面に わたす。
+// 画面は「kz:ready」「kz:value」の メッセージを 出す。
+// この ファイルが それを 受けて、サーバーへ 送り、返事を「kz:render」として 画面に わたす。
 //
 // 画面からの メッセージは window.postMessage を 横どりして その場で 受ける（イベントを 待たない）。
 // こう しないと、画面を 閉じる ときの 最後の 保存が、送る 前に 消えて しまう。
@@ -12,7 +12,7 @@
   let busy = false;
 
   const origPost = window.postMessage.bind(window);
-  const render = (args) => origPost({ type: "streamlit:render", args }, location.origin);
+  const render = (args) => origPost({ type: "kz:render", args }, location.origin);
 
   function request(method, body, keepalive) {
     return fetch(API + "/state", {
@@ -67,9 +67,9 @@
   }
 
   function onMessage(m) {
-    if (m.type === "streamlit:componentReady") {
+    if (m.type === "kz:ready") {
       call("GET").then(render).catch(() => notice("よみこめませんでした。ページを 開きなおしてください"));
-    } else if (m.type === "streamlit:setComponentValue") {
+    } else if (m.type === "kz:value") {
       sendQueue.push(m.value || {});
       if (document.visibilityState === "hidden") sendNow();
       flush();
@@ -77,7 +77,7 @@
   }
 
   window.postMessage = function (msg, ...rest) {
-    if (msg && msg.isStreamlitMessage) { onMessage(msg); return; }
+    if (msg && msg.isKzMessage) { onMessage(msg); return; }
     return origPost(msg, ...rest);
   };
 

@@ -175,7 +175,7 @@ const UI = (() => {
     }
   }
 
-  // Streamlit のページ側でなく、この画面にキー入力が来ているか
+  // 外側の ページで なく、この画面にキー入力が来ているか
   function watchFocus(onBlur, onFocus) {
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);

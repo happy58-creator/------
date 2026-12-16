@@ -68,7 +68,7 @@
         if (!S.sent[r.id]) {
           S.sent[r.id] = 1;
           const rank = (o.ranks || []).indexOf(ME);
-          Streamlit.setValue({ type: "game_over", id: r.id, game: G[r.game].name, players: r.players.length,
+          KZ.setValue({ type: "game_over", id: r.id, game: G[r.game].name, players: r.players.length,
                                result: o.draw ? "引き分け" : win ? "勝ち" : rank >= 0 ? `${rank + 1}位` : "負け", nonce: uid() });
         }
       });
@@ -126,5 +126,5 @@
   });
   for (const g of LIST) app.component("g-" + g, G[g].view);
   app.mount("#app");
-  Streamlit.ready(() => {});
+  KZ.ready(() => {});
 })();

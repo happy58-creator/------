@@ -761,17 +761,17 @@
   document.addEventListener("contextmenu", (e) => e.preventDefault());
 })();
 // ---------------------------------------------------------------------------
-// Streamlit とのやりとり（公式の component-lib を使わない最小実装）
+// 親の ページ（ui_render.js）との やりとり
 // ---------------------------------------------------------------------------
-const Streamlit = {
-  send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*"); },
-  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
-  setHeight(h) { this.send("streamlit:setFrameHeight", { height: h }); },
-  setValue(value) { this.send("streamlit:setComponentValue", { value, dataType: "json" }); },
+const KZ = {
+  send(type, data) { window.parent.postMessage(Object.assign({ isKzMessage: true, type }, data), "*"); },
+  ready() { this.send("kz:ready", { apiVersion: 1 }); },
+  setHeight(h) { this.send("kz:height", { height: h }); },
+  setValue(value) { this.send("kz:value", { value, dataType: "json" }); },
 };
 window.addEventListener("message", (ev) => {
   const d = ev.data;
-  if (d && d.type === "streamlit:render") start(d.args);
+  if (d && d.type === "kz:render") start(d.args);
 });
 
 const $ = (id) => document.getElementById(id);
@@ -836,7 +836,7 @@ function start(args) {
   initFoes(c, args);
   initParty(c, args);
   updateBars(); updateBadges();
-  Streamlit.setHeight(Math.max(480, window.innerHeight));
+  KZ.setHeight(Math.max(480, window.innerHeight));
   updateSkill();
   intro();
 }
@@ -3694,10 +3694,10 @@ async function finish(result) {
     ...partyResult(),
     assist: G.assistRescue ? "rescue" : G.assistRandom ? "random" : G.assistFeather ? "feather" : null,
   };
-  setTimeout(() => Streamlit.setValue(value), result === "quit" ? 0 : result === "escape" ? 1000 : 1600);   // 結果を少し見せてから Python に返す
+  setTimeout(() => KZ.setValue(value), result === "quit" ? 0 : result === "escape" ? 1000 : 1600);   // 結果を少し見せてから Python に返す
 }
 
-Streamlit.ready();
+KZ.ready();
 </script>
 </body>
 </html>

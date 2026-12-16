@@ -4,17 +4,14 @@ Python は「AIで問題をつくる」「おわったら点数を出して記�
 import json
 import time
 
-import streamlit as st
-
 import auth
 import common
 import history
 import js_page
+import kzctx
 import pdfgen
-import web_games
 
-common.setup_page("AIタイピングマスター", ":material/keyboard:")
-ss = st.session_state
+ss = kzctx.SS
 NORMAL_Q = 10
 SECRET_TIME_LIMIT = 300.0  # 5分以内にクリアで裏メニュー解放
 # ty_ で始めないキーは「もどる」でリセットされない
@@ -48,7 +45,7 @@ def format_time(seconds):
 def call_ai(prompt, temperature, retries=3):
     from google.genai import types
 
-    client = common.get_gemini_client()
+    client = common.lazy_client
     for attempt in range(retries):
         try:
             response = client.models.generate_content(
@@ -127,7 +124,7 @@ def done_typing(v):
                      タイム秒=r["time"], 点数=score, 年齢層=level, 詳細=pdfgen.make_record("AIタイピングマスター", info, pdf_rows))
     if r["time"] <= SECRET_TIME_LIMIT:
         ss[UNLOCK_KEY] = True
-    pdf = pdfgen.build_pdf("AIタイピングマスター", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
+    pdf = pdfgen.build_pdf("AIタイピングマスター", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
     return {"score": score, "accuracyPt": accuracy_pt, "speedPt": speed_pt, "rankText": RANK_TEXT.get(r.get("rank"), ""),
             "unlocked": r["time"] <= SECRET_TIME_LIMIT, "pdf": js_page.pdf_b64(pdf)}
 
@@ -140,7 +137,7 @@ def done_code(v):
     history.log_once("タイピング", f"tyc-{v.get('run')}", 種類="プログラミング", テーマ=f"ロボット{r['stages']}ステージ", モード="-",
                      ノーミス正解=r["perfect"], ミスした問題=r["stages"] - r["perfect"], タイム秒=r["time"], 点数=score, 年齢層=level,
                      詳細=pdfgen.make_record("プログラミング・ミッション", info, pdf_rows))
-    pdf = pdfgen.build_pdf("プログラミング・ミッション", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
+    pdf = pdfgen.build_pdf("プログラミング・ミッション", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score, pdf_rows)
     return {"score": score, "pdf": js_page.pdf_b64(pdf)}
 
 
@@ -161,9 +158,10 @@ def handle(v):
     return {}
 
 
-levels = list(LEVEL_TARGET)
-# 管理者だけ、URL の末尾に ?ura=1 をつけると、解放しなくても裏メニューに入れる
-admin_ura = auth.is_admin() and st.query_params.get("ura") == "1"
-js_page.serve(web_games.typing_study, "ty", handle,
-              levels=levels, level=levels[common.age_level_index(len(levels))], unlocked=bool(ss.get(UNLOCK_KEY)), adminUra=admin_ura,
-              secret=SECRET_TIME_LIMIT)
+def run(value=None):
+    levels = list(LEVEL_TARGET)
+    # 管理者だけ、URL の末尾に ?ura=1 をつけると、解放しなくても裏メニューに入れる
+    admin_ura = auth.is_admin() and kzctx.ctx().query.get("ura") == "1"
+    return js_page.serve("ty", value, handle, lambda: dict(
+        levels=levels, level=levels[common.age_level_index(len(levels))], unlocked=bool(ss.get(UNLOCK_KEY)), adminUra=admin_ura,
+        secret=SECRET_TIME_LIMIT))

@@ -57,7 +57,7 @@ createApp({
 
     // ---- Python とのやりとり ----
     const waits = {};                      // nonce → 返事が来たらすること
-    function ask(v, then) { const nonce = uid(); waits[nonce] = then; Streamlit.setValue({ ...v, nonce }); }
+    function ask(v, then) { const nonce = uid(); waits[nonce] = then; KZ.setValue({ ...v, nonce }); }
     let lastReply = "";
     function onArgs(a) {
       S.args = a; S.ready = true;
@@ -216,7 +216,7 @@ createApp({
     const hero = computed(() => ({ 小: ["算数マスター", "学年と たんげんを えらんで、10問の チャレンジに ちょうせんしよう！"],
       中: ["数学マスター", "学年と単元を選んで、10問のチャレンジに挑戦しよう！"], 高: ["数学マスター", "科目と単元を選んで、10問の演習に取り組もう。"] }[me.value.band] || ["算数マスター", ""]));
 
-    Streamlit.ready(onArgs);
+    KZ.ready(onArgs);
     return { S, C, me, MIX, TOTAL, KEYS, tex, learned, bestOf, courses, units, nowUnits, unitName, doneCount, pickGrade, pickCourse, pickUnit,
       start, filled, submit, learnAll, reviewUnits, showReview, allowed, gradeRows, shortGrade, stageHeads, stages, isOpen, toggle, pickStage, onKey, insert, onFocus, onBlur, heads, lessons, learnDone, myHead, openLesson, lessonAt, lessonItem, stepLesson,
       example, moreExample, markLearned, showEx, home, setTab, quit, openPdf, hero, order };

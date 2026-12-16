@@ -3,8 +3,10 @@
 順番：①土台 ②家計簿・買い物 ③教材・ゲーム（ここまで 済み） ④オンライン対戦を Node で 常時接続に（今は 1秒ごとに 見に くる 形で 動く） ⑤Streamlit を 止める（済み）
 
 ## 教材の アプリの 動かし方（3とおり）
-- 部品だけの ページ（算数・国語・英語・漢字・タイピング・ITパス など・オンライン対戦）：`api/stcompat.py` が pages/*.py を そのまま 実行し、`/static/kz_bridge.js` が 画面（web/〇〇）と つなぐ
-- ボタンで できた ページ（ストーリーモード）：stcompat が ページの 形を 木に して 返し、`/static/st_render.js` が Streamlit と 同じ 形の HTML に して 出す
+- 画面＋Python の アプリ（算数・国語・英語・漢字・タイピング・ITパス など・オンライン対戦）：中身は `kz_apps/〇〇.py` の `run(value)`。
+  画面（web/〇〇）は `kz.js` で たのみごとを 出し、`/static/kz_bridge.js` が サーバー（/api/a/〇〇）と つなぐ。
+  いまの 人・その人の 状態・設定は `kzctx.py`（たのみごと 1回ぶんの 入れもの）
+- ボタンで できた ページ（ストーリーモード）：`kz_apps/story_page.py` を `story_ui.py` で 実行して ページの 形を 木に して 返し、`/static/ui_render.js` が HTML に して 出す
 - 画面を 作り直した もの（じゃんけん・くじ引き・連打）：web/janken_app・lottery_app・rapid_app（記録は /api/record）
 
 ## しくみ

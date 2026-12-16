@@ -247,7 +247,7 @@ window.ExamReader = (() => {
   }
 
   // ---------------------------------------------------------------- 色・スクロール・再生バーの 位置
-  // この 画面は Streamlit の ページの 中の 背の高い 枠（iframe）。外側の ページの スクロールに あわせて 動かす
+  // この 画面が 枠（iframe）の 中に ある ときは、外側の ページの スクロールに あわせて 動かす
   const HL = typeof CSS !== "undefined" && CSS.highlights && typeof Highlight !== "undefined";
   let hlEl = null, secEl = null, curHl, userAt = 0;
   const frameInfo = () => {

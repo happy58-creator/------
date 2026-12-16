@@ -594,7 +594,7 @@ function sendShots() {
 }
 window.addEventListener("message", e => {
   const m = e.data;
-  if (!m || m.type !== "streamlit:render") return;
+  if (!m || m.type !== "kz:render") return;
   const o = (m.args || {}).ocr;
   if (!o || !o.id || o.id === R.seen) return;
   if (o.id !== R.pending) return;

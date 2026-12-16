@@ -13,13 +13,13 @@
 """
 from pathlib import Path
 
-import streamlit.components.v1 as components
+import story_ui as ui
 
 import story_assets
 import story_data
 import story_logic as L
 
-_component = components.declare_component(
+_component = ui.component(
     "story_inventory", path=str(Path(__file__).resolve().parent / "web" / "story_inventory")
 )
 

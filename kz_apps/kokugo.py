@@ -7,7 +7,6 @@ import json
 import random
 import time
 
-import streamlit as st
 from google.genai import types
 
 import ai_explain
@@ -18,13 +17,12 @@ import js_page
 import kokugo_classics as KC
 import kokugo_lessons as KL
 import kokugo_logic as K
+import kzctx
 import learn_log
 import pdfgen
-import web_games
 
-common.setup_page("AI国語アドベンチャー", ":material/auto_stories:")
-ss = st.session_state
-client = common.get_gemini_client()
+ss = kzctx.SS
+client = common.lazy_client
 SUBJECT = "国語"
 QUIZ_COURSE = {"中1": "chu1", "中2": "chu_koten", "中3": "chu_koten", "高1": "gengo_bunka", "高2": "koten_tankyu", "高3": "koten_tankyu"}
 
@@ -208,7 +206,7 @@ def pdf_info(theme, grade, course_id, passage_id):
 
 def max_grade():
     """管理者・年齢がわからない人は全部。ほかの人は、いまの学年まで"""
-    g = K.grade_for_age(ss.get("auth_age"))
+    g = K.grade_for_age(kzctx.ctx().age)
     return None if (auth.is_admin() or g is None) else g
 
 
@@ -265,7 +263,7 @@ def handle(v):
         info = pdf_info(v.get("theme") or "", grade, v.get("course"), v.get("passage"))
         history.log_once("国語", f"jp-{v.get('run')}", テーマ=v.get("theme") or "", 点数=score, 詳細=pdfgen.make_record("AI国語アドベンチャー", info, rows),
                          学年=K.GRADE_NAMES.get(grade, ""), 科目=course_name(v.get("course")))
-        pdf = pdfgen.build_pdf("AI国語アドベンチャー", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score, rows)
+        pdf = pdfgen.build_pdf("AI国語アドベンチャー", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score, rows)
         return {"pdf": js_page.pdf_b64(pdf)}
     if t == "ai":                                       # まちがえた問題の AI先生の解説
         items = [{"q": str(i.get("q")), "user": str(i.get("user")), "correct": str(i.get("correct")), "hint": str(i.get("hint") or "")} for i in v.get("items") or []]
@@ -281,7 +279,7 @@ def handle(v):
     return {}
 
 
-@st.cache_data(show_spinner=False)
+@kzctx.cache
 def learn_data():
     """学ぶの教材（ぜんぶの学年ぶん。学校ごとの番号は画面でえらぶ）"""
     order = getattr(KL, "GROUP_ORDER", ["読解", "文法・表現", "言葉・漢字", "古典"])
@@ -309,9 +307,10 @@ def catalog():
             "kindLabels": KIND_LABELS, "kindHowto": KIND_HOWTO, "kindNames": K.KIND_NAMES, "point": K.POINT}
 
 
-if "jp_lquiz" not in ss:                               # 講座の「やってみよう」（講座ごとに1つ。ちがう問題はたのまれたら作る）
-    ss.jp_lquiz = {lid: KL.make_quiz(lid, random.Random()) for lid in learn_data()["lectures"]}
-age_grade = K.grade_for_age(ss.get("auth_age"))
-js_page.serve(web_games.kokugo_study, "jp", handle,
-              cat=catalog(), learn=learn_data(), lquiz=ss.jp_lquiz, learned=sorted(learn_log.learned(SUBJECT)),
-              me={"grade": age_grade or K.DEFAULT_GRADE, "maxGrade": max_grade(), "age": ss.get("auth_age")})
+def run(value=None):
+    if "jp_lquiz" not in ss:                               # 講座の「やってみよう」（講座ごとに1つ。ちがう問題はたのまれたら作る）
+        ss.jp_lquiz = {lid: KL.make_quiz(lid, random.Random()) for lid in learn_data()["lectures"]}
+    age_grade = K.grade_for_age(kzctx.ctx().age)
+    return js_page.serve("jp", value, handle, lambda: dict(
+        cat=catalog(), learn=learn_data(), lquiz=ss.jp_lquiz, learned=sorted(learn_log.learned(SUBJECT)),
+        me={"grade": age_grade or K.DEFAULT_GRADE, "maxGrade": max_grade(), "age": kzctx.ctx().age}))

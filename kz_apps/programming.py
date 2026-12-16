@@ -4,18 +4,16 @@ import json
 import random
 import time
 
-import streamlit as st
 from google.genai import types
 
 import common
 import history
 import js_page
+import kzctx
 import pdfgen
-import web_games
 
-common.setup_page("AIプログラミング教室", ":material/code:")
-ss = st.session_state
-client = common.get_gemini_client()
+ss = kzctx.SS
+client = common.lazy_client
 
 QUIZ_Q = 5
 # 言語 -> (何に使う言語か, テーマの候補)
@@ -121,12 +119,13 @@ def handle(v):
         info = f"言語：{lang} ／ テーマ：{topic} ／ {level}"
         history.log_once("プログラミング", f"pg-{v.get('run')}", 言語=lang, テーマ=topic, 年齢層=level, 点数=score * 20, 正解数=score,
                          詳細=pdfgen.make_record("AIプログラミング教室", info, rows))
-        pdf = pdfgen.build_pdf("AIプログラミング教室", info, ss.get("player_name", ""), time.strftime("%Y-%m-%d %H:%M:%S"), score * 20, rows)
+        pdf = pdfgen.build_pdf("AIプログラミング教室", info, kzctx.player_name(), time.strftime("%Y-%m-%d %H:%M:%S"), score * 20, rows)
         return {"pdf": js_page.pdf_b64(pdf)}
     return {}
 
 
-levels = list(LEVELS)
-js_page.serve(web_games.programming_study, "pg", handle,
-              langs=[{"id": k, "desc": v[0], "topics": v[1]} for k, v in LANGUAGES.items()],
-              levels=levels, level=levels[common.age_level_index(len(levels))], age=ss.get("auth_age"), quizN=QUIZ_Q)
+def run(value=None):
+    levels = list(LEVELS)
+    return js_page.serve("pg", value, handle, lambda: dict(
+        langs=[{"id": k, "desc": v[0], "topics": v[1]} for k, v in LANGUAGES.items()],
+        levels=levels, level=levels[common.age_level_index(len(levels))], age=kzctx.ctx().age, quizN=QUIZ_Q))

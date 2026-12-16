@@ -232,7 +232,7 @@ def test_kaimono_save(kb):
 
 
 # ---------------------------------------------------------------------------
-# 教材の アプリ（今の pages/*.py を stcompat で 動かす）
+# 教材の アプリ（kz_apps/〇〇.py）
 # ---------------------------------------------------------------------------
 def test_kyouzai_pages_run(env):
     c = env["c"]
@@ -243,7 +243,7 @@ def test_kyouzai_pages_run(env):
     c.post("/api/profile", json={"profile_id": env["kid"]})
     page = c.get("/a/calc").text
     assert 'kz_bridge.js" data-key="calc"' in page and '<base href="/web/calc/">' in page
-    assert c.get("/web/calc/streamlit.js").status_code == 200
+    assert c.get("/web/calc/kz.js").status_code == 200
     assert c.get("/web/calc/..%2F..%2Fapi%2Fmain.py").status_code == 404
     bad = {}
     for key in kyouzai_pages.PAGES:
@@ -307,7 +307,7 @@ def test_story_widget_page(env):
     c = env["c"]
     login(c)
     c.post("/api/profile", json={"profile_id": env["kid"]})
-    assert "/static/st_render.js" in c.get("/a/story").text
+    assert "/static/ui_render.js" in c.get("/a/story").text
 
     def buttons(n, out):
         if n["t"] == "button":
