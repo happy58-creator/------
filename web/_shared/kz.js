@@ -12,14 +12,6 @@ const KZ = (() => {
     const h = Math.ceil(document.body.getBoundingClientRect().height) + 4;
     if (h !== lastHeight) { lastHeight = h; send("kz:height", { height: h }); }
   }
-  // さわっている あいだは「使っている」と ログインの 部品（auth_bridge）に 知らせる → ログインの 期限が 延びる
-  let lastPing = 0;
-  const active = () => {
-    const now = Date.now(); if (now - lastPing < 20000) return; lastPing = now;
-    try { const fr = window.parent.frames; for (let i = 0; i < fr.length; i++) if (fr[i] !== window) fr[i].postMessage({ kzActive: now }, "*"); } catch (e) {}
-  };
-  ["pointerdown", "keydown", "touchstart", "wheel"].forEach(t => window.addEventListener(t, active, { passive: true, capture: true }));
-
   // 「とどくまで 送りなおす」記録（ログアウトや 通信切れで 保存できなかった 結果を、つぎに ひらいたとき 送りなおす）
   const QK = "kz_pending_v1:" + location.pathname;
   const q = () => { try { return JSON.parse(localStorage.getItem(QK) || "[]"); } catch (e) { return []; } };

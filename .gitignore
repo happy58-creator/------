@@ -8,6 +8,9 @@ kakeibo/data/
 shopping/data/
 shopping/node_modules/
 
+# 前の 名前の コピー（streamlit.js）。iMac に 残って いても git に 出ない ように
+web/*/streamlit.js
+
 # 共通ファイルのコピー（もとは web/_shared/。起動したときに web_games.py がコピーする）
 web/calc/icons.js
 web/calc/vendor/vue.global.prod.js
@@ -43,7 +46,6 @@ web/speaking/kz.js
 web/typing/icons.js
 web/typing/vendor/vue.global.prod.js
 web/typing/kz.js
-web/home/kz.js
 web/english/kit.js
 web/english/base.css
 web/kanji/kit.js
@@ -66,8 +68,6 @@ web/boards/vendor/
 web/boards/boardgames.js
 web/online/boardgames.js
 web/chess/kz.js
-web/amida/kz.js
-web/tap/kz.js
 
 # ひとり用 トランプ（web/cards）へ 起動時に コピーする もの
 web/cards/kz.js
