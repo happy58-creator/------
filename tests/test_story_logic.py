@@ -32,11 +32,13 @@ def test_display_hp():
 
 
 def test_battle_config_lv1():
-    c = L.battle_config(1, 1, "easy", 1)
-    assert math.isclose(c["ally"]["tap_damage"], 1 * (1 - 1.155 / 51.155))      # イージーは敵が1.155倍
-    assert math.isclose(c["enemy"]["hit_damage"], 1.155 * (1 - 1 / 51))
-    assert math.isclose(c["ally"]["tap_damage_up"], 4 * (1 - 1.155 / 51.155))   # 攻撃力アップ（+3）中
-    assert c["attack_ms"] == 3000 and c["pause_ms"] == 800 and c["ally"]["hp"] == 10
+    c = L.battle_config(1, 1, "easy", 1, group=["enemy_01"])
+    a, e = L.ally_stats(1), c["enemy"]
+    assert e["key"] == "enemy_01"
+    assert math.isclose(c["ally"]["tap_damage"], L.damage(a["atk"], e["def"]))
+    assert math.isclose(c["enemy"]["hit_damage"], L.damage(e["atk"], a["def"]))
+    assert math.isclose(c["ally"]["tap_damage_up"], L.damage(a["atk"] + 3, e["def"]))   # 攻撃力アップ（+3）中
+    assert c["attack_ms"] == 3000 and c["pause_ms"] == 800 and c["ally"]["hp"] == a["hp"]
     assert not c["final"] and not c["extra"] and c["stage_count"] == 10
     assert L.battle_config(1, 1, "easy", 1, ally_hp=4.5)["ally"]["hp"] == 4.5
 
@@ -47,11 +49,11 @@ def test_data_tables_consistent():
     assert [L.enemy_key(e) for e in L.stages_for("hard")][-1] == "enemy_11_hard"
     assert [L.enemy_key(e) for e in L.stages_for("very_hard")][-2:] == ["enemy_11_hard", "enemy_11_veryhard"]
     assert [L.stage_count(d) for d in ("easy", "normal", "hard", "very_hard")] == [10, 10, 11, 12]
-    assert [a["lv"] for a in story_data.ALLIES] == list(range(1, 12))
+    assert [a["lv"] for a in story_data.ALLIES] == list(range(1, len(story_data.ALLIES) + 1)) and len(story_data.ALLIES) >= 11
     ids = {d["id"] for d in story_data.DIFFICULTIES}
     for a in story_data.ALLIES:
         assert len(a["abilities"]) == len(story_data.ABILITY_THRESHOLDS)
-        if a["unlock"] and not a["unlock"].get("extra"):
+        if a["unlock"] and not (a["unlock"].get("extra") or a["unlock"].get("kz_extra")):
             assert a["unlock"]["min_difficulty"] in ids
     root = Path(L.__file__).parent / "assets/story"
     for e in story_data.ENEMIES + [story_data.EXTRA_ENEMY]:
@@ -86,6 +88,26 @@ class FixedRng:
         return seq[0]
     def uniform(self, a, b):
         return (a + b) / 2
+
+
+def jump(run, stage, cleared=None):
+    """挑戦を stage まで 進めた ことに する（敵の 組み合わせも その ステージで 引き直す）"""
+    run["stage"] = stage
+    if cleared is not None:
+        run["cleared"] = cleared
+    run["group"] = None
+
+
+def raw_stats(lv, level=1):
+    """クラスの 補正（CLASS_MULT）を かける 前の、データの ままの HP・攻撃・防御"""
+    a = story_data.ALLIES[lv - 1]
+    return {k: a[k] for k in ("hp", "atk", "def")} if level == 1 else dict(a["max"])
+
+
+def with_class(lv, stats):
+    """データの ままの 数に、クラスの 補正を かける（base_stats と 同じ まるめ）"""
+    mult = story_data.CLASS_MULT.get(story_data.ALLIES[lv - 1].get("class"), {})
+    return {k: (float(round(v * mult.get(k, 1))) if k == "hp" else round(v * mult.get(k, 1), 1)) for k, v in stats.items()}
 
 
 def profile_with_items(**items):
@@ -129,15 +151,15 @@ def test_levels_and_growth():
     steps = [L.level_threshold(1, n + 1) - L.level_threshold(1, n) for n in range(1, 10)]
     assert steps == sorted(steps) and steps[0] < steps[-1]          # 後のレベルほど多く要る
     assert L.level_of(1, 0) == 1 and L.level_of(1, 108) == 10 and L.level_of(1, 107.9) == 9
-    for lv in range(1, 12):
-        ally = story_data.ALLIES[lv - 1]
-        assert L.base_stats(lv, 1) == {"hp": ally["hp"], "atk": ally["atk"], "def": ally["def"]}
-        assert L.base_stats(lv, 10) == ally["max"]
+    for lv in range(1, len(story_data.ALLIES) + 1):
+        b1, b10 = L.base_stats(lv, 1), L.base_stats(lv, 10)
+        assert {k: b1[k] for k in ("hp", "atk", "def")} == with_class(lv, raw_stats(lv, 1))
+        assert {k: b10[k] for k in ("hp", "atk", "def")} == with_class(lv, raw_stats(lv, 10))
         atk = [L.base_stats(lv, n)["atk"] for n in range(1, 11)]
         assert atk == sorted(atk)
-    # コウの Lv.10 は、マリの Lv.10 よりほんの少し弱い
+    # クラス：戦士は 攻撃が 高く、魔法使いは MP・魔力が 高い（コウ＝戦士、マリ＝魔法）
     kou, mari = L.base_stats(1, 10), L.base_stats(2, 10)
-    assert kou["atk"] == mari["atk"] and kou["hp"] < mari["hp"] and kou["def"] < mari["def"]
+    assert kou["atk"] > mari["atk"] and kou["mp"] < mari["mp"] and kou["mag"] < mari["mag"]
     # 必殺技のチャージは、1ターン50回として、コウ（250）を基準に4ターン分以上
     assert story_data.ALLIES[0]["skill"]["charge"] == 250
     assert all(a["skill"]["charge"] >= 200 for a in story_data.ALLIES)
@@ -145,12 +167,12 @@ def test_levels_and_growth():
 
 def test_skill_config_and_charge_carry():
     p = L.new_profile()
-    c = L.battle_config(1, 1, "easy", 1, profile=p, charge=50)
+    c = L.battle_config(1, 1, "easy", 1, profile=p, charge=50, group=["enemy_01"])
     assert c["skill"]["type"] == "strike" and c["skill"]["start"] == 50
-    assert math.isclose(c["skill"]["damage"], L.damage(1 * 50, 1.155))
+    assert math.isclose(c["skill"]["damage"], L.damage(L.ally_stats(1, p)["atk"] * 50, c["enemy"]["def"]))
     luna = L.battle_config(1, 12, "very_hard", 10)["skill"]
-    assert math.isclose(luna["damage"], 33 * 120)                    # 防御無視
-    assert math.isclose(L.battle_config(1, 1, "easy", 2)["skill"]["heal"], 11 * 0.2)
+    assert math.isclose(luna["damage"], L.ally_stats(10)["atk"] * 120 * story_data.SKILL_AREA_RATE)   # 防御無視・全体は 1体あたり 0.7倍
+    assert math.isclose(L.battle_config(1, 1, "easy", 2)["skill"]["heal"], L.ally_stats(2)["hp"] * 0.2)
     run = L.start_run(p, 1, "easy", {})
     L.apply_battle(p, {"ally_hp": 10, "charge": 999})
     assert run["charge"] == 250                                       # 上限で止まる
@@ -167,7 +189,7 @@ def test_equipment_rules():
     a = L.add_equipment(p, "wood_sword")
     b = L.add_equipment(p, "wood_sword")
     L.set_equipment(p, 1, [a, b])                  # 装備品は同じ種類を重ねて付けられる
-    assert L.ally_stats(1, p)["atk"] == 3
+    assert math.isclose(L.ally_stats(1, p)["atk"], L.ally_stats(1)["atk"] + 2)
     assert L.equip_choices(p, 2) == []             # コウが2本とも付けているので、マリは使えない
     try:
         L.set_equipment(p, 2, [a])
@@ -224,19 +246,22 @@ def test_finish_run_returns_everything_and_adds_ability():
 
 def test_new_profile_has_starter_items():
     p = L.new_profile()
-    assert p["items"] == {i["id"]: 10 for i in story_data.ITEMS if not i.get("where") and not i.get("special")}
+    expect = {i["id"]: 10 for i in story_data.ITEMS if not i.get("where") and not i.get("special") and not i.get("new_item")}
+    assert p["items"] == expect == L.initial_items() and "potion" in expect
+    assert not any(k.startswith("book_") for k in expect)          # 魔法の 本は 宝箱で 手に 入れる
 
 
 def test_clear_stage_heals_rolls_and_saves_rewards():
     p = L.new_profile()
     run = L.start_run(p, 1, "normal", {})
-    run["stage"] = 2
+    jump(run, 2)
     run["hp"] = 1.0
-    # 宝箱が出る → 2個 → 1個目アイテム・2個目装備 → マリの抽選に当たる
+    max_hp = L.ally_stats(1, p)["hp"]
+    # 宝箱が出る → 2個 → 1個目アイテム・2個目装備（マリは はじめから 仲間なので、仲間入りの 抽選は ない）
     rewards = L.clear_stage(p, FixedRng([0.0, 0.0, 0.9, 0.99, 0.1, 0.5], randint=2))   # 剣の属性なし・最後はエクストラの抽選（外れ）
-    assert run["hp"] == 5.5 and run["stage"] == 3 and run["cleared"] == 1   # 減ったHP（9）の半分を回復
+    assert run["hp"] == 1.0 + (max_hp - 1.0) / 2 and run["stage"] == 3 and run["cleared"] == 1   # 減ったHPの半分を回復
     assert rewards["items"] == ["potion"] and rewards["equipment"] == ["wood_sword"]
-    assert 2 in p["allies"] and rewards["allies"] == [2]
+    assert 2 in p["allies"] and rewards["allies"] == []
     assert p["equipment"] == [{"uid": 1, "id": "wood_sword"}]
     assert not run["extra"] and not rewards["extra_next"]
 
@@ -267,14 +292,15 @@ def test_checkpoint_restores_hp_and_bag():
     run = L.start_run(p, 1, "easy", {"potion": 3})
     L.apply_battle(p, {"ally_hp": 0, "used": {"potion": 2}})
     assert run["hp"] == 0 and L.bag_counts(run["bag"]) == {"potion": 1}
+    max_hp = L.ally_stats(1, p)["hp"]
     L.restore_checkpoint(p, {"potion": 2})        # 負けたら、HPはステージを始めたときに戻る。使ったアイテムは戻らない
-    assert run["hp"] == 10 and L.bag_counts(run["bag"]) == {"potion": 1}
+    assert run["hp"] == max_hp and L.bag_counts(run["bag"]) == {"potion": 1}
     assert L.bag_counts(run["checkpoint"]["bag"]) == {"potion": 1}      # やり直しても、使った分は戻らない
     L.restore_checkpoint(p)
     assert L.bag_counts(run["bag"]) == {"potion": 1}
     L.apply_battle(p, {"ally_hp": 4, "used": {}})
     L.clear_stage(p, FixedRng([0.9, 0.5]))       # 宝箱なし・エクストラなし
-    assert run["hp"] == 7 and run["checkpoint"]["hp"] == 7   # 減ったHPの半分を回復。次のステージのチェックポイント
+    assert run["hp"] == 4 + (max_hp - 4) / 2 == run["checkpoint"]["hp"]   # 減ったHPの半分を回復。次のステージのチェックポイント
     run["hp"] = 10                                # ステージ間でポーションを使った
     L.begin_stage(p)                              # 戦闘の前にもう一度残す
     assert run["checkpoint"]["hp"] == 10
@@ -306,7 +332,7 @@ def test_final_stage_gives_ultra_and_clears():
     for diff, last, ultra in (("hard", 11, "origin_robe"), ("very_hard", 12, "silence_blade")):
         p = L.new_profile()
         run = L.start_run(p, 1, diff, {})
-        run["stage"], run["cleared"] = last, last - 1
+        jump(run, last, last - 1)
         assert L.battle_config(1, last, diff, 1)["final"]
         rewards = L.clear_stage(p, FixedRng([0.99, 0.9] if ultra == "silence_blade" else [0.9]))   # 魔剣は属性の抽選が先
         assert rewards["ultra"] == [ultra] and rewards["finished"]["outcome"] == "clear"
@@ -314,13 +340,13 @@ def test_final_stage_gives_ultra_and_clears():
     # ベリーハードのステージ11は混沌の初源（最後ではない）。倒すと初源の聖衣
     p = L.new_profile()
     run = L.start_run(p, 1, "very_hard", {})
-    run["stage"], run["cleared"] = 11, 10
+    jump(run, 11, 10)
     assert not L.battle_config(1, 11, "very_hard", 1)["final"]
     rewards = L.clear_stage(p, FixedRng([0.9, 0.5]))
     assert rewards["ultra"] == ["origin_robe"] and not rewards["finished"] and run["stage"] == 12
     p = L.new_profile()
     run = L.start_run(p, 1, "easy", {})
-    run["stage"] = 10
+    jump(run, 10)
     assert L.clear_stage(p, FixedRng([0.9]))["finished"]
 
 
@@ -427,7 +453,7 @@ def test_pack_and_inventory():
     L.apply_inventory(p, 1, {"store": {"potion": 5, "elixir": 10}, "pack": {"potion": 5},
                              "gear": [s1, s2], "acc": [ring], "deleted": [], "locked": [s2]})
     assert p["items"]["potion"] == 5 and p["pack"] == {"potion": 5} and p["locked"] == [s2]
-    assert L.ally_stats(1, p)["atk"] == 3
+    assert math.isclose(L.ally_stats(1, p)["atk"], L.ally_stats(1)["atk"] + 2)
     # 増やす・減らす（アイテムは削除できない）・ロックした装備を消すのはだめ。失敗したら何も変わらない
     for bad in ({"store": {"potion": 9, "elixir": 10}, "pack": {"potion": 5}},
                 {"store": {"potion": 3, "elixir": 10}, "pack": {"potion": 5}},
@@ -455,7 +481,7 @@ def test_pack_and_inventory():
 def test_new_items_and_potions():
     potion = L.get_item("potion")
     assert potion["cure"] == [] and L.get_item("elixir")["cure"] == []          # ポーション類はHPだけ
-    assert L.get_item("panacea")["cure"] == ["poison", "thunder", "fire"]
+    assert L.get_item("panacea")["cure"] == ["poison", "thunder", "fire", "freeze"]
     assert "black_flame" in L.get_item("holy_circle")["cure"] and L.get_item("seal_scroll")["ward"] == 3
     av = lambda item_id, stage, diff: L.item_available(L.get_item(item_id), stage, diff)
     assert av("panacea", 1, "easy")
@@ -488,7 +514,8 @@ def test_random_accessories():
     h = L.add_equipment(p, "life_2", bonus={"hp": 22})
     L.set_equipment(p, 1, [a, b, h])
     s = L.ally_stats(1, p)
-    assert s["atk"] == 1 + 10 and s["hp"] == 10 + 22
+    base = L.ally_stats(1)
+    assert math.isclose(s["atk"], base["atk"] + 10) and s["hp"] == base["hp"] + 22
     c = L.add_equipment(p, "ring_1", bonus={"atk": 1})
     try:
         L.set_equipment(p, 1, [a, c])
@@ -501,7 +528,7 @@ def test_defeated_and_daily_bonus():
     p = L.new_profile()
     L.start_run(p, 1, "easy", {})
     L.clear_stage(p, FixedRng([0.9, 0.5]))
-    assert p["defeated"] == ["enemy_01"]
+    assert p["defeated"][0] == "enemy_01"                               # いっしょに 出た 敵も 倒した ことに なる
     before = sum(p["items"].values())
     got = L.daily_bonus(p, "2026-10-28", FixedRng([]))
     assert got == "potion" and sum(p["items"].values()) == before + 1
@@ -521,7 +548,8 @@ def test_extra_ally_joins_and_is_strongest():
     rewards = L.clear_stage(p, FixedRng([]))
     assert rewards["allies"] == [11] and 11 in p["allies"]
     c = L.battle_config(1, 1, "easy", 11)["skill"]
-    assert c["break_turns"] == 2 and math.isclose(c["damage"], 40 * 140)
+    area = story_data.SKILL_AREA_RATE if c["area"] else 1.0                # 全体の 技は 1体あたり 0.7倍
+    assert c["break_turns"] == 2 and math.isclose(c["damage"], L.ally_stats(11)["atk"] * 140 * area)
     # アビリティ3「聖霊の加護」：毒・雷・火にかからない（25ポイントから）
     assert L.battle_config(1, 9, "hard", 11, profile=p)["ally"]["immune"] == []
     p["ability"]["11"] = 25
@@ -537,13 +565,16 @@ def test_battle_config_status_numbers():
     assert c["final"] and c["enemy"]["key"] == "enemy_10" and len(c["enemy"]["lines"]) == 3
     assert c["status"]["darkness"]["hit_scale"] == 0.77 and c["status"]["shadow"]["evade_rate"] == 0.30
     assert c["enemy"]["gimmicks"] == ["poison", "thunder", "fire"] and c["enemy"]["meteor"]
-    assert math.isclose(c["status"]["poison"]["damage"], 10 * 0.05)
-    assert math.isclose(c["status"]["fire"]["damage"], 10 * 0.08 * 0.5 * (1 - 1 / 51))
-    assert math.isclose(c["status"]["fire"]["damage_guard"], 10 * 0.08 * 0.5 * (1 - 2 / 52))
-    assert math.isclose(c["status"]["black_flame"]["damage"], 1.0)
+    a = L.ally_stats(1, p)
+    hp, d = a["hp"], a["def"]
+    assert a["resist"] == ["fire"]                                        # 火の腕輪：火は 半分
+    assert math.isclose(c["status"]["poison"]["damage"], hp * 0.05)
+    assert math.isclose(c["status"]["fire"]["damage"], hp * 0.08 * 0.5 * (1 - L.reduction(d)))
+    assert math.isclose(c["status"]["fire"]["damage_guard"], hp * 0.08 * 0.5 * (1 - L.reduction(d * 2)))
+    assert math.isclose(c["status"]["black_flame"]["damage"], hp * 0.10)
     assert c["enemy"]["hit_damage_guard"] < c["enemy"]["hit_damage"]
     potion = next(i for i in c["items"] if i["id"] == "potion")
-    assert potion["count"] == 3 and math.isclose(potion["heal"], 3.0) and potion["cure"] == []
+    assert potion["count"] == 3 and math.isclose(potion["heal"], hp * 0.3) and potion["cure"] == []
 
 
 def test_profile_round_trips_through_json():
@@ -551,7 +582,7 @@ def test_profile_round_trips_through_json():
     p = L.new_profile()
     L.start_run(p, 1, "easy", {})
     assert L.normalize_profile(json.loads(json.dumps(p))) == p
-    assert L.normalize_profile(None)["allies"] == [1]
+    assert L.normalize_profile(None)["allies"] == list(story_data.STARTER_ALLIES)
 
 
 
@@ -595,10 +626,10 @@ def test_titles_backfill_from_history():
 
 def test_extra_awaken():
     last = L.enemy_stats(L.stages_for("very_hard")[-1], "very_hard")
-    st = L.awaken_stats()
-    assert st["atk"] > last["atk"] and st["def"] > last["def"]            # ベリーハードの最後の敵より少し上
     c = L.battle_config(1, L.EXTRA, "easy", 1)
     aw = c["awaken"]
+    st = {"atk": aw["atk"], "def": aw["def"]}                             # 覚醒した 宇宙龍の 強さ（ベリーハード基準）
+    assert st["atk"] > last["atk"] and st["def"] > last["def"]            # ベリーハードの最後の敵より上
     assert aw["hp_rate"] == 0.5 and aw["heal_rate"] == 0.3 and aw["special"]["chance"] == 0.07 and aw["special"]["damage_rate"] == 0.2
     assert math.isclose(aw["hit_damage"], L.damage(st["atk"], c["ally"]["def"]))
     assert math.isclose(aw["tap_damage"], L.damage(c["ally"]["atk"], st["def"]))
@@ -669,7 +700,7 @@ def test_silence_blade_rolls_attrs():
     for seed in range(60):
         p = L.new_profile()
         run = L.start_run(p, 1, "very_hard", {})
-        run["stage"] = 12; run["cleared"] = 11
+        jump(run, 12, 11)
         L.clear_stage(p, _r.Random(seed))
         blade = next(e for e in p["equipment"] if e["id"] == "silence_blade")
         got.append(blade.get("attrs") or {})
