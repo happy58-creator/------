@@ -57,8 +57,19 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 UID_NOW="$(id -u)"
+# 前の ものを 止める。止まりきる 前に bootstrap すると「Bootstrap failed: 5」で 失敗するので、消えるまで 待つ
 launchctl bootout "gui/$UID_NOW/$LABEL" 2>/dev/null || true
-launchctl bootstrap "gui/$UID_NOW" "$PLIST"
+for i in $(seq 1 15); do
+  launchctl print "gui/$UID_NOW/$LABEL" >/dev/null 2>&1 || break
+  sleep 1
+done
+OK=""
+for i in 1 2 3 4 5; do
+  if launchctl bootstrap "gui/$UID_NOW" "$PLIST" 2>/dev/null; then OK=1; break; fi
+  launchctl print "gui/$UID_NOW/$LABEL" >/dev/null 2>&1 && { OK=1; break; }   # もう 登録 されて いる
+  sleep 2
+done
+[ -n "$OK" ] || { echo "launchd に 登録 できませんでした：launchctl bootstrap gui/$UID_NOW $PLIST"; exit 1; }
 launchctl kickstart -k "gui/$UID_NOW/$LABEL"
 
 say "動いているか"
