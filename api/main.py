@@ -13,7 +13,8 @@ from pydantic import BaseModel
 
 import sqlstore
 
-from . import apps, config, db, kaimono, kakeibo, security
+from . import stcompat  # noqa: F401  （いちばん先に：Streamlit の 置きかえ）
+from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, security
 from .pages import HOME_APPS, _app_meta, _head
 
 
@@ -27,6 +28,7 @@ async def _lifespan(app):
 app = FastAPI(title="きょうざい", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 app.include_router(kakeibo.router)      # 家計簿（教材とは 別の アプリ。ログインも 別）
 app.include_router(kaimono.router)      # 買い物リスト（教材・家計簿とは 別の アプリ。ログインも 別）
+app.include_router(kyouzai_pages.router)  # 教材の アプリ（今の pages/*.py を そのまま 動かす）
 
 
 # ---------------------------------------------------------------------------
@@ -261,12 +263,17 @@ def icon_file(name: str):
 
 
 @app.get("/{path:path}", include_in_schema=False)
-def spa(path: str):
+def spa(path: str, request: Request):
     if path.startswith("api/"):
         raise HTTPException(404)
     index = config.DIST / "index.html"
     if not index.is_file():
         return HTMLResponse("<p>画面が まだ できていません（frontend で npm run build）。</p>", status_code=503)
+    parts = path.split("/")
+    if len(parts) >= 2 and parts[0] == "a":
+        page = kyouzai_pages.page(parts[1], request)
+        if page is not None:
+            return page
     key, title = _app_meta("/" + path)
     page = index.read_text(encoding="utf-8").replace("<!--kz-head-->", _head(key, title))
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})

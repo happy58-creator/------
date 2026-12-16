@@ -74,14 +74,14 @@ async function logout() {
     </div>
 
     <div v-if="tab !== 'settings'" class="cards">
-      <RouterLink v-for="a in items" :key="a.key" :to="`/a/${a.key}`" class="card" :class="`sec-${a.section}`">
+      <a v-for="a in items" :key="a.key" :href="`/a/${a.key}`" class="card" :class="`sec-${a.section}`">
         <span v-if="a.tag === 'AI'" class="tag ai"><Icon n="spark" />{{ by("AIつき", "AI搭載") }}</span>
         <span v-else-if="a.tag" class="tag">{{ a.tag }}</span>
         <span class="emoji"><Icon :n="a.icon" /></span>
         <h3>{{ a.title }}</h3>
         <p>{{ a.desc }}</p>
         <span class="open"><Icon n="play" />{{ by("あそぶ", "ひらく", "開く") }}</span>
-      </RouterLink>
+      </a>
     </div>
 
     <div v-else-if="me" class="box settings">

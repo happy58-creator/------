@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("KZ_SQLITE", str(tmp_path / "t.db"))
     monkeypatch.setenv("KZ_INSECURE_COOKIE", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-dummy")       # AI を 使う ページを 開く ため（AI には 送らない）
     import importlib
 
     import sqlstore
@@ -127,8 +128,8 @@ def test_icons_head(env, tmp_path, monkeypatch):
     dist.mkdir()
     (dist / "index.html").write_text("<head><!--kz-head--></head>", encoding="utf-8")
     monkeypatch.setattr(main.config, "DIST", dist)
-    page = c.get("/a/kanji").text                    # 教材の 中の ページは 教材の アイコン
-    assert "/icons/kyouzai-180.png" in page and "<title>漢字のかきとり</title>" in page
+    page = c.get("/a/story").text                    # 教材の 中の ページは 教材の アイコン（まだ ひっこし中の もの）
+    assert "/icons/kyouzai-180.png" in page and "<title>ストーリーモード</title>" in page
     assert 'apple-mobile-web-app-title" content="教材"' in page
     assert "/icons/kyouzai-180.png" in c.get("/").text
     for g, name, start in (("kakeibo", "家計簿", "/kakeibo"), ("kaimono", "買い物", "/kaimono")):
@@ -229,3 +230,40 @@ def test_kaimono_save(kb):
     r = c.post("/api/kaimono/state", json={"queue": [{"id": "q2", "type": "save_table", "table": "記録", "rows": []}]}).json()
     assert "q2" in r["done"]                                                  # 家計簿の 表は 書きかえない（受けとって 捨てる）
     assert c.get("/kaimono/ui/vendor/vue.global.prod.js").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# 教材の アプリ（今の pages/*.py を stcompat で 動かす）
+# ---------------------------------------------------------------------------
+def test_kyouzai_pages_run(env):
+    c = env["c"]
+    from api import kyouzai_pages
+    assert c.get("/a/calc", follow_redirects=False).status_code == 303        # ログイン前は ログイン画面へ
+    login(c)
+    assert c.get("/a/calc", follow_redirects=False).headers["location"] == "/who?next=/a/calc"
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    page = c.get("/a/calc").text
+    assert 'kz_bridge.js" data-key="calc"' in page and '<base href="/web/calc/">' in page
+    assert c.get("/web/calc/streamlit.js").status_code == 200
+    assert c.get("/web/calc/..%2F..%2Fapi%2Fmain.py").status_code == 404
+    bad = {}
+    for key in kyouzai_pages.PAGES:
+        r = c.get(f"/api/a/{key}")
+        if r.status_code != 200 or r.json().get("args") is None:
+            bad[key] = (r.status_code, r.text[:300])
+    assert not bad, bad
+
+
+def test_calc_round_trip(env):
+    c = env["c"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    a = c.get("/api/a/calc").json()["args"]
+    assert a["me"]["grade"].startswith("小")
+    r = c.post("/api/a/calc", json={"value": {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "nonce": "n1"}}).json()
+    rep = r["args"]["reply"]
+    assert rep["nonce"] == "n1" and len(rep["questions"]) == 10
+    r = c.post("/api/a/calc", json={"value": {"type": "check", "id": rep["id"], "answers": ["1"] * 10, "nonce": "n2"}}).json()
+    assert r["args"]["reply"]["nonce"] == "n2" and r["args"]["reply"]["n"] == 10
+    rows = env["db"].run("SELECT `名前`, `点数` FROM `計算`", fetch=True)        # 記録は 今までの 表に、その人の 名前で
+    assert rows and rows[0][0] == "たろう"

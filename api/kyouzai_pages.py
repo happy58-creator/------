@@ -1,0 +1,146 @@
+"""教材の アプリ（/a/〇〇）。今の pages/*.py を stcompat で そのまま 動かし、画面（web/〇〇）と つなぐ。
+
+  ・ページ：/a/calc など → web/calc/index.html（/static/kz_bridge.js を 先に 読ませる）
+  ・GET  /api/a/{key}       … ページを 実行して、部品に 渡す args を 返す
+  ・POST /api/a/{key}       … 画面からの 値を 部品の 値に して 実行し、新しい args を 返す
+ログインは 教材の 家族アカウント（だれが使う？で 選んだ 人）。記録の「名前」は その人の 今までの 名前。
+"""
+import json
+import threading
+from datetime import date
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+
+from . import apps, config, stcompat
+from .pages import _head
+
+import web_games  # noqa: E402,F401   起動の ときに 共通ファイル（web/_shared）を 各フォルダへ コピーする
+
+router = APIRouter()
+WEB = config.ROOT / "web"
+
+# アプリ → (ページの スクリプト, 画面の フォルダ)。ここに ある ものが FastAPI 版で 動く
+PAGES = {
+    "calc": ("pages/0_計算マスター.py", "calc"),
+    "kokugo": ("pages/1_国語.py", "kokugo"),
+    "english": ("pages/2_英語.py", "english"),
+    "speaking": ("pages/14_英語スピーキング.py", "speaking"),
+    "kanji": ("pages/10_漢字.py", "kanji"),
+    "typing": ("pages/3_タイピング.py", "typing"),
+    "programming": ("pages/4_プログラミング.py", "programming"),
+    "itpass": ("pages/12_ITパスポート.py", "itpass"),
+    "fe": ("pages/13_基本情報.py", "fe"),
+    "history": ("pages/9_履歴.py", "seiseki"),
+    "chess": ("pages/7_チェスVS.py", "chess"),
+    "boards": ("pages/16_オセロ・五目並べ.py", "boards"),
+    "cards": ("pages/17_トランプ.py", "cards"),
+}
+
+_STATES = {}                      # (端末, 利用者) → session_state
+_LOCKS = {}
+_GLOBAL = threading.Lock()
+
+
+def _script(key):
+    import unicodedata
+    rel = PAGES[key][0]
+    folder, name = rel.split("/")
+    for p in (config.ROOT / folder).iterdir():              # Mac の 濁点の 分かれ方に 左右されない ように
+        if unicodedata.normalize("NFC", p.name) == unicodedata.normalize("NFC", name):
+            return p
+    raise HTTPException(404)
+
+
+def _state_for(s):
+    """この 端末・この 人の session_state（Streamlit の ログイン後と 同じ 中身を 入れておく）"""
+    k = (s.device["端末ID"], s.profile["利用者ID"])
+    with _GLOBAL:
+        st = _STATES.get(k)
+        lock = _LOCKS.setdefault(k, threading.Lock())
+    if st is None:
+        st = stcompat._State()
+        p = s.profile
+        name = p["元の名前"] or p["名前"]
+        age = None
+        try:
+            y, m, d = (int(x) for x in p["誕生日"].split("-"))
+            age = apps.age_on(date(y, m, d))
+        except ValueError:
+            pass
+        roles = s.family.roles(p["利用者ID"])
+        st.update({"auth_name": name, "player_name": name, "auth_age": age, "auth_guest": False,
+                   "auth_admin": bool(roles), "auth_expires": 2 ** 40, "auth_cookie_at": 2 ** 40})
+        with _GLOBAL:
+            _STATES[k] = st
+    return st, lock
+
+
+def _answer(key, comp, notices):
+    if not comp:
+        return {"args": None, "notices": notices}
+    return JSONResponse(content=json.loads(json.dumps({"args": comp["args"], "notices": notices}, default=str, ensure_ascii=False)))
+
+
+def _need(request: Request):
+    from .main import need_profile, need_login      # 循環 import を さける
+    return need_profile(need_login(request))
+
+
+@router.get("/api/a/{key}")
+def get_args(key: str, request: Request):
+    if key not in PAGES:
+        raise HTTPException(404)
+    s = _need(request)
+    st, lock = _state_for(s)
+    with lock:
+        comp, notices = stcompat.run_page(_script(key), st)
+        if comp:
+            st.setdefault("__main_key__", {})[key] = comp["key"]
+    return _answer(key, comp, notices)
+
+
+@router.post("/api/a/{key}")
+def post_value(key: str, body: dict, request: Request):
+    if key not in PAGES:
+        raise HTTPException(404)
+    s = _need(request)
+    st, lock = _state_for(s)
+    with lock:
+        ck = st.get("__main_key__", {}).get(key)
+        if ck is None:                                      # まだ 1回も 開いて いない（ふつうは ない）
+            comp, _ = stcompat.run_page(_script(key), st)
+            ck = comp["key"] if comp else key
+            st.setdefault("__main_key__", {})[key] = ck
+        comp, notices = stcompat.run_page(_script(key), st, value=body.get("value"), value_key=ck)
+    return _answer(key, comp, notices)
+
+
+def page(key, request: Request):
+    """/a/{key} の ページ。動く アプリなら その 画面、まだなら None（「ひっこし中」の 画面に する）"""
+    if key not in PAGES:
+        return None
+    from .main import _session
+    s = _session(request)
+    if not s:
+        return RedirectResponse(f"/login?next=/a/{key}", status_code=303)
+    if not s.profile:
+        return RedirectResponse(f"/who?next=/a/{key}", status_code=303)
+    d = PAGES[key][1]
+    html = (WEB / d / "index.html").read_text(encoding="utf-8")
+    title = apps.all_keys()[key][2][0]
+    inject = (f'<base href="/web/{d}/">\n{_head("kyouzai", title)}\n'
+              f'<script src="/static/kz_bridge.js" data-key="{key}"></script>\n'
+              # Streamlit の 中では まわりに 余白が あった ので、同じ くらいに。下は「ホーム」ボタンの ぶん あける
+              '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 76px!important;box-sizing:border-box}</style>')
+    html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + inject, 1)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/web/{d}/{name:path}")
+def web_file(d: str, name: str):
+    base = (WEB / d).resolve()
+    path = (base / name).resolve()
+    if d.startswith("_") or not path.is_relative_to(base) or not path.is_file() or path.suffix in (".py", ".md"):
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
