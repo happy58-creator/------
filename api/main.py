@@ -39,11 +39,17 @@ async def _guard(request: Request, call_next):
         if request.headers.get("x-kyouzai") != "1":
             return JSONResponse({"detail": "bad request"}, status_code=403)
     resp = await call_next(request)
+    token = getattr(request.state, "kz_renew", None)
+    if token and config.COOKIE_NAME not in resp.headers.get("set-cookie", ""):
+        _set_cookie(resp, token, config.DEVICE_DAYS * 86400)
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     return resp
+
+
+RENEW_SECONDS = 3600
 
 
 def _ip(request):
@@ -83,9 +89,10 @@ def _session(request: Request):
                  or (prof["PIN"] and now - max(int(dev["最後に使った日時"]), int(dev["選んだ日時"])) > config.PIN_IDLE_SECONDS)):
         fam.set_device_profile(dev["端末ID"], "")
         prof = None
-    if now - int(dev["最後に使った日時"]) > 60:      # 毎回は 書かない
-        db.run(f"UPDATE {db.q('端末')} SET {db.q('最後に使った日時')} = {db.ph()} WHERE {db.q('端末ID')} = {db.ph()}",
-               [now, dev["端末ID"]])
+    if now - int(dev["最後に使った日時"]) > RENEW_SECONDS:      # 使う たびに 期限を「今から 30日」に（1時間に 1回まで 書く）
+        db.run(f"UPDATE {db.q('端末')} SET {db.q('最後に使った日時')} = {db.ph()}, {db.q('期限')} = {db.ph()} WHERE {db.q('端末ID')} = {db.ph()}",
+               [now, now + config.DEVICE_DAYS * 86400, dev["端末ID"]])
+        request.state.kz_renew = token                          # クッキーの 期限も 延ばす（_guard で 付ける）
     return Session(fam, dev, prof)
 
 

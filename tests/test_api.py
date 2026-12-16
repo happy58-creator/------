@@ -100,6 +100,18 @@ def test_pin_idle(env):
     assert c.get("/api/session").json()["profile"] is None
 
 
+def test_kyouzai_renew(env):
+    c, db = env["c"], env["db"]
+    login(c)
+    old = db.now() - 15 * 86400                                    # 15日前に ログインした ことに する
+    db.run('UPDATE `端末` SET `最後に使った日時` = ?, `期限` = ?', [old, old + 30 * 86400])
+    r = c.get("/api/session")
+    assert "kz_device=" in r.headers.get("set-cookie", "") and "Max-Age=2592000" in r.headers["set-cookie"]
+    assert db.select("端末", "1 = 1", [])[0]["期限"] - db.now() > 29 * 86400
+    db.run('UPDATE `端末` SET `期限` = ?', [db.now() - 1])          # 30日 すぎたら
+    assert c.get("/api/session").status_code == 401                # もう一度 ログイン
+
+
 def test_logout_revokes(env):
     c = env["c"]
     login(c)

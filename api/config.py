@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent           # リポジトリの いちばん上（~/server/kyouzai）
 DIST = ROOT / "frontend" / "dist"                        # 画面（npm run build の でき上がり）
 
-DEVICE_DAYS = int(os.environ.get("KZ_DEVICE_DAYS", 30))          # 端末の ログインを 保つ 日数
+DEVICE_DAYS = int(os.environ.get("KZ_DEVICE_DAYS", 30))          # 端末の ログインを 保つ 日数（使う たびに「今から 30日」に 延びる）
 PIN_IDLE_SECONDS = int(os.environ.get("KZ_PIN_IDLE", 2 * 3600))  # PIN つきの 利用者は、使わずに これだけ たつと「だれが使う？」へ もどる
 COOKIE_NAME = "kz_device"
 # クッキーの Secure（https だけで 送る）。手元で http://localhost を 試す ときだけ KZ_INSECURE_COOKIE=1
