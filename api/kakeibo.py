@@ -1,4 +1,4 @@
-"""家計簿（/kakeibo）。教材とは 別の アプリで、ログインも 別（家計簿の パスワード。api/appauth.py）。
+"""家計簿（/kakeibo）。教材とは 別の アプリ。ログインは 買い物リストと 共通（api/appauth.py）。
 
 画面は kakeibo/ui/index.html（もとは Streamlit の 部品）。/static/bridge.js が Streamlit の かわりに なり、
 ここ（/api/kakeibo/state）と やりとり する：
@@ -181,7 +181,7 @@ def _args(key):
 
 @router.get("/api/kakeibo/state")
 def get_state(request: Request):
-    return _args(AUTH.need(request))
+    return AUTH.args(request, _args(AUTH.need(request)))
 
 
 @router.post("/api/kakeibo/state")
@@ -214,7 +214,7 @@ def post_state(val: dict, request: Request):
     out = _args(key)
     if error:
         out["error"] = error
-    return out
+    return AUTH.args(request, out)
 
 
 # ---------------------------------------------------------------------------

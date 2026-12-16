@@ -179,14 +179,35 @@ def test_kakeibo_save_once(kb):
     assert c.get("/api/kakeibo/state").status_code == 401
 
 
-def test_kaimono_separate(kb):
+def test_kakei_shared_login_and_renew(kb):
     c, kakeibo = kb
-    from api import kaimono
-    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})          # 家計簿に ログイン しても
+    from api import db
+    login(c)                                                                  # 教材に ログイン しても
     assert c.get("/api/kaimono/state").status_code == 401                     # 買い物には 入れない
-    kaimono.set_password("kaimono-pass-1")
+    assert c.post("/api/kaimono/login", json={"password": "kakeibo-pass"}).status_code == 200
+    # 買い物で 入れば、家計簿も そのまま 開ける（同じ 端末）
+    assert '/static/bridge.js" data-app="kakeibo"' in c.get("/kakeibo").text
+    assert c.get("/api/kakeibo/state").status_code == 200
+    # 15日前に ログインした ことに する → 開くと 期限が「今から 30日」に のびる
+    old = db.now() - 15 * 86400
+    db.run('UPDATE `アプリの端末` SET `最後に使った日時` = ?, `期限` = ?', [old, old + 30 * 86400])
+    r = c.get("/kakeibo")
+    assert "kz_kakei=" in r.headers.get("set-cookie", "") and "Max-Age=2592000" in r.headers["set-cookie"]
+    left = db.select("アプリの端末", "1 = 1", [])[0]["期限"] - db.now()
+    assert left > 29 * 86400
+    # パスワードを 決めると 両方 その パスワード
+    kakeibo.set_password("new-password-9")
+    c.cookies.clear()
     assert c.post("/api/kaimono/login", json={"password": "kakeibo-pass"}).status_code == 401
-    assert c.post("/api/kaimono/login", json={"password": "kaimono-pass-1"}).status_code == 200
+    assert c.post("/api/kaimono/login", json={"password": "new-password-9"}).status_code == 200
+    # ログアウトは 両方から 出る
+    c.post("/api/kaimono/state", json={"queue": [], "logout": "x"})
+    assert c.get("/api/kakeibo/state").status_code == 401
+
+
+def test_kaimono_save(kb):
+    c, kakeibo = kb
+    c.post("/api/kaimono/login", json={"password": "kakeibo-pass"})
     assert '/static/bridge.js" data-app="kaimono"' in c.get("/kaimono").text
     s = c.get("/api/kaimono/state").json()
     assert any(g["名前"] == "野菜" for g in s["data"]["genres"])

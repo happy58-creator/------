@@ -1,4 +1,4 @@
-"""買い物リスト（/kaimono）。教材・家計簿とは 別の アプリで、ログインも 別（買い物の パスワード。api/appauth.py）。
+"""買い物リスト（/kaimono）。教材・家計簿とは 別の アプリ。ログインは 家計簿と 共通（api/appauth.py）。
 
 画面は shopping/ui/（Vue。もとは Streamlit の 部品）。/static/bridge.js が Streamlit の かわりに なり、
 ここ（/api/kaimono/state）と やりとり する（家計簿と 同じ しくみ）。
@@ -41,10 +41,6 @@ def login(body: LoginIn, request: Request):
     return AUTH.login(body.password, request)
 
 
-def set_password(text):
-    AUTH.set_password(text)
-
-
 def genres():
     rows = store.load("買い物ジャンル")
     return rows or [{"名前": n, "アイコン": "i:" + i, "並び": str(k)} for k, (n, i) in enumerate(DEFAULT_GENRES)]
@@ -63,7 +59,7 @@ def _args(key):
 
 @router.get("/api/kaimono/state")
 def get_state(request: Request):
-    return _args(AUTH.need(request))
+    return AUTH.args(request, _args(AUTH.need(request)))
 
 
 @router.post("/api/kaimono/state")
@@ -93,7 +89,7 @@ def post_state(val: dict, request: Request):
     out = _args(key)
     if error:
         out["error"] = error
-    return out
+    return AUTH.args(request, out)
 
 
 @router.get("/kaimono")
