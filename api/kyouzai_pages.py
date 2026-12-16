@@ -40,7 +40,12 @@ PAGES = {
 POLL = {"online": 1000}
 # 画面だけで 動く アプリ（もとは Streamlit の ボタンで 作って いた ので、画面を 作り直した）
 STANDALONE = {"janken": "janken_app", "lottery": "lottery_app", "rapid": "rapid_app"}
-RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/api/record）           # 画面が サーバーを 見に くる 間かく（ミリ秒）
+RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/api/record）
+# ボタンで できた ページ（Python が ページの 形を 返し、st_render.js が 出す）
+WIDGET = {"story": "pages/11_ストーリーモード.py"}
+
+import common  # noqa: E402
+common.PAGES.setdefault("home", "/")        # st.switch_page(common.PAGES["home"]) で ホームへ           # 画面が サーバーを 見に くる 間かく（ミリ秒）
 
 _STATES = {}                      # (端末, 利用者) → session_state
 _LOCKS = {}
@@ -49,7 +54,7 @@ _GLOBAL = threading.Lock()
 
 def _script(key):
     import unicodedata
-    rel = PAGES[key][0]
+    rel = WIDGET[key] if key in WIDGET else PAGES[key][0]
     folder, name = rel.split("/")
     for p in (config.ROOT / folder).iterdir():              # Mac の 濁点の 分かれ方に 左右されない ように
         if unicodedata.normalize("NFC", p.name) == unicodedata.normalize("NFC", name):
@@ -129,7 +134,7 @@ def post_value(key: str, body: dict, request: Request):
 
 def page(key, request: Request):
     """/a/{key} の ページ。動く アプリなら その 画面、まだなら None（「ひっこし中」の 画面に する）"""
-    if key not in PAGES and key not in STANDALONE:
+    if key not in PAGES and key not in STANDALONE and key not in WIDGET:
         return None
     from .main import _session
     s = _session(request)
@@ -138,6 +143,17 @@ def page(key, request: Request):
     if not s.profile:
         return RedirectResponse(f"/who?next=/a/{key}", status_code=303)
     title = apps.all_keys()[key][2][0]
+    if key in WIDGET:
+        html = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+{_head("kyouzai", title)}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="/static/st_render.css"></head>
+<body><div class="stApp" data-testid="stApp"><div data-testid="stAppViewContainer"><div data-testid="stMain">
+<div class="block-container" data-testid="stMainBlockContainer"><div id="kz-root" class="stVerticalBlock" data-testid="stVerticalBlock"></div></div>
+</div></div></div>
+<script src="/static/st_render.js" data-key="{key}"></script></body></html>"""
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     if key in STANDALONE:
         d = STANDALONE[key]
         html = (WEB / d / "index.html").read_text(encoding="utf-8")
@@ -188,3 +204,43 @@ def my_records(sheet: str, request: Request):
     _, name = _me(request)
     rows = [r for r in history.read_history(sheet) if str(r.get("名前")) == name]
     return {"rows": rows[-500:]}
+
+
+# ---------------------------------------------------------------- ボタンで できた ページ（ストーリーモード）
+def _tree(run):
+    return JSONResponse(content=json.loads(json.dumps(
+        {"tree": run.tree, "notices": run.notices, "redirect": run.redirect}, default=str, ensure_ascii=False)))
+
+
+@router.get("/api/w/{key}")
+def widget_get(key: str, request: Request):
+    if key not in WIDGET:
+        raise HTTPException(404)
+    s = _need(request)
+    st, lock = _state_for(s)
+    with lock:
+        run = stcompat.run_page(_script(key), st, full=True)
+    return _tree(run)
+
+
+@router.post("/api/w/{key}")
+def widget_post(key: str, body: dict, request: Request):
+    """{click: ボタンの key} か {component: {key, value}}"""
+    if key not in WIDGET:
+        raise HTTPException(404)
+    s = _need(request)
+    st, lock = _state_for(s)
+    comp = body.get("component") or {}
+    with lock:
+        run = stcompat.run_page(_script(key), st, full=True, clicked=body.get("click"),
+                                value=comp.get("value"), value_key=comp.get("key"))
+    return _tree(run)
+
+
+@router.get("/kz-assets/{name:path}")
+def asset_file(name: str):
+    base = (config.ROOT / "assets").resolve()
+    path = (base / name).resolve()
+    if not path.is_relative_to(base) or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})

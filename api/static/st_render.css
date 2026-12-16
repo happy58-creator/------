@@ -1,0 +1,50 @@
+/* 小さな Streamlit の 代わり（st_render.js）の 見た目。Streamlit の ふつうの 見た目に 近づける。
+   ページ（ストーリーモード など）の CSS が この 上に 重なる */
+* { box-sizing: border-box; }
+/* 色は .streamlit/config.toml の テーマ（primary #ff7a59・背景 #fffaf3・文字 #3a2e39） */
+html, body { margin: 0; background: #fffaf3; color: #3a2e39; font-family: "Zen Maru Gothic", "Source Sans Pro", "Hiragino Sans", sans-serif; font-size: 16px; line-height: 1.6; }
+.stApp { min-height: 100vh; }
+.block-container { max-width: 900px; margin: 0 auto; padding: .8rem 1rem 6rem; }
+.stVerticalBlock { display: flex; flex-direction: column; gap: 1rem; width: 100%; min-width: 0; }
+.stElementContainer { width: 100%; min-width: 0; }
+.stElementContainer.kz-html:has(> .stHtml > style:only-child), .stElementContainer:has(> .stMarkdown style:only-child) { display: none; }
+.stHorizontalBlock { display: flex; flex-wrap: wrap; gap: 1rem; width: 100%; align-items: stretch; }
+.stHorizontalBlock.gap-small { gap: 1rem; } .stHorizontalBlock.gap-medium { gap: 2rem; } .stHorizontalBlock.gap-large { gap: 4rem; }
+.stHorizontalBlock.va-center { align-items: center; } .stHorizontalBlock.va-bottom { align-items: flex-end; }
+.stColumn { min-width: 0; display: flex; flex-direction: column; }
+@media (max-width: 640px) { .stHorizontalBlock { gap: .6rem; } .stColumn { min-width: calc(100% - 1.5rem); } }
+.kz-border { border: 1px solid rgba(49, 51, 63, .2); border-radius: .5rem; padding: 1rem; }
+.stMarkdown p { margin: 0 0 .5rem; } .stMarkdown p:last-child { margin-bottom: 0; }
+.stMarkdown h1, .stMarkdown h2, .stMarkdown h3 { margin: 0 0 .4rem; line-height: 1.3; }
+.stMarkdown h3 { font-size: 1.35rem; } .stMarkdown h2 { font-size: 1.6rem; } .stMarkdown h1 { font-size: 2rem; }
+.stMarkdown img { max-width: 100%; }
+.stCaption { font-size: 14px; color: rgba(49, 51, 63, .6); } .stCaption p { margin: 0; }
+.kz-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: .25rem .75rem; border-radius: .5rem;
+  border: 1px solid rgba(49, 51, 63, .2); background: #fff; color: inherit; font: inherit; font-weight: 400; cursor: pointer; text-decoration: none; user-select: none; }
+.kz-btn:hover:not(:disabled) { border-color: #ff7a59; color: #ff7a59; }
+.kz-btn.primary { background: #ff7a59; border-color: #ff7a59; color: #fff; }
+.kz-btn.primary:hover:not(:disabled) { background: #f2683f; color: #fff; }
+.kz-btn.tertiary { border: 0; background: none; padding: 0; min-height: 0; }
+.kz-btn.stretch { width: 100%; }
+.kz-btn:disabled { opacity: .45; cursor: default; }
+.kz-btn [data-testid="stMarkdownContainer"] p { margin: 0; }
+.kz-alert { border-radius: .5rem; padding: .8rem 1rem; display: flex; gap: .5rem; }
+.kz-alert p { margin: 0; }
+.kz-alert.success { background: rgba(33, 195, 84, .1); color: #177233; } .kz-alert.info { background: rgba(28, 131, 225, .1); color: #0054a3; }
+.kz-alert.warning { background: rgba(255, 189, 69, .2); color: #926c05; } .kz-alert.error { background: rgba(255, 43, 43, .09); color: #7d353b; }
+.kz-pbar { height: .5rem; border-radius: .25rem; background: rgba(49, 51, 63, .1); overflow: hidden; } .kz-pbar div { height: 100%; background: #ff7a59; }
+.kz-ptext { font-size: 14px; margin-bottom: .2rem; } .kz-ptext p { margin: 0; }
+.kz-metric .l { font-size: 14px; color: rgba(49, 51, 63, .7); } .kz-metric .v { font-size: 2rem; }
+.kz-exp { border: 1px solid rgba(49, 51, 63, .2); border-radius: .5rem; padding: .5rem 1rem; } .kz-exp summary { cursor: pointer; font-weight: 600; }
+.kz-exp[open] summary { margin-bottom: .6rem; }
+.kz-tablist { display: flex; gap: 1rem; border-bottom: 1px solid rgba(49, 51, 63, .15); margin-bottom: 1rem; overflow-x: auto; }
+.kz-tablist button { border: 0; background: none; font: inherit; padding: .5rem 0; cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap; color: inherit; }
+.kz-tablist button.on { border-color: #ff7a59; color: #ff7a59; }
+.kz-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 99999; max-width: 90vw; background: rgba(40, 30, 50, .92); color: #fff;
+  padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 700; opacity: 0; transition: opacity .3s; pointer-events: none; }
+.kz-toast.show { opacity: 1; }
+.kz-balloon { position: fixed; bottom: -60px; font-size: 40px; z-index: 99990; animation: kzup 3.2s ease-in forwards; pointer-events: none; }
+@keyframes kzup { to { transform: translateY(-115vh) rotate(20deg); opacity: .9; } }
+body.kz-busy .kz-btn { cursor: progress; }
+.kz-home { position: fixed; left: max(10px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 99998; width: 44px; height: 44px;
+  border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .95); color: #7b3fa1; box-shadow: 0 4px 14px rgba(84, 43, 105, .25); }

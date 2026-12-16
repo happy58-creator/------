@@ -301,3 +301,23 @@ def test_standalone_games(env):
     c.post("/api/record", json={"sheet": "連打", "fields": {"コース秒数": 10, "回数": 55, "回/秒": 5.5, "ランク": "スター", "名前": "にせもの"}})
     rows = c.get("/api/record?sheet=連打").json()["rows"]
     assert len(rows) == 1 and rows[0]["名前"] == "たろう" and rows[0]["回数"] == 55
+
+
+def test_story_widget_page(env):
+    """ストーリーモード：ページの 形（木）が 返り、ボタンを 押すと 画面が かわる"""
+    c = env["c"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    assert "/static/st_render.js" in c.get("/a/story").text
+
+    def buttons(n, out):
+        if n["t"] == "button":
+            out.append(n["key"])
+        for ch in n.get("children", []):
+            buttons(ch, out)
+        return out
+    t = c.get("/api/w/story").json()["tree"]
+    assert "_story_quest" in buttons(t, [])
+    t = c.post("/api/w/story", json={"click": "_story_quest"}).json()["tree"]
+    assert "_story_q_main" in buttons(t, [])
+    assert c.post("/api/w/story", json={"click": "_story_top"}).json()["redirect"] == "/"
