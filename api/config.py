@@ -1,0 +1,32 @@
+"""設定。Streamlit 版と 同じ データベースを 使う。
+
+つなぎ先の きめ方（上から じゅんに）：
+1. 環境変数 KZ_SQLITE=ファイル名 … テスト用（SQLite）
+2. .streamlit/secrets.toml の [mysql] … 今の Streamlit 版と 同じ 設定を、プログラムが 読む
+"""
+import os
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent           # リポジトリの いちばん上（~/server/kyouzai）
+DIST = ROOT / "frontend" / "dist"                        # 画面（npm run build の でき上がり）
+
+DEVICE_DAYS = int(os.environ.get("KZ_DEVICE_DAYS", 30))          # 端末の ログインを 保つ 日数
+PIN_IDLE_SECONDS = int(os.environ.get("KZ_PIN_IDLE", 2 * 3600))  # PIN つきの 利用者は、使わずに これだけ たつと「だれが使う？」へ もどる
+COOKIE_NAME = "kz_device"
+# クッキーの Secure（https だけで 送る）。手元で http://localhost を 試す ときだけ KZ_INSECURE_COOKIE=1
+COOKIE_SECURE = os.environ.get("KZ_INSECURE_COOKIE", "") != "1"
+# 今の Streamlit 版の アドレス（まだ ひっこして いない アプリは ここへ 案内する）
+LEGACY_URL = os.environ.get("KZ_LEGACY_URL", "https://nogamiimac.tailb15bf3.ts.net").rstrip("/")
+
+
+def db_config():
+    p = os.environ.get("KZ_SQLITE")
+    if p:
+        return {"sqlite": p}
+    path = ROOT / ".streamlit" / "secrets.toml"
+    with path.open("rb") as f:
+        m = tomllib.load(f).get("mysql")
+    if not m:
+        raise RuntimeError("secrets.toml に [mysql] が ありません")
+    return dict(m)

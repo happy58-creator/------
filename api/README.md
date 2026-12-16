@@ -1,0 +1,26 @@
+# きょうざい FastAPI 版（Streamlit 版の 置きかえ）
+
+順番：①土台（ログイン・だれが使う？・ホーム・アプリごとのアイコン）← いまここ　②家計簿・買い物　③教材・ゲーム　④オンライン対戦（Node）　⑤Streamlit を 止める
+
+## しくみ
+- `api/` … FastAPI。データベースは Streamlit 版と 同じ MySQL（`sqlstore.py` で つなぐ。設定は `.streamlit/secrets.toml` の `[mysql]` を プログラムが 読む）
+- `frontend/` … 画面（Vite + TypeScript + Vue）。`npm run build` の `dist/` を FastAPI が 出す
+- 新しい 表：家族・利用者・役割・端末・招待・操作の記録（今ある 表は さわらない）
+- ログイン：家族の ログインID と パスワード → 「だれが使う？」で 利用者を 選ぶ（大人は PIN）。端末は 30日 ログインした まま
+- クッキー `kz_device`（HttpOnly・Secure・SameSite=Lax）。中身は ランダムな 値で、データベースには その SHA-256 だけ
+- 家族の 壁：家族の 中の 読み書きは `db.Family` を 通す。家族ID は 端末から きめる（画面の 値は 使わない）
+- アプリごとの アイコン：`/a/〇〇` の ページに その アプリの apple-touch-icon と manifest を サーバーが 入れる。絵は `python scripts/build_app_icons.py` で 作る
+
+## iMac で
+```
+cd ~/server/kyouzai && git pull && bash scripts/setup_api.sh     # 入れる・更新する（8443番で 公開）
+.venv-api/bin/python -m api.manage init-family                  # 最初の 1回：今の「ユーザー」から 野上家を 作る
+.venv-api/bin/python -m api.manage list | set-pin | set-password
+```
+
+## 手元で
+```
+KZ_SQLITE=/tmp/t.db KZ_INSECURE_COOKIE=1 uvicorn api.main:app --port 8000
+cd frontend && npm run dev
+python -m pytest tests/test_api.py
+```

@@ -1,0 +1,124 @@
+"""FastAPI の 土台の テスト（SQLite で 動かす）。 python -m pytest tests/test_api.py"""
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("KZ_SQLITE", str(tmp_path / "t.db"))
+    monkeypatch.setenv("KZ_INSECURE_COOKIE", "1")
+    import importlib
+
+    import sqlstore
+    from api import config, db, security
+    importlib.reload(config)
+    sqlstore.configure(config.db_config())
+    db.init()
+    security.login_throttle._d.clear()
+    security.pin_throttle._d.clear()
+    from api import main
+    importlib.reload(main)
+    from fastapi.testclient import TestClient
+
+    fam = db.create_family("野上家", "nogami", security.hash_secret("password-1"))
+    dad = fam.add_profile("父", "大人", pin_hash=security.hash_secret("1234"))
+    kid = fam.add_profile("たろう", "子ども", birthday="2017-05-08")
+    fam.add_role(dad, "家族の管理者")
+    other = db.create_family("弟の家", "otouto", security.hash_secret("password-2"))
+    cousin = other.add_profile("いとこ", "子ども", birthday="2016-01-01")
+    c = TestClient(main.app, base_url="http://localhost")
+    c.headers["x-kyouzai"] = "1"
+    return {"c": c, "db": db, "fam": fam, "dad": dad, "kid": kid, "cousin": cousin, "main": main, "config": config}
+
+
+def login(c, pw="password-1", lid="Nogami"):
+    return c.post("/api/login", json={"login_id": lid, "password": pw})
+
+
+def test_login_and_session(env):
+    c = env["c"]
+    assert c.get("/api/session").status_code == 401
+    assert login(c, pw="ちがう").status_code == 401
+    r = login(c)
+    assert r.status_code == 200
+    assert "httponly" in r.headers["set-cookie"].lower()
+    s = c.get("/api/session").json()
+    assert s["family"]["name"] == "野上家" and s["profile"] is None
+    names = [p["name"] for p in s["profiles"]]
+    assert names == ["父", "たろう"]                 # ほかの 家族の 人は 出ない
+    assert "誕生日" not in str(s)                     # 誕生日は 画面に 出さない
+
+
+def test_header_required(env):
+    c = env["c"]
+    del c.headers["x-kyouzai"]
+    assert login(c).status_code == 403
+
+
+def test_throttle(env):
+    c = env["c"]
+    for _ in range(5):
+        login(c, pw="x")
+    assert login(c).status_code == 429               # 正しい パスワードでも 待たされる
+
+
+def test_pin_and_family_wall(env):
+    c = env["c"]
+    login(c)
+    assert c.get("/api/home").status_code == 409     # 利用者を 選ぶまで ホームは 出ない
+    assert c.post("/api/profile", json={"profile_id": env["dad"], "pin": "0000"}).status_code == 403
+    assert c.post("/api/profile", json={"profile_id": env["cousin"]}).status_code == 404   # ほかの 家族の 子
+    assert c.post("/api/profile", json={"profile_id": env["dad"], "pin": "1234"}).status_code == 200
+    assert c.get("/api/session").json()["roles"] == ["家族の管理者"]
+    keys = [a["key"] for a in c.get("/api/home").json()["apps"]]
+    assert "kakeibo" in keys and "itpass" in keys
+
+
+def test_kid_home(env):
+    c = env["c"]
+    login(c)
+    assert c.post("/api/profile", json={"profile_id": env["kid"]}).status_code == 200
+    h = c.get("/api/home").json()
+    keys = [a["key"] for a in h["apps"]]
+    assert h["band"] == "小"
+    assert "kakeibo" not in keys and "itpass" not in keys and "calc" in keys
+    assert h["apps"][0]["legacy"].endswith("/calc")
+
+
+def test_pin_idle(env):
+    c, db, config = env["c"], env["db"], env["config"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["dad"], "pin": "1234"})
+    old = db.now() - config.PIN_IDLE_SECONDS - 10
+    db.run('UPDATE `端末` SET `最後に使った日時` = ?, `選んだ日時` = ?', [old, old])
+    assert c.get("/api/session").json()["profile"] is None
+
+
+def test_logout_revokes(env):
+    c = env["c"]
+    login(c)
+    cookie = c.cookies.get("kz_device")
+    c.post("/api/logout")
+    c.cookies.set("kz_device", cookie)               # 古い クッキーを 持ち続けても
+    assert c.get("/api/session").status_code == 401
+
+
+def test_icons_head(env, tmp_path, monkeypatch):
+    c, main = env["c"], env["main"]
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<head><!--kz-head--></head>", encoding="utf-8")
+    monkeypatch.setattr(main.config, "DIST", dist)
+    page = c.get("/a/kanji").text
+    assert "/icons/kanji-180.png" in page and "漢字のかきとり" in page
+    assert "/icons/home-180.png" in c.get("/").text
+    m = c.get("/manifest/kanji.webmanifest").json()
+    assert m["start_url"] == "/a/kanji"
+    for bad in ("/icons/..%2F..%2Fapi%2Fmain.py", "/assets/..%2F..%2Fapi%2Fmain.py"):
+        assert "sqlstore" not in c.get(bad).text       # リポジトリの ファイルは 出さない

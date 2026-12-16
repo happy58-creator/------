@@ -77,3 +77,8 @@ web/cards/games.js
 web/cards/cards.js
 web/cards/sfx.js
 web/cards/online.css
+
+# FastAPI 版（api/ と frontend/）
+.venv-api/
+frontend/node_modules/
+frontend/dist/

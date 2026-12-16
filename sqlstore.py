@@ -16,9 +16,25 @@ import threading
 _local = threading.local()
 _ready = set()                 # 表を 作った／列を 確かめた 表
 _lock = threading.Lock()
+_override = None               # Streamlit を 使わない 所（FastAPI の api/）から 設定を 渡す とき
+
+
+def configure(cfg):
+    """Streamlit なしで 使う ときに、つなぎ先を 渡す（{"sqlite": ファイル} か [mysql] と 同じ 形）。None で 元に もどす"""
+    global _override
+    _override = dict(cfg) if cfg else None
+    _ready.clear()
+    _local.__dict__.pop("con", None)
 
 
 def _cfg():
+    if _override is not None:
+        m = dict(_override)
+        if "sqlite" in m:
+            return {"sqlite": m["sqlite"]}
+        if str(m.pop("enabled", True)).strip().lower() in ("false", "0", "no", "off"):
+            return None
+        return m
     p = os.environ.get("SQLSTORE_SQLITE")
     if p:
         return {"sqlite": p}
