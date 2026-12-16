@@ -200,8 +200,7 @@ def leave_profile(s: Session = Depends(need_login)):
 # ---------------------------------------------------------------------------
 @app.get("/api/home")
 def home(s: Session = Depends(need_profile)):
-    feats = db.jload(s.family.info().get("使える機能"), {})
-    band, sections, items = apps.for_profile(s.profile, feats)
+    band, sections, items = apps.for_profile(s.profile)
     return {"band": band, "sections": sections, "apps": items}
 
 
@@ -214,21 +213,23 @@ def health():
 # ---------------------------------------------------------------------------
 # 画面（Vite で 作った もの）と、アプリごとの ホーム画面アイコン
 # ---------------------------------------------------------------------------
-# ホーム画面に 置ける アプリは 3つ。家計簿と 買い物 以外の ページは ぜんぶ「教材」の アイコンに なる
+# ホーム画面に 置ける アプリは 3つ。それぞれ 独立した アプリで、おたがいに 行き来しない。
+# 家計簿は /kakeibo、買い物は /kaimono の 下。それ以外の ページは ぜんぶ 教材
 HOME_APPS = {
     "kyouzai": {"name": "教材", "start": "/", "bg": "#ece2ff"},
-    "kakeibo": {"name": "家計簿", "start": "/a/kakeibo", "bg": "#dcf3ec"},
-    "kaimono": {"name": "買い物", "start": "/a/kaimono", "bg": "#fde4dc"},
+    "kakeibo": {"name": "家計簿", "start": "/kakeibo", "bg": "#dcf3ec"},
+    "kaimono": {"name": "買い物", "start": "/kaimono", "bg": "#fde4dc"},
 }
 
 
 def _app_meta(path):
     """URL から（ホーム画面アイコンの アプリ, タブの 題名）を きめる。/a/kanji → (kyouzai, 漢字のかきとり)"""
     parts = [p for p in path.split("/") if p]
+    if parts and parts[0] in ("kakeibo", "kaimono"):
+        return parts[0], HOME_APPS[parts[0]]["name"]
     table = apps.all_keys()
     if len(parts) >= 2 and parts[0] == "a" and parts[1] in table:
-        key = parts[1]
-        return (key if key in HOME_APPS else "kyouzai"), table[key][2][0]
+        return "kyouzai", table[parts[1]][2][0]
     return "kyouzai", "きょうざい"
 
 

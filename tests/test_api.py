@@ -77,7 +77,8 @@ def test_pin_and_family_wall(env):
     assert c.post("/api/profile", json={"profile_id": env["dad"], "pin": "1234"}).status_code == 200
     assert c.get("/api/session").json()["roles"] == ["家族の管理者"]
     keys = [a["key"] for a in c.get("/api/home").json()["apps"]]
-    assert "kakeibo" in keys and "itpass" in keys
+    assert "itpass" in keys
+    assert "kakeibo" not in keys and "kaimono" not in keys   # 家計簿・買い物は 別の アプリ
 
 
 def test_kid_home(env):
@@ -118,7 +119,7 @@ def test_icons_head(env, tmp_path, monkeypatch):
     assert "/icons/kyouzai-180.png" in page and "<title>漢字のかきとり</title>" in page
     assert 'apple-mobile-web-app-title" content="教材"' in page
     assert "/icons/kyouzai-180.png" in c.get("/").text
-    for g, name, start in (("kakeibo", "家計簿", "/a/kakeibo"), ("kaimono", "買い物", "/a/kaimono")):
+    for g, name, start in (("kakeibo", "家計簿", "/kakeibo"), ("kaimono", "買い物", "/kaimono")):
         assert f"/icons/{g}-180.png" in c.get(start).text
         m = c.get(f"/manifest/{g}.webmanifest").json()
         assert m["name"] == name and m["start_url"] == start

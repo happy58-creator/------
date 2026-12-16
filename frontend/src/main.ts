@@ -12,6 +12,9 @@ const router = createRouter({
     { path: "/who", component: () => import("./views/Who.vue"), meta: { noProfile: true } },
     { path: "/", component: () => import("./views/Home.vue") },
     { path: "/a/:key", component: () => import("./views/AppPage.vue") },
+    // 家計簿・買い物は 教材とは 別の アプリ（教材の ログインを 通らない）
+    { path: "/kakeibo/:rest(.*)*", component: () => import("./views/Separate.vue"), props: { app: "kakeibo" }, meta: { open: true } },
+    { path: "/kaimono/:rest(.*)*", component: () => import("./views/Separate.vue"), props: { app: "kaimono" }, meta: { open: true } },
     { path: "/:rest(.*)*", redirect: "/" },
   ],
 });

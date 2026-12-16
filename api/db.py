@@ -18,7 +18,7 @@ _TABLES = {
         ("ログインID", "VARCHAR(64) NOT NULL UNIQUE"),
         ("パスワード", "VARCHAR(255) NOT NULL"),
         ("管理者メール", "VARCHAR(255) NOT NULL DEFAULT ''"),
-        ("使える機能", "TEXT"),                       # JSON。例 {"家計簿": true}
+        ("使える機能", "TEXT"),                       # JSON（教材の 中の 機能の オン・オフ。今は 空）
         ("状態", "VARCHAR(16) NOT NULL DEFAULT '使用中'"),
         ("作成日時", "BIGINT NOT NULL"),
     ],
@@ -198,7 +198,7 @@ class Family:
 def create_family(name, login_id, password_hash, email=""):
     fid = new_id("f_")
     insert("家族", {"家族ID": fid, "家族名": name, "ログインID": login_id, "パスワード": password_hash,
-                  "管理者メール": email, "使える機能": json.dumps({"家計簿": True}, ensure_ascii=False), "作成日時": now()})
+                  "管理者メール": email, "使える機能": "{}", "作成日時": now()})
     return Family(fid)
 
 

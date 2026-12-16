@@ -1,4 +1,5 @@
-"""ホームに 並べる アプリの 一覧（home.py の APPS と 同じ 中身）。
+"""教材の ホームに 並べる アプリの 一覧（home.py の APPS と 同じ 中身）。
+家計簿・買い物は 教材とは 別の アプリ（ここには 入れない。api/main.py の HOME_APPS）。
 
 文字は 年齢に 合わせて 3つ：[小学生, 中学生, 高校生以上]。2つ目・3つ目を 省くと ひとつ前と 同じ。
 legacy は 今の Streamlit 版の URL の 末尾（ひっこしが 終わるまで、ここへ 案内する）。
@@ -84,19 +85,13 @@ APPS = [
      "record", "", False, "history"),
 ]
 
-# 大人だけの アプリ（家族の 設定で 家計簿が オンの とき）
-ADULT_APPS = [
-    ("kakeibo", "chart", _b("家計簿"), _b("家族で 共有する 家計簿。レシートの 読み取りも できます。"), "home", "", True, "kakeibo"),
-    ("kaimono", "list", _b("買い物リスト"), _b("家族で 共有する 買い物リスト。"), "home", "", True, "kaimono"),
-]
-
 HOME_ICON = "home"
 BAND_INDEX = {"小": 0, "中": 1, "高": 2}
-SECTION_TITLES = {"study": _b("べんきょう", "学習"), "game": _b("ゲーム"), "record": _b("きろく", "記録"), "home": _b("家のこと")}
+SECTION_TITLES = {"study": _b("べんきょう", "学習"), "game": _b("ゲーム"), "record": _b("きろく", "記録")}
 
 
 def all_keys():
-    return {a[0]: a for a in APPS + ADULT_APPS}
+    return {a[0]: a for a in APPS}
 
 
 def age_on(birthday, today=None):
@@ -116,15 +111,12 @@ def band_of(profile, today=None):
     return "小" if age <= 12 else ("中" if age <= 15 else "高")
 
 
-def for_profile(profile, family_features):
-    """この 利用者の ホームに 出す アプリ"""
+def for_profile(profile):
+    """この 利用者の 教材の ホームに 出す アプリ（家計簿・買い物は 別の アプリなので 入れない）"""
     band = band_of(profile)
     i = BAND_INDEX[band]
     out = []
-    items = list(APPS)
-    if profile.get("種類") == "大人" and (family_features or {}).get("家計簿", True):
-        items += ADULT_APPS
-    for key, icon, title, desc, section, tag, adult_only, legacy in items:
+    for key, icon, title, desc, section, tag, adult_only, legacy in APPS:
         if adult_only and band == "小":
             continue
         out.append({"key": key, "icon": icon, "title": title[i], "desc": desc[i], "section": section, "tag": tag})

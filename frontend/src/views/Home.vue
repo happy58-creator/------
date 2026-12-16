@@ -23,7 +23,7 @@ function pickTab(k: string) {
 
 // 年齢に 合わせた 言葉：[小学生, 中学生, 高校生以上]
 const by = (s: string, m = s, h = m) => (home.value?.band === "小" ? s : home.value?.band === "中" ? m : h);
-const TAB_ICONS: Record<string, string> = { study: "books", game: "gamepad", record: "clip", home: "home", settings: "sliders" };
+const TAB_ICONS: Record<string, string> = { study: "books", game: "gamepad", record: "clip", settings: "sliders" };
 const tabs = computed(() => [...(home.value?.sections ?? []), { key: "settings", title: by("せってい", "設定") }]);
 const items = computed(() => (home.value?.apps ?? []).filter((a) => a.section === tab.value));
 const heroText = computed(() => {
@@ -32,7 +32,6 @@ const heroText = computed(() => {
     study: by("やりたい べんきょうを えらんでね！", "学習したい教材を選ぼう。", "学習したい教材を選んでください。"),
     game: by("あそびたい ゲームを えらんでね！", "遊びたいゲームを選ぼう。", "遊びたいゲームを選んでください。"),
     record: by("これまでの 点数を 見よう！", "これまでの成績を振り返ろう。", "これまでの成績を確認できます。"),
-    home: "家族で 共有する 家計簿と 買い物リスト。",
     settings: "",
   };
   return { title: t, sub: sub[tab.value] ?? "" };
@@ -132,7 +131,6 @@ async function logout() {
 }
 .card.sec-game .emoji { background: linear-gradient(135deg, #fff0e0, #ffe7c7); color: #d0661f; }
 .card.sec-record .emoji { background: linear-gradient(135deg, #e2f6ef, #d6f0f0); color: #2f8f80; }
-.card.sec-home .emoji { background: linear-gradient(135deg, #e5efff, #dcecf7); color: #3f6fc6; }
 .card .emoji .ic { width: 1.7rem; height: 1.7rem; }
 .card h3 { margin: .55rem 0 .2rem; font-size: 1.15rem; }
 .card p { margin: 0 0 .7rem; font-size: .9rem; color: var(--ink-soft); flex: 1; }
