@@ -75,6 +75,8 @@ def main():
     cur.execute("CREATE USER IF NOT EXISTS %s@'localhost' IDENTIFIED BY %s", (USER, app_pw))
     cur.execute("ALTER USER %s@'localhost' IDENTIFIED BY %s", (USER, app_pw))
     cur.execute(f"GRANT ALL PRIVILEGES ON {DB}.* TO %s@'localhost'", (USER,))
+    # バックアップ（mysqldump --single-transaction）に 要る 権限。表を 一瞬 そろえる だけ
+    cur.execute("GRANT FLUSH_TABLES ON *.* TO %s@'localhost'", (USER,))
     print("データベース kyouzai と、アプリ用の 利用者 kyouzai を 用意しました。")
     if not had_root_pw:
         print("root に パスワードが ないので、決めて おきます（アプリ用とは 別の ものに して ください）。")
