@@ -6,6 +6,7 @@
 ログインは 教材の 家族アカウント（だれが使う？で 選んだ 人）。記録の「名前」は その人の 今までの 名前。
 """
 import json
+import re
 import threading
 from datetime import date
 
@@ -45,7 +46,25 @@ RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/ap
 WIDGET = {"story": "pages/11_ストーリーモード.py"}
 
 import common  # noqa: E402
-common.PAGES.setdefault("home", "/")        # st.switch_page(common.PAGES["home"]) で ホームへ           # 画面が サーバーを 見に くる 間かく（ミリ秒）
+common.PAGES.setdefault("home", "/")        # st.switch_page(common.PAGES["home"]) で ホームへ
+
+
+def _pdf_viewer():
+    """表彰状（PDF）の ビューア：画面の「表彰状を 見る」は、ページの 中の data-pdf の ボタンを 押す しくみ（kit.js の openPdf）。
+    前は Streamlit の 外側の ページに あった ので、同じ ものを 教材の ページに 入れる（common.py の _PDF_OPEN_JS と その CSS）"""
+    css = "\n".join(l for l in common._CSS.splitlines() if ".kz-pdf" in l)
+    js = common._PDF_OPEN_JS.replace('const CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/";',
+                                     'const CDN = "/static/pdfjs/";')      # pdf.js は アプリの 中の もの（外の サイトに 頼らない）
+    return f"<style>{css}</style>\n{js}"
+
+
+# いちばん上の「トップにもどる」（Streamlit 版と 同じ 場所・同じ 形）
+BACK_BAR = ('<a class="kz-back" href="/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" '
+            'stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+            '<polyline points="9 22 9 12 15 12 15 22"/></svg>トップにもどる</a>')
+BACK_CSS = ('<style>.kz-back{display:inline-flex;align-items:center;gap:6px;margin:6px 0 10px;padding:6px 14px;border-radius:999px;'
+            'background:#fff;border:1px solid rgba(84,43,105,.2);color:#542b69;font:700 14px "Zen Maru Gothic",sans-serif;text-decoration:none;'
+            'box-shadow:0 2px 8px rgba(84,43,105,.08)}.kz-back:active{transform:scale(.97)}</style>')           # 画面が サーバーを 見に くる 間かく（ミリ秒）
 
 _STATES = {}                      # (端末, 利用者) → session_state
 _LOCKS = {}
@@ -157,15 +176,18 @@ def page(key, request: Request):
     if key in STANDALONE:
         d = STANDALONE[key]
         html = (WEB / d / "index.html").read_text(encoding="utf-8")
-        html = html.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="/web/{d}/">\n{_head("kyouzai", title)}', 1)
+        html = html.replace('<meta charset="utf-8">', f'<meta charset="utf-8">\n<base href="/web/{d}/">\n{_head("kyouzai", title)}\n{BACK_CSS}', 1)
+        html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + "\n" + BACK_BAR, html, count=1)
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     d = PAGES[key][1]
     html = (WEB / d / "index.html").read_text(encoding="utf-8")
     inject = (f'<base href="/web/{d}/">\n{_head("kyouzai", title)}\n'
               f'<script src="/static/kz_bridge.js" data-key="{key}" data-poll="{POLL.get(key, 0)}"></script>\n'
               # Streamlit の 中では まわりに 余白が あった ので、同じ くらいに。下は「ホーム」ボタンの ぶん あける
-              '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 76px!important;box-sizing:border-box}</style>')
+              '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 24px!important;box-sizing:border-box}</style>\n'
+              + BACK_CSS + "\n" + _pdf_viewer())
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + inject, 1)
+    html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + "\n" + BACK_BAR, html, count=1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 

@@ -249,7 +249,7 @@ def assets(name: str):
     return FileResponse(_static("assets", name), headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
-@app.get("/static/{name}")
+@app.get("/static/{name:path}")
 def static_file(name: str):
     path = (config.ROOT / "api" / "static" / name).resolve()
     if not path.is_relative_to((config.ROOT / "api" / "static").resolve()) or not path.is_file():

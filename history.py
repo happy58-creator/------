@@ -100,6 +100,7 @@ def log_result(sheet, who=None, **fields):
     if sqlstore.enabled():
         try:
             sqlstore.insert(sheet, BASE_COLUMNS + SHEETS[sheet], [dict(zip(BASE_COLUMNS + SHEETS[sheet], row))])
+            print(f"[記録] {sheet}：{row[1]}", flush=True)
             return "mysql"
         except Exception as e:
             print(f"[history] {sheet} を MySQL に 書けない: {type(e).__name__}: {e}", flush=True)
@@ -123,6 +124,7 @@ def log_once(sheet, token, **fields):
     """同じ token の結果は1回しか保存しない（再描画で二重に記録しないため）。"""
     done = st.session_state.setdefault("history_logged", set())
     if token in done:
+        print(f"[記録] {sheet}：{token} は もう 記録ずみ", flush=True)
         return None
     done.add(token)
     return log_result(sheet, **fields)

@@ -101,15 +101,4 @@
   window.addEventListener("pagehide", sendNow);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendNow(); });
 
-  // 左上の「ホーム」ボタン（Streamlit 版の「トップにもどる」の かわり）
-  document.addEventListener("DOMContentLoaded", () => {
-    const a = document.createElement("a");
-    a.href = "/";
-    a.setAttribute("aria-label", "ホームに もどる");
-    a.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>';
-    a.style.cssText = "position:fixed;left:max(10px, env(safe-area-inset-left));bottom:max(14px, env(safe-area-inset-bottom));z-index:99998;" +
-      "width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.95);color:#7b3fa1;" +
-      "box-shadow:0 4px 14px rgba(84,43,105,.25);text-decoration:none";
-    document.body.appendChild(a);
-  });
 })();

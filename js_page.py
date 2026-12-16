@@ -15,6 +15,9 @@ def serve(component, key, handle, **args):
         try:
             out = handle(val) or {}
         except Exception as e:                       # 画面が待ちつづけないように、かならず返事をする
+            import traceback
+            print(f"[{key}] たのみごと {val.get('type')} で エラー：", flush=True)
+            traceback.print_exc()                    # サーバーの ログに 残す（画面には 短い 文だけ）
             out = {"error": str(e) if isinstance(e, RuntimeError) else f"うまくいかなかったよ（{type(e).__name__}）"}     # RuntimeError はそのまま見せる文
         ss[f"{key}_reply"] = {**out, "nonce": val["nonce"]}
         st.rerun()

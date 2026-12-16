@@ -1,7 +1,8 @@
 /* じゃんけん・くじ引き・連打の 画面で 共通の 見た目（教材の 色と 丸ゴシック） */
 * { box-sizing: border-box; }
 html, body { margin: 0; background: #fff7f0; color: #3a2e39; font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", sans-serif; -webkit-tap-highlight-color: transparent; }
-.wrap { max-width: 720px; margin: 0 auto; padding: 14px 14px 90px; }
+.wrap { max-width: 720px; margin: 0 auto; padding: 0 14px 40px; }
+body > .kz-back { margin-left: max(14px, calc((100vw - 720px) / 2 + 14px)); }
 .hero { padding: 1.3rem 1rem; border-radius: 1.4rem; text-align: center; margin-bottom: 1rem;
   background: linear-gradient(135deg, #fff1dc, #ffe2e7 55%, #e9e8ff); box-shadow: 0 6px 18px rgba(120, 80, 60, .10); }
 .hero h1 { margin: 0; color: #542b69; font-weight: 900; font-size: 1.6rem; line-height: 1.3; }
