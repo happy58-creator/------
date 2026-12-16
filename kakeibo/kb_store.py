@@ -1,24 +1,15 @@
-"""保存のしくみ。
-secrets に gcp_service_account と KAKEIBO_SPREADSHEET_ID があれば Google スプレッドシートに、
-なければ手元の CSV（data フォルダ）に保存する（CSV は試す用。Streamlit Cloud では再起動で消える）。
-シートは「表の名前」ごとに1枚。1行目が列見出し。
-
-Google への問い合わせ（1分に読み60回・書き60回まで）をへらすため：
-  ・表の中身は、アプリの中に「写し」を持つ（5分たつか、アプリが再起動するまで読み直さない）。
-    保存したときは、その表の写しだけを差しかえる（全部の表を読み直さない）。写しは家計簿・買い物リスト・夫婦の両方で共通
-  ・シートの場所は、一度調べたら覚えておく
-  ・表を書きかえるときは、1回の書きこみですませる（前より短くなった分は空の行で上書きする）
-secrets に [mysql] が あれば、スプレッドシートの 代わりに MySQL（表の 名前は「家計簿_」＋表の名前）に 保存する。"""
+"""保存のしくみ（Streamlit なし。FastAPI 版の api/kakeibo.py から 使う）。
+MySQL（sqlstore.py。表の 名前は「家計簿_」＋表の名前）に 保存する。
+つなぎ先が 決まって いない とき（sqlstore.enabled() が False）は、手元の CSV（data フォルダ。試す 用）。
+表の 中身は アプリの 中に「写し」を 持ち、保存した ときは その 表の 写しを 差しかえる。"""
 import csv
+import sys
 import threading
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-import streamlit as st
-
-import sys
 _ROOT = str(Path(__file__).resolve().parent.parent)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
@@ -43,73 +34,27 @@ TABLES = {
     "ふりかえり": ["月", "コメント", "日時"],             # 月の ふりかえり（AI のひとこと。家計簿・買い物リスト 共通）
     "購入記録": ["ID", "日時", "品ID", "品名", "ジャンル", "店舗ID", "店名", "値段", "量", "単位", "入数", "税", "価格ID"],   # 「買った」にした日時・近くの登録店（カレンダー）。値段〜はカレンダーで入れた値段（価格ID＝価格記録のID）
 }
-_CHECKED = set()      # 列見出しを確かめたシート
 LOCAL_DIR = Path(__file__).parent / "data"
-CACHE_SECONDS = 300   # 写しを使う時間（スプレッドシートを直接さわったときは、これだけたつと画面に出る）
-
-
+CACHE_SECONDS = 300   # 写しを 使う 時間（MySQL を 直接 さわった ときは、これだけ たつと 画面に 出る）
 SQL_PREFIX = "家計簿_"   # MySQL の 表の 名前（教材の 表と まざらない ように）
+_M = {"rows": {}, "at": {}, "lock": threading.RLock()}
 
 
 def using_sql():
-    """secrets に [mysql] が あれば MySQL に 保存（sqlstore.py）"""
     return sqlstore.enabled()
 
 
 def using_sheets():
-    """保存先が 手元の CSV では ない（MySQL か スプレッドシート）。画面の「このパソコンだけに 保存」の 注意を 出すか どうか"""
-    return using_sql() or _gs()
+    """保存先が 手元の CSV では ない か（画面の「このパソコンだけに 保存」の 注意を 出すか どうか）"""
+    return using_sql()
 
 
-def _gs():
-    try:
-        return bool(st.secrets["gcp_service_account"]) and bool(st.secrets["KAKEIBO_SPREADSHEET_ID"])
-    except Exception:
-        return False
-
-
-@st.cache_resource(show_spinner=False)
-def _book():
-    import gspread
-    return gspread.service_account_from_dict(dict(st.secrets["gcp_service_account"])).open_by_key(st.secrets["KAKEIBO_SPREADSHEET_ID"])
-
-
-@st.cache_resource(show_spinner=False)
 def _memo():
-    """アプリ全体で共通の入れもの：表の写し・シートの場所"""
-    return {"rows": {}, "at": {}, "ws": {}, "lock": threading.Lock()}
-
-
-def _sheet(name):
-    import gspread
-    ws = _memo()["ws"].get(name)
-    if ws is not None and name in _CHECKED:
-        return ws                                  # 一度調べたシートは、もう問い合わせない
-    book = _book()
-    try:
-        ws = book.worksheet(name)
-    except gspread.WorksheetNotFound:
-        ws = book.add_worksheet(title=name, rows=100, cols=len(TABLES[name]))
-        ws.update([TABLES[name]], "A1")
-        _CHECKED.add(name)
-        _memo()["ws"][name] = ws
-        return ws
-    if name not in _CHECKED:
-        # 列がふえたとき（例：記録に「支払方法」）は、今のデータを新しい列の順に並べなおす（データは消えない）
-        values = ws.get_all_values()
-        cols = TABLES[name]
-        if values and values[0] != cols:
-            head = values[0]
-            rows = [[(r[head.index(c)] if c in head and head.index(c) < len(r) else "") for c in cols] for r in values[1:] if any(r)]
-            ws.clear()
-            ws.update([cols] + rows, "A1")
-        _CHECKED.add(name)
-    _memo()["ws"][name] = ws
-    return ws
+    return _M
 
 
 def _clean(name, rows):
-    """写しに入れる形（すべて文字。スプレッドシートから読んだときと同じ形）"""
+    """写しに 入れる 形（すべて 文字）"""
     cols = TABLES[name]
     return [{c: ("" if r.get(c) is None else str(r.get(c))) for c in cols} for r in rows]
 
@@ -118,14 +63,11 @@ def _read(name):
     cols = TABLES[name]
     if using_sql():
         return sqlstore.rows(SQL_PREFIX + name, cols)
-    if _gs():
-        rows = _sheet(name).get_all_values()
-    else:
-        path = LOCAL_DIR / f"{name}.csv"
-        if not path.exists():
-            return []
-        with path.open(encoding="utf-8") as f:
-            rows = list(csv.reader(f))
+    path = LOCAL_DIR / f"{name}.csv"
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as f:
+        rows = list(csv.reader(f))
     if not rows:
         return []
     head = rows[0]
@@ -148,48 +90,31 @@ def _keep(name, rows):
 
 
 def save(name, rows):
-    """表をまるごと書きかえる（書きこみは1回。その表の写しも差しかえる）"""
+    """表を まるごと 書きかえる（その 表の 写しも 差しかえる）"""
     cols = TABLES[name]
     rows = _clean(name, rows)
-    values = [cols] + [[r[c] for c in cols] for r in rows]
-    m = _memo()
-    with m["lock"]:
+    with _M["lock"]:
         if using_sql():
             sqlstore.replace(SQL_PREFIX + name, cols, rows)
-        elif _gs():
-            ws = _sheet(name)
-            before = m["rows"].get(name)
-            if before is not None and len(before) > len(rows):        # 前より短くなった分は、空の行で上書き（消す問い合わせをしない）
-                values += [[""] * len(cols) for _ in range(len(before) - len(rows))]
-            if before is None:                                        # 前の長さがわからないときだけ、消してから書く
-                ws.clear()
-            ws.update(values, "A1", value_input_option="RAW")
         else:
             LOCAL_DIR.mkdir(exist_ok=True)
             with (LOCAL_DIR / f"{name}.csv").open("w", encoding="utf-8", newline="") as f:
-                csv.writer(f).writerows(values)
+                csv.writer(f).writerows([cols] + [[r[c] for c in cols] for r in rows])
         _keep(name, rows)
 
 
 def append(name, row):
-    """1行たす（ID と登録日時は自動）"""
+    """1行 たす（ID と 登録日時は 自動）"""
     row = dict(row)
     if "ID" in TABLES[name] and not row.get("ID"):
         row["ID"] = uuid.uuid4().hex[:10]
     if "登録日時" in TABLES[name]:
         row["登録日時"] = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if using_sql():
+    with _M["lock"]:
         current = load(name)
-        m = _memo()
-        with m["lock"]:
+        if using_sql():
             sqlstore.insert(SQL_PREFIX + name, TABLES[name], _clean(name, [row]))
             _keep(name, _clean(name, current) + _clean(name, [row]))
-    elif _gs():
-        current = load(name)                                          # 写し（たいていは問い合わせなし）
-        m = _memo()
-        with m["lock"]:
-            _sheet(name).append_row([("" if row.get(c) is None else str(row.get(c))) for c in TABLES[name]], value_input_option="RAW")
-            _keep(name, _clean(name, current) + _clean(name, [row]))
-    else:
-        save(name, load(name) + [row])
+        else:
+            save(name, current + [row])
     return row

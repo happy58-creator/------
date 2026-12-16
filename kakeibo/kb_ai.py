@@ -8,6 +8,7 @@ import re
 import time
 from collections import Counter, defaultdict
 
+import ai_util
 import kb_ocr
 import kb_store as store
 from kb_calc import EXPENSE, INCOME
@@ -20,11 +21,7 @@ def _client():
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=kb_ocr._key(), http_options=types.HttpOptions(timeout=60_000))
-    try:
-        import common
-        return common.wrap_client(client), getattr(common, "GEMINI_CHEAP", ["gemini-2.5-flash", "gemini-3.5-flash-lite"])
-    except Exception:
-        return client, "gemini-2.5-flash"
+    return ai_util.wrap_client(client), ai_util.GEMINI_CHEAP
 
 
 def _ask(prompt, temp=0.3):
@@ -209,8 +206,7 @@ def handle(req, genres=()):
         msg = str(e) if isinstance(e, RuntimeError) else ""
         if not msg:
             try:
-                import common
-                msg = common.ai_error_text(e)
+                msg = ai_util.ai_error_text(e)
             except Exception:
                 msg = f"うまく いきませんでした（{type(e).__name__}）"
         out = {"error": msg}

@@ -126,3 +126,53 @@ def test_icons_head(env, tmp_path, monkeypatch):
     assert c.get("/manifest/kanji.webmanifest").status_code == 404
     for bad in ("/icons/..%2F..%2Fapi%2Fmain.py", "/assets/..%2F..%2Fapi%2Fmain.py"):
         assert "sqlstore" not in c.get(bad).text       # リポジトリの ファイルは 出さない
+
+
+# ---------------------------------------------------------------------------
+# 家計簿（教材とは 別の アプリ・別の パスワード）
+# ---------------------------------------------------------------------------
+@pytest.fixture()
+def kb(env, monkeypatch):
+    monkeypatch.setenv("KAKEIBO_PASSWORD", "kakeibo-pass")
+    import kb_store
+    kb_store._M["rows"].clear()
+    from api import kakeibo
+    kakeibo.throttle._d.clear()
+    kakeibo._SESS.clear()
+    return env["c"], kakeibo
+
+
+def test_kakeibo_separate_login(kb):
+    c, kakeibo = kb
+    login(c)                                                    # 教材に ログイン しても
+    assert c.get("/api/kakeibo/state").status_code == 401       # 家計簿には 入れない
+    assert "パスワード" in c.get("/kakeibo").text and "/icons/kakeibo-180.png" in c.get("/kakeibo").text
+    assert c.post("/api/kakeibo/login", json={"password": "password-1"}).status_code == 401   # 教材の パスワードでは 入れない
+    assert c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"}).status_code == 200
+    page = c.get("/kakeibo").text
+    assert "bridge.js" in page and '<base href="/kakeibo/ui/">' in page
+    assert c.get("/kakeibo/ui/bridge.js").status_code == 200
+    assert "sqlstore" not in c.get("/kakeibo/ui/..%2Fkb_store.py").text     # ほかの ファイルは 出さない
+    # 決めた パスワードが あれば、そちらだけ
+    kakeibo.set_password("new-password-9")
+    c.cookies.clear()
+    assert c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"}).status_code == 401
+    assert c.post("/api/kakeibo/login", json={"password": "new-password-9"}).status_code == 200
+
+
+def test_kakeibo_save_once(kb):
+    c, _ = kb
+    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})
+    s = c.get("/api/kakeibo/state").json()
+    assert s["data"]["records"] == [] and s["data"]["shopping"] is False
+    assert any(x["名前"] == "食費" for x in s["data"]["cats"])
+    op = {"id": "op1", "type": "add_record", "rec": {"ID": "r1", "日付": "2026-12-16", "種類": "支出", "金額": "1200", "カテゴリ": "食費", "メモ": "スーパー"}}
+    r = c.post("/api/kakeibo/state", json={"queue": [op]}).json()
+    assert "op1" in r["done"] and len(r["data"]["records"]) == 1
+    r = c.post("/api/kakeibo/state", json={"queue": [op]}).json()   # 同じ 操作を もう一度 送っても
+    assert len(r["data"]["records"]) == 1
+    r = c.post("/api/kakeibo/state", json={"queue": [{"id": "op2", "type": "delete_record", "rid": "r1"}]}).json()
+    assert r["data"]["records"] == []
+    r = c.post("/api/kakeibo/state", json={"queue": [], "logout": "x"}).json()
+    assert r["logged_out"] is True
+    assert c.get("/api/kakeibo/state").status_code == 401

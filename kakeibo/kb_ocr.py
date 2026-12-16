@@ -7,20 +7,14 @@ import json
 import os
 import re
 
-import streamlit as st
+import ai_util          # Gemini の 共通部品（リポジトリの いちばん上。Streamlit なし）
 
 MODEL_FALLBACK = "gemini-3.6-flash"
 FALLBACK_MODEL = "gemini-3.5-flash-lite"   # 予備：混雑・回数の上限のとき（回数の上限はモデルごとに別）
 
 
 def _key():
-    try:
-        k = st.secrets.get("GEMINI_API_KEY")
-        if k:
-            return k
-    except Exception:
-        pass
-    return os.environ.get("GEMINI_API_KEY")
+    return ai_util.api_key()
 
 
 def available():
@@ -28,11 +22,7 @@ def available():
 
 
 def _model():
-    try:
-        import common          # 教材アプリと同じモデル
-        return getattr(common, "GEMINI_MODEL", MODEL_FALLBACK)
-    except Exception:
-        return MODEL_FALLBACK
+    return ai_util.GEMINI_MODEL
 
 
 def _image(url):
@@ -200,18 +190,14 @@ def read_receipts(images, cats, names, stores=()):
     except Exception as e:
         return {"error": f"写真を送る準備ができませんでした（{type(e).__name__}）"}
     main = _model()
-    try:                       # 教材アプリと同じ：回数の上限・混雑のときは 次のモデルで送り直す（3.6 → 3.8 → 3.5 Lite → 2.5）
-        import common
-        api = common.wrap_client(client).models
-        order = (main, None)                  # 2回目（読めなかったとき）は、次のモデルから
-    except Exception:
-        api, order = client.models, (main, FALLBACK_MODEL)
+    # 教材アプリと同じ：回数の上限・混雑のときは 次のモデルで送り直す（3.6 → 3.8 → 3.5 Lite → 2.5）
+    api = ai_util.wrap_client(client).models
+    order = (main, None)                      # 2回目（読めなかったとき）は、次のモデルから
     codes = []
     for model in order:
         try:
             if model is None:
-                import common
-                rest = [m for m in common.GEMINI_MODELS if m != main]
+                rest = [m for m in ai_util.GEMINI_MODELS if m != main]
                 model = rest[0] if rest else FALLBACK_MODEL
             res = api.generate_content(           # 写真が何枚でも、問い合わせは1回
                 model=model, contents=parts,

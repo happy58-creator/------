@@ -63,6 +63,21 @@ _TABLES = {
         ("使った家族ID", "VARCHAR(32) NOT NULL DEFAULT ''"),
         ("作成日時", "BIGINT NOT NULL"),
     ],
+    # 家計簿・買い物（教材とは 別の アプリ）の ログイン。パスワードは アプリごと、家族アカウントとは 別
+    "アプリのパスワード": [
+        ("アプリ", "VARCHAR(16) NOT NULL PRIMARY KEY"),   # kakeibo / kaimono
+        ("パスワード", "VARCHAR(255) NOT NULL"),           # ハッシュ
+        ("更新日時", "BIGINT NOT NULL"),
+    ],
+    "アプリの端末": [
+        ("鍵", "VARCHAR(64) NOT NULL PRIMARY KEY"),        # クッキーの 値の SHA-256
+        ("アプリ", "VARCHAR(16) NOT NULL"),
+        ("端末名", "VARCHAR(200) NOT NULL DEFAULT ''"),
+        ("最後に使った日時", "BIGINT NOT NULL DEFAULT 0"),
+        ("期限", "BIGINT NOT NULL"),
+        ("取り消し", "INT NOT NULL DEFAULT 0"),
+        ("作成日時", "BIGINT NOT NULL"),
+    ],
     "操作の記録": [
         ("日時", "BIGINT NOT NULL"),
         ("家族ID", "VARCHAR(32) NOT NULL DEFAULT ''"),

@@ -28,3 +28,15 @@ def db_config():
     if not m:
         raise RuntimeError("secrets.toml に [mysql] が ありません")
     return dict(m)
+
+
+def secret(key):
+    """secrets.toml の 1つの 値（環境変数が あれば そちら）。テスト中（KZ_SQLITE）は 環境変数だけ"""
+    v = os.environ.get(key)
+    if v or os.environ.get("KZ_SQLITE"):
+        return v
+    try:
+        with (ROOT / ".streamlit" / "secrets.toml").open("rb") as f:
+            return tomllib.load(f).get(key)
+    except OSError:
+        return None

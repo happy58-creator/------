@@ -287,7 +287,7 @@ body.kbd #app, body.kbd .wrap { padding-bottom:55vh !important; }
 <script src="print_icons.js"></script>
 <script>
 "use strict";
-// ===== Streamlit とのやりとり（ライブラリなしで、決まった形のメッセージを送る） =====
+// ===== サーバーとのやりとり（決まった形の メッセージを 送る。受けるのは bridge.js：FastAPI へ 送る） =====
 const SL = {
   send(type, extra) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, extra), "*"); },
   ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
@@ -871,8 +871,8 @@ V.inames = () => {
   <div class="row2" style="margin-top:14px"><button class="btn" data-go="cats">もどる</button><button class="btn pri pink" data-a="insave">保存する</button></div>`;
 };
 V.settings = () => `<div class="title">設定</div>
-  <div class="card">${D.sheets ? "✅ 保存先：Google スプレッドシート" : "⚠️ いまは試し用の保存です（アプリを再起動すると消えます）。kakeibo/README.md の手順で Google スプレッドシートにつないでください"}</div>
-  <div class="card small muted">ホーム画面に追加するときは、URL の「.streamlit.app/」のあとに「~/+/」を入れた形（例：…streamlit.app/~/+/kakeibo）を使うと、上のバーと右下のアイコンが出ません</div>
+  <div class="card">${D.sheets ? "✅ 保存先：データベース（毎日 バックアップ）" : "⚠️ いまは試し用の保存です（データベースに つながって いません）"}</div>
+  <div class="card small muted">この 画面で「ホーム画面に 追加」すると、家計簿の アイコンが できます</div>
   ${D.password ? `<button class="btn danger" data-a="logout">ログアウト</button>` : ""}`;
 
 // ===== 描画 =====

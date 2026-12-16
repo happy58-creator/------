@@ -4,6 +4,7 @@
   .venv-api/bin/python -m api.manage list            … 家族と 利用者の 一覧
   .venv-api/bin/python -m api.manage set-password    … 家族の パスワードを かえる
   .venv-api/bin/python -m api.manage set-pin         … 利用者の PIN を かえる・はずす
+  .venv-api/bin/python -m api.manage set-kakeibo-password … 家計簿の パスワード（教材とは 別。決めるまでは 前の KAKEIBO_PASSWORD）
 
 今ある 表（ユーザー・計算 など）は 読むだけで、書きかえない。
 """
@@ -162,10 +163,20 @@ def set_pin(args):
     return 0
 
 
+def set_kakeibo_password(args):
+    _connect()
+    from . import kakeibo
+    pw = _ask_secret("家計簿の 新しい パスワード（8文字以上）", lambda t: len(_n(t)) >= 8)
+    kakeibo.set_password(pw)
+    print("かえました。ほかの 端末は そのまま ログイン した ままです。")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="python -m api.manage")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("init-family", init_family), ("list", list_all), ("set-password", set_password), ("set-pin", set_pin)):
+    for name, fn in (("init-family", init_family), ("list", list_all), ("set-password", set_password), ("set-pin", set_pin),
+                     ("set-kakeibo-password", set_kakeibo_password)):
         sub.add_parser(name).set_defaults(fn=fn)
     args = ap.parse_args(argv)
     return args.fn(args)
