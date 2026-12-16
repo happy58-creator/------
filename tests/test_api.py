@@ -136,9 +136,10 @@ def kb(env, monkeypatch):
     monkeypatch.setenv("KAKEIBO_PASSWORD", "kakeibo-pass")
     import kb_store
     kb_store._M["rows"].clear()
-    from api import kakeibo
-    kakeibo.throttle._d.clear()
-    kakeibo._SESS.clear()
+    from api import kaimono, kakeibo
+    for m in (kakeibo, kaimono):
+        m.AUTH.throttle._d.clear()
+        m.AUTH.sessions.clear()
     return env["c"], kakeibo
 
 
@@ -150,8 +151,8 @@ def test_kakeibo_separate_login(kb):
     assert c.post("/api/kakeibo/login", json={"password": "password-1"}).status_code == 401   # 教材の パスワードでは 入れない
     assert c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"}).status_code == 200
     page = c.get("/kakeibo").text
-    assert "bridge.js" in page and '<base href="/kakeibo/ui/">' in page
-    assert c.get("/kakeibo/ui/bridge.js").status_code == 200
+    assert '/static/bridge.js" data-app="kakeibo"' in page and '<base href="/kakeibo/ui/">' in page
+    assert c.get("/static/bridge.js").status_code == 200 and c.get("/kakeibo/ui/receipt.js").status_code == 200
     assert "sqlstore" not in c.get("/kakeibo/ui/..%2Fkb_store.py").text     # ほかの ファイルは 出さない
     # 決めた パスワードが あれば、そちらだけ
     kakeibo.set_password("new-password-9")
@@ -176,3 +177,22 @@ def test_kakeibo_save_once(kb):
     r = c.post("/api/kakeibo/state", json={"queue": [], "logout": "x"}).json()
     assert r["logged_out"] is True
     assert c.get("/api/kakeibo/state").status_code == 401
+
+
+def test_kaimono_separate(kb):
+    c, kakeibo = kb
+    from api import kaimono
+    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})          # 家計簿に ログイン しても
+    assert c.get("/api/kaimono/state").status_code == 401                     # 買い物には 入れない
+    kaimono.set_password("kaimono-pass-1")
+    assert c.post("/api/kaimono/login", json={"password": "kakeibo-pass"}).status_code == 401
+    assert c.post("/api/kaimono/login", json={"password": "kaimono-pass-1"}).status_code == 200
+    assert '/static/bridge.js" data-app="kaimono"' in c.get("/kaimono").text
+    s = c.get("/api/kaimono/state").json()
+    assert any(g["名前"] == "野菜" for g in s["data"]["genres"])
+    row = {"ID": "i1", "品名": "牛乳", "ジャンル": "卵・乳製品", "済": ""}
+    r = c.post("/api/kaimono/state", json={"queue": [{"id": "q1", "type": "save_table", "table": "買い物", "rows": [row]}]}).json()
+    assert [x["品名"] for x in r["data"]["items"]] == ["牛乳"]
+    r = c.post("/api/kaimono/state", json={"queue": [{"id": "q2", "type": "save_table", "table": "記録", "rows": []}]}).json()
+    assert "q2" in r["done"]                                                  # 家計簿の 表は 書きかえない（受けとって 捨てる）
+    assert c.get("/kaimono/ui/vendor/vue.global.prod.js").status_code == 200

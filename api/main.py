@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 import sqlstore
 
-from . import apps, config, db, kakeibo, security
+from . import apps, config, db, kaimono, kakeibo, security
 from .pages import HOME_APPS, _app_meta, _head
 
 
@@ -26,6 +26,7 @@ async def _lifespan(app):
 
 app = FastAPI(title="きょうざい", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 app.include_router(kakeibo.router)      # 家計簿（教材とは 別の アプリ。ログインも 別）
+app.include_router(kaimono.router)      # 買い物リスト（教材・家計簿とは 別の アプリ。ログインも 別）
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +238,14 @@ def _static(sub, name):
 @app.get("/assets/{name:path}")
 def assets(name: str):
     return FileResponse(_static("assets", name), headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+@app.get("/static/{name}")
+def static_file(name: str):
+    path = (config.ROOT / "api" / "static" / name).resolve()
+    if not path.is_relative_to((config.ROOT / "api" / "static").resolve()) or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/icons/{name}")

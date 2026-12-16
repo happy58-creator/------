@@ -1,6 +1,6 @@
 "use strict";
 // 買い物リストの画面（Vue 3）。画面は 入力・一覧・店舗別・計算・メニュー。
-// 教材アプリ（Streamlit）の部品として動く。データは Python から受けとり、保存の操作を Python に送る（家計簿と同じしくみ）。
+// もとは Streamlit の 部品。いまは /static/bridge.js が サーバー（/api/kaimono）との やりとりを する（家計簿と 同じ しくみ）。
 // 押したらすぐ画面を変えて、保存は後ろで行う。
 const { createApp, reactive, computed, nextTick, watch } = Vue;
 
@@ -1335,13 +1335,12 @@ const App = {
       <button class="tile" @click="go('calendar')"><span v-html="svg('calendar')"></span>カレンダー</button>
       <button class="tile" @click="go('storeList')"><span v-html="svg('store')"></span>お店の登録</button>
       <button class="tile" @click="editGenres"><span v-html="svg('tag')"></span>ジャンル</button>
-      <button class="tile" @click="toKakeibo"><span v-html="svg('wallet')"></span>家計簿へ</button>
       <button class="tile" @click="clearDone"><span v-html="svg('list')"></span>買ったものを消す</button>
       <button class="tile" @click="go('mlist')"><span v-html="svg('bowl')"></span>献立から リスト</button>
       <button class="tile" @click="go('tidy')"><span v-html="svg('tag')"></span>品名を そろえる</button>
       <button class="tile" @click="openReview"><span v-html="svg('calendar')"></span>月の ふりかえり</button>
     </div>
-    <div class="card small" style="margin-top:14px">{{ S.sheets ? '保存先：Google スプレッドシート（家計簿と同じファイル）' : '⚠️ いまは試し用の保存です（家計簿と同じく、Google スプレッドシートにつなぐと残ります）' }}</div>
+    <div class="card small" style="margin-top:14px">{{ S.sheets ? '保存先：データベース（毎日 バックアップ）' : '⚠️ いまは試し用の保存です（データベースに つながって いません）' }}</div>
     <button v-if="S.password" class="btn danger" @click="logout">ログアウト</button>
   </template>
 
