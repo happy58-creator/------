@@ -1,6 +1,0 @@
-.streamlit/secrets.toml
-.DS_Store
-__pycache__/
-generated/
-history/
-.auth_secret
