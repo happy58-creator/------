@@ -128,9 +128,8 @@ def test_icons_head(env, tmp_path, monkeypatch):
     dist.mkdir()
     (dist / "index.html").write_text("<head><!--kz-head--></head>", encoding="utf-8")
     monkeypatch.setattr(main.config, "DIST", dist)
-    page = c.get("/a/story").text                    # 教材の 中の ページは 教材の アイコン（まだ ひっこし中の もの）
-    assert "/icons/kyouzai-180.png" in page and "<title>ストーリーモード</title>" in page
-    assert 'apple-mobile-web-app-title" content="教材"' in page
+    page = c.get("/login").text                      # 教材の ページは 教材の アイコン
+    assert "/icons/kyouzai-180.png" in page and 'apple-mobile-web-app-title" content="教材"' in page
     assert "/icons/kyouzai-180.png" in c.get("/").text
     for g, name, start in (("kakeibo", "家計簿", "/kakeibo"), ("kaimono", "買い物", "/kaimono")):
         assert f"/icons/{g}-180.png" in c.get(start).text
@@ -320,4 +319,6 @@ def test_story_widget_page(env):
     assert "_story_quest" in buttons(t, [])
     t = c.post("/api/w/story", json={"click": "_story_quest"}).json()["tree"]
     assert "_story_q_main" in buttons(t, [])
-    assert c.post("/api/w/story", json={"click": "_story_top"}).json()["redirect"] == "/"
+    t = c.post("/api/w/story", json={"click": "_story_head_back"}).json()["tree"]          # クエスト → ホーム
+    assert "_story_top" in buttons(t, [])
+    assert c.post("/api/w/story", json={"click": "_story_top"}).json()["redirect"] == "/"  # 「トップへ」で 教材の ホームへ
