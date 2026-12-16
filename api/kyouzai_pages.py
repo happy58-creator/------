@@ -81,6 +81,18 @@ def _script(key):
     raise HTTPException(404)
 
 
+def _is_page_admin(fam, prof):
+    """教材の ページの「管理者」（記録の 画面で ぜんいんの 記録が 見える・学年の しばりが ない）。
+    今の 記録は「名前」で 持ち主を 表すので、家族の 壁が ない。だから ほかの 家族の 管理者には させない：
+    システム管理者（あなた）と、システム管理者の いる 家族（野上家）の 家族の管理者 だけ（Streamlit 版の「管理者 ○」と 同じ 人）"""
+    roles = fam.roles(prof["利用者ID"])
+    if "システム管理者" in roles:
+        return True
+    if "家族の管理者" not in roles:
+        return False
+    return any("システム管理者" in fam.roles(x["利用者ID"]) for x in fam.profiles(include_paused=True))
+
+
 def _state_for(s):
     """この 端末・この 人の session_state（Streamlit の ログイン後と 同じ 中身を 入れておく）"""
     k = (s.device["端末ID"], s.profile["利用者ID"])
@@ -97,9 +109,10 @@ def _state_for(s):
             age = apps.age_on(date(y, m, d))
         except ValueError:
             pass
-        roles = s.family.roles(p["利用者ID"])
+        if age is None and p["種類"] == "大人":
+            age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
         st.update({"auth_name": name, "player_name": name, "auth_age": age, "auth_guest": False,
-                   "auth_admin": bool(roles), "auth_expires": 2 ** 40, "auth_cookie_at": 2 ** 40})
+                   "auth_admin": _is_page_admin(s.family, p), "auth_expires": 2 ** 40, "auth_cookie_at": 2 ** 40})
         with _GLOBAL:
             _STATES[k] = st
     return st, lock

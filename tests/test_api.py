@@ -322,3 +322,16 @@ def test_story_widget_page(env):
     t = c.post("/api/w/story", json={"click": "_story_head_back"}).json()["tree"]          # クエスト → ホーム
     assert "_story_top" in buttons(t, [])
     assert c.post("/api/w/story", json={"click": "_story_top"}).json()["redirect"] == "/"  # 「トップへ」で 教材の ホームへ
+
+
+def test_page_admin_only_own_family(env):
+    """記録の 画面で ぜんいんの 記録が 見えるのは、システム管理者と その 家族の 管理者 だけ（ほかの 家族の 管理者は 自分の 分だけ）"""
+    from api import db, kyouzai_pages
+    fam, dad = env["fam"], env["dad"]
+    assert kyouzai_pages._is_page_admin(fam, fam.profile(dad)) is False      # システム管理者が いない 家族
+    fam.add_role(dad, "システム管理者")
+    assert kyouzai_pages._is_page_admin(fam, fam.profile(dad)) is True
+    other = db.Family(db.family_by_login("otouto")["家族ID"])
+    uncle = other.add_profile("おじ", "大人", pin_hash="")
+    other.add_role(uncle, "家族の管理者")
+    assert kyouzai_pages._is_page_admin(other, other.profile(uncle)) is False
