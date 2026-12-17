@@ -243,13 +243,14 @@ const App = {
       ctab: "cmp", cmp: [], taxIn: "", cmpFocus: "", saveFocus: false, histDraft: null, priceQ: "", priceSave: null, priceOpen: "", recStore: null, taxRateT: "8", taxDir: "in",
       // 店舗の登録・ジャンル
       storeDraft: null, genreDraft: null, pickFor: -1, addrQ: "", addrRes: null, addrBusy: false,
-      toast: "", toastOn: false, saving: 0, confirm: null,
+      toast: "", toastOn: false, undo: null, saving: 0, confirm: null, swipe: { id: "", dx: 0 },
     });
     try { Object.assign(S, JSON.parse(sessionStorage.getItem("sh_state") || "{}"), { storeDraft: null, genreDraft: null, confirm: null }); } catch (e) {}
     const keep = () => { try { sessionStorage.setItem("sh_state", JSON.stringify({ view: S.view, genre: S.genre, storeId: S.storeId, listMode: S.listMode, storeMode: S.storeMode, storeSel: S.storeSel, lines: S.lines, tax: S.tax, ctab: S.ctab, cmp: S.cmp, taxRateT: S.taxRateT, taxDir: S.taxDir })); } catch (e) {} };
 
     let tt;
-    const toast = m => { S.toast = m; S.toastOn = true; clearTimeout(tt); tt = setTimeout(() => S.toastOn = false, 2200); };
+    const toast = (m, undo) => { S.toast = m; S.undo = undo || null; S.toastOn = true; clearTimeout(tt); tt = setTimeout(() => { S.toastOn = false; S.undo = null; }, undo ? 4500 : 2200); };
+    function doUndo() { const f = S.undo; S.undo = null; S.toastOn = false; if (f) f(); }
 
     // ---- 読み込み・保存（保存は Python に送る。届くまでは画面の中で先に変えておく） ----
     const KEY = { 買い物: "items", 店舗: "stores", 支店: "branches", 価格記録: "prices", 買い物ジャンル: "genres", 買い物の記憶: "memory", 購入記録: "history" };
@@ -619,7 +620,35 @@ const App = {
       const q = isCount(h["単位"]) ? `${num(h["量"]) || 1}${h["単位"]}` : `${h["量"]}${h["単位"]}${num(h["入数"]) > 1 ? "×" + h["入数"] : ""}`;
       return `${Number(h["値段"]).toLocaleString()}円${h["税"] && h["税"] !== "込" ? "（税抜）" : ""}・${q}` + (info ? `　${fmtPer(info.v, info.base, info.per)}` : "");
     };
-    function removeItem(it) { save("買い物", S.items.filter(x => x.ID !== it.ID)); toast("消しました"); }
+    function removeItem(it) {
+      const at = S.items.findIndex(x => x.ID === it.ID), row = S.items[at];
+      save("買い物", S.items.filter(x => x.ID !== it.ID));
+      toast(`「${it["品名"]}」を 消しました`, () => {          // 元に もどす（同じ 場所に）
+        if (S.items.some(x => x.ID === row.ID)) return;
+        const list = [...S.items]; list.splice(Math.min(at, list.length), 0, row); save("買い物", list);
+      });
+    }
+    // 一覧の 行を 横に すべらせる：右へ＝買った（もどす）、左へ＝消す（元に もどせる）
+    const SW = { it: null, x0: 0, y0: 0, lock: "" };
+    function swStart(e, it) { const t = e.touches[0]; SW.it = it; SW.x0 = t.clientX; SW.y0 = t.clientY; SW.lock = ""; }
+    function swMove(e) {
+      if (!SW.it) return;
+      const t = e.touches[0], dx = t.clientX - SW.x0, dy = t.clientY - SW.y0;
+      if (!SW.lock && Math.abs(dx) + Math.abs(dy) > 10) SW.lock = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
+      if (SW.lock !== "x") return;
+      e.preventDefault();
+      S.swipe = { id: SW.it.ID, dx: Math.max(-160, Math.min(160, dx)) };
+    }
+    function swEnd() {
+      const it = SW.it, dx = S.swipe.id === (it && it.ID) ? S.swipe.dx : 0;
+      SW.it = null;
+      if (!it || SW.lock !== "x") { S.swipe = { id: "", dx: 0 }; return; }
+      if (dx > 80) { if (navigator.vibrate) navigator.vibrate(10); toggle(it); S.swipe = { id: "", dx: 0 }; }
+      else if (dx < -80) { if (navigator.vibrate) navigator.vibrate(10); S.swipe = { id: it.ID, dx: -400 }; setTimeout(() => { S.swipe = { id: "", dx: 0 }; removeItem(it); }, 160); }
+      else S.swipe = { id: "", dx: 0 };
+    }
+    const swStyle = it => (S.swipe.id === it.ID ? { transform: `translateX(${S.swipe.dx}px)`, transition: SW.it ? "none" : "transform .16s ease-out" } : null);
+    const swSide = it => (S.swipe.id !== it.ID ? "" : S.swipe.dx > 0 ? (S.swipe.dx > 80 ? "r go" : "r") : S.swipe.dx < 0 ? (S.swipe.dx < -80 ? "l go" : "l") : "");
     function clearDone() {
       const n = S.items.filter(i => i["済"]).length;
       if (!n) { toast("買ったものはありません"); return; }
@@ -1095,7 +1124,7 @@ const App = {
     SL.ready(); SL.height();
     return { S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, storeGroups, nearStores,
       taxRate, calcTotal, storeName, calMonth, calShift, calCells, calList, dayLabel, removeHist, openHist, saveHist, histPrice, pickGenre, memOf, onDial, cands, onName, pickCand, MAYBE, maybeGroups, searchAddr, pickAddr, prio, cyclePrio, top2, PRIO_KEY, prioStore, UNIT_LIST, LETTERS, cmpResult, unitInfo, perText, addCmp, clearCmp, isCount, fmtPer, recInfo, priceBook, priceNames, rowHint, openSave, savePrice, removePrice, groupIds, openRecStore, setRecStore, recDetail, num, normName, genreFor, cmpCands, cmpFocus, cmpBlur, cmpName, pickCmpName, cancelBlur, saveBlur, compareFromRec, addRecToCmp, cmpLabel, cycleTax, taxLabel, taxCalc, iconKey, CAT_ICON,
-      logout, addItem, toggle, removeItem, clearDone, setStoreMode, findHere, addLine, clearLines,
+      logout, addItem, toggle, removeItem, clearDone, doUndo, swStart, swMove, swEnd, swStyle, swSide, setStoreMode, findHere, addLine, clearLines,
       askAI, menuAdd, tidyApply, tidyCount, rvMonths, rvOf, openReview, thisMonth,
       editStore, useHere, clearPin, saveStore, editBranch, saveBranch, deleteBranch, backToStore, draftBranches, branchesOf, branchLabel, addSuggest, dismissSuggest, hasPos, storeOf, meters, deleteStore, editGenres, gMove, gAdd, gSave, go, keep, toKakeibo };
   },
@@ -1124,7 +1153,7 @@ const App = {
       <button class="chip" :class="{ on: !S.storeId }" @click="S.storeId = ''; keep()">未定</button>
       <button v-for="s in sortedStores" :key="s.ID" class="chip" :class="{ on: S.storeId === s.ID }" @click="S.storeId = s.ID; keep()">{{ s['店名'] }}</button>
     </div>
-    <button class="big" @click="addItem">{{ S.genre || 'その他' }} に追加する</button>
+    <div class="small muted addhint">下で ジャンルを えらんで「追加」</div>
     <template v-if="recent.length">
       <div class="sec">最近入れたもの</div>
       <div class="list">
@@ -1147,16 +1176,17 @@ const App = {
       <div v-if="g === PRIO_KEY" class="day prio"><span class="bic" v-html="svg('star')"></span>優先<b>{{ list.length }}件</b></div>
       <div v-else class="day"><span class="bic" v-html="gIcon(g)"></span>{{ g }}<b>{{ list.length }}件</b></div>
       <div class="list" :class="{ priolist: g === PRIO_KEY }">
-        <div v-for="it in list" :key="it.ID" class="item" :class="{ done: it['済'] }" style="grid-template-columns:34px 1fr auto auto">
+        <div v-for="it in list" :key="it.ID" class="swr" :class="swSide(it)"><span class="swb r">{{ it['済'] ? '↩ もどす' : '✓ 買った' }}</span><span class="swb l">消す 🗑</span>
+        <div class="item" :class="{ done: it['済'] }" style="grid-template-columns:34px 1fr auto auto" :style="swStyle(it)" @touchstart.passive="swStart($event, it)" @touchmove="swMove" @touchend="swEnd" @touchcancel="swEnd">
           <button class="mark" @click="toggle(it)" :aria-label="it['済'] ? 'もどす' : '買った'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
           <button class="t" style="text-align:left" @click="toggle(it)"><b>{{ it['品名'] }}</b><span>{{ g === PRIO_KEY ? it['ジャンル'] + '・' : '' }}{{ storeName(it['店舗ID']) }}{{ it['メモ'] ? '・' + it['メモ'] : '' }}</span></button>
           <button class="star" :class="'p' + prio(it)" @click="cyclePrio(it)" :aria-label="'優先：' + ['ふつう','優先','最優先'][prio(it)]"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" :fill="prio(it) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><i v-if="prio(it) === 2">2</i></button>
           <button class="del" @click="removeItem(it)" aria-label="消す">✕</button>
-        </div>
+        </div></div>
       </div>
     </template>
     <button class="btn" style="margin-top:16px" @click="clearDone">買ったものを一覧から消す</button>
-    <div class="small muted" style="margin:8px 4px 0">行を押すと「買った」になります（もう一度押すと、もどります）</div>
+    <div class="small muted" style="margin:8px 4px 0">行を押す・右へ すべらせると「買った」（もう一度で もどる）。左へ すべらせると 消えます（すぐ 元に もどせます）</div>
   </template>
 
   <!-- ===== 店舗別 ===== -->
@@ -1591,7 +1621,7 @@ const App = {
 
 <div v-if="S.saving" class="sync">{{ S.offline ? '📴 この 端末に 保存（' + S.saving + '件・つながったら 送ります）' : '保存中…' }}</div>
 </template>
-<div class="toast" :class="{ show: S.toastOn }">{{ S.toast }}</div>
+<div class="toast" :class="{ show: S.toastOn, undo: S.undo }">{{ S.toast }}<button v-if="S.undo" class="undo" @click="doUndo">元に もどす</button></div>
 `,
 };
 createApp(App).mount("#app");
