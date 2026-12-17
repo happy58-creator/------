@@ -124,7 +124,7 @@ async function logout() {
       <h1><Icon n="sliders" />{{ heroText.title }}</h1>
     </div>
 
-    <div v-else-if="me" class="box settings">
+    <div v-if="me && tab === 'settings'" class="box settings">
       <div class="who">
         <span class="avatar" :style="{ background: avatarColor(me.id, me.color) }"><Icon :n="me.icon" /></span>
         <div>
