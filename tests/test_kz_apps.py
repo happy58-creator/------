@@ -180,3 +180,21 @@ def test_history_summary(kid):
     assert r["days"][today] == [4, 3]                                     # ぜんぶ 4回・べんきょう 3回
     v = ask(c, "history", {"type": "load", "sheet": "計算", "nonce": "n2"})["args"]["reply"]
     assert v["view"]["score"] == "点数" and all(x["名前"] == "たろう" for x in v["rows"])
+
+
+def test_history_old_dates(kid):
+    """引っこし前（スプレッドシート）の 記録の 日時「2026/10/12 9:05:00」「10/14/2026」なども、ふつうの 形で 読む"""
+    import history
+    import sqlstore
+    c = kid["c"]
+    cols = history.BASE_COLUMNS + history.SHEETS["計算"]
+    sqlstore.insert("計算", cols, [{"日時": "2026/10/12 9:05:00", "名前": "たろう", "点数": 80},
+                                   {"日時": "10/14/2026 18:00:00", "名前": "たろう", "点数": 70},
+                                   {"日時": "2026-12-01 07:00:00", "名前": "たろう", "点数": 90}])
+    assert history.norm_datetime("2026年10月3日 8:01") == "2026-10-03 08:01:00"
+    assert history.norm_datetime(46307.5) == "2026-10-12 12:00:00"
+    ask(c, "history", None)
+    v = ask(c, "history", {"type": "load", "sheet": "計算", "nonce": "d1"})["args"]["reply"]
+    assert [r["日時"] for r in v["rows"]] == ["2026-10-12 09:05:00", "2026-10-14 18:00:00", "2026-12-01 07:00:00"]
+    r = ask(c, "history", {"type": "summary", "name": "", "nonce": "d2"})["args"]["reply"]["summary"]
+    assert {x["sheet"]: x["count"] for x in r["items"]}["計算"] == 3

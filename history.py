@@ -1,5 +1,6 @@
 """成績の履歴を Google スプレッドシートに保存する（未設定なら手元の CSV に保存）。"""
 import csv
+import re
 import time
 from pathlib import Path
 
@@ -130,8 +131,39 @@ def log_once(sheet, token, **fields):
     return log_result(sheet, **fields)
 
 
+_DT_YMD = re.compile(r"^\s*(\d{4})[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?")
+_DT_MDY = re.compile(r"^\s*(\d{1,2})/(\d{1,2})/(\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?")
+
+
+def norm_datetime(v):
+    """日時を「2026-10-12 09:05:00」の 形に そろえる。
+    スプレッドシートの ころの 記録は、シートが 日付に 変えて しまって いた ため「2026/10/12 9:05:00」や「10/12/2026」、
+    日付の 数（45000.5 の ような 数）で 入って いる ことが ある（MySQL への 引っこしで その まま うつった）"""
+    if isinstance(v, (int, float)) and 20000 < v < 80000:               # スプレッドシートの 日付の 数（1899-12-30 から の 日数）
+        from datetime import datetime, timedelta
+        return (datetime(1899, 12, 30) + timedelta(days=float(v))).strftime("%Y-%m-%d %H:%M:%S")
+    t = str(v or "")
+    m = _DT_YMD.match(t)
+    if m:
+        y, mo, d, hh, mm, ss = m.groups()
+    else:
+        m = _DT_MDY.match(t)
+        if not m:
+            return t
+        mo, d, y, hh, mm, ss = m.groups()
+    return f"{y}-{int(mo):02d}-{int(d):02d} {int(hh or 0):02d}:{mm or '00'}:{ss or '00'}"
+
+
 def read_history(sheet):
-    """履歴を行のリスト（見出し付きの dict）で返す。"""
+    """履歴を行のリスト（見出し付きの dict）で返す。日時は「2026-10-12 09:05:00」の 形に そろえる。"""
+    rows = _read_raw(sheet)
+    for r in rows:
+        if "日時" in r:
+            r["日時"] = norm_datetime(r["日時"])
+    return rows
+
+
+def _read_raw(sheet):
     if sqlstore.enabled():
         try:
             return sqlstore.records(sheet, BASE_COLUMNS + SHEETS[sheet])     # 数字は 数に（スプレッドシートの ときと 同じ）
