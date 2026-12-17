@@ -31,6 +31,24 @@ input,select{font:inherit;color:inherit}
 .inc{color:var(--blue)} .exp{color:var(--red)}
 /* メニューのタイル（すべて同じ大きさ） */
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+.tiles.sm{grid-template-columns:repeat(3,1fr);gap:8px}.tiles.sm .tile{height:84px;font-size:13px;gap:6px}.tiles.sm .tile .ic{width:26px;height:26px}
+.hbud{display:block;width:100%;text-align:left;margin-top:var(--gap)}
+.hbud.none{display:flex;flex-direction:column;gap:4px}.hbud.none span{font-size:13px;color:var(--sub)}
+.hb-top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}.hb-top b{font-size:15px}
+.hb-top span{font-size:13px;color:var(--sub);font-weight:700}.hb-top em{font-style:normal;font-size:20px;font-weight:900;color:var(--ink)}
+.hb-top .exp{color:var(--red)}
+.hbud .bar{height:10px;border-radius:99px;background:#f1f2f5;overflow:hidden}.hbud .bar i{display:block;height:100%;border-radius:99px}
+.hb-sub{display:flex;justify-content:space-between;font-size:12px;color:var(--sub);margin:5px 0 10px}
+.hb-cats{display:grid;gap:7px}
+.hb-c{display:grid;grid-template-columns:24px 64px 1fr 40px;align-items:center;gap:6px;font-size:13px}
+.hb-c .bic svg{width:20px;height:20px}.hb-c .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hb-c .bar{height:7px}
+.hb-c .v{text-align:right;font-weight:800;font-size:12px}.hb-c .v.exp{color:var(--red)}
+.quick{display:flex;align-items:center;gap:6px;overflow-x:auto;margin:2px 0 8px;padding:2px;scrollbar-width:none}
+.quick::-webkit-scrollbar{display:none}
+.quick>span{flex:none;font-size:12px;color:var(--sub);font-weight:700}
+.qk{flex:none;display:inline-flex;align-items:center;gap:4px;min-height:38px;padding:0 12px 0 8px;border-radius:999px;background:#fff;border:1.5px solid #f0d3de;font-size:13px;font-weight:700;color:#8a5468}
+.qk .ic{width:20px;height:20px}.qk i{font-style:normal;font-size:11px;background:#eef2ff;color:#4a5bd0;border-radius:6px;padding:1px 5px}
+.qk.on{border-color:var(--pink);background:#fff4f8}
 .tile.wide{grid-column:1/-1;height:64px;flex-direction:row;gap:10px}
 .tile{height:104px;border-radius:var(--r);color:#b24d72;background:linear-gradient(160deg,#fde7ee,#f8d3df);border:1px solid #f4c4d4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;
   box-shadow:0 4px 12px rgba(220,120,150,.15);font-weight:800;font-size:16px;transition:transform .08s}
@@ -630,11 +648,47 @@ function groupByDay(rs, del) {
 
 // ===== 画面 =====
 const V = {};
-V.home = () => `<div class="title">家計簿</div>
+// メニュー（ホーム）：今月の 合計・予算の のこり・さいきんの 記録・ほかの 画面（下の タブに ない もの）
+const MORE_TILES = TILES.filter(([, v]) => !FOOT.some(f => f[1] === v));
+function budgetHome() {
+  const have = {}; D.budgets.forEach(b => have[b["カテゴリ"]] = int(b["予算"]));
+  const hid = budHidden(), m = ymOf(today()), used = Object.fromEntries(byCat(inMonth(m)));
+  const list = cats(EXP).filter(c => !hid.has(c["名前"]) && have[c["名前"]] > 0);
+  if (!list.length) return `<button class="card hbud none" data-go="budget"><b>予算</b><span>予算を 決めると、ここに 今月の のこりが 出ます ›</span></button>`;
+  let tb = 0, tu = 0; list.forEach(c => { tb += have[c["名前"]]; tu += used[c["名前"]] || 0; });
+  const bar = (u, b) => { const r = b > 0 ? u / b : 0, col = u > b ? "var(--red)" : r > .8 ? "var(--orange)" : "var(--green)"; return `<div class="bar"><i style="width:${Math.min(100, r * 100)}%;background:${col}"></i></div>`; };
+  const day = new Date().getDate(), dim = lastDay(new Date().getFullYear(), new Date().getMonth()), left = tb - tu;
+  const top = list.map(c => ({ c, u: used[c["名前"]] || 0, b: have[c["名前"]] })).sort((a, b) => b.u / b.b - a.u / a.b).slice(0, 3);
+  return `<button class="card hbud" data-go="budget">
+    <div class="hb-top"><b>今月の 予算</b><span class="${left < 0 ? "exp" : ""}">${left < 0 ? `${yen(-left)} オーバー` : `のこり <em>${yen(left)}</em>`}</span></div>
+    ${bar(tu, tb)}<div class="hb-sub"><span>${yen(tu)} / ${yen(tb)}</span><span>${left > 0 ? `のこり${dim - day + 1}日：1日 ${yen(Math.floor(left / (dim - day + 1)))} まで` : ""}</span></div>
+    <div class="hb-cats">${top.map(x => `<div class="hb-c"><span class="bic">${svgIcon(iconKey(x.c))}</span><span class="nm">${esc(x.c["名前"])}</span>${bar(x.u, x.b)}<span class="v ${x.u > x.b ? "exp" : ""}">${Math.round(x.u / x.b * 100)}%</span></div>`).join("")}</div>
+  </button>`;
+}
+V.home = () => {
+  const recent = [...D.records].sort((a, b) => (b["日付"] + b["登録日時"]).localeCompare(a["日付"] + a["登録日時"])).slice(0, 5);
+  return `<div class="title">家計簿</div>
   <div class="small muted" style="margin:0 4px 6px">今月（${+ymOf(today()).slice(5)}月）</div>
   ${sumBox(totals(inMonth(ymOf(today()))))}
-  <div class="tiles">${TILES.map(([l, v]) => `<button class="tile" data-go="${v}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${TILE_ICON[v]}</svg>${l}</button>`).join("")}
+  ${budgetHome()}
+  <div class="sec">さいきんの 記録${D.records.length ? `<button class="link" data-go="list">ぜんぶ見る ›</button>` : ""}</div>
+  ${recent.length ? `<div class="list">${recent.map(r => recItem(r, false)).join("")}</div>` : `<div class="empty">まだ 記録が ありません。下の「入力」から 入れてね</div>`}
+  <div class="sec">ほかの 画面</div>
+  <div class="tiles sm">${MORE_TILES.map(([l, v]) => `<button class="tile" data-go="${v}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${TILE_ICON[v]}</svg>${l}</button>`).join("")}
   ${D.shopping ? `<button class="tile" data-a="toshop"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${CAT_ICON.cart}</svg>買い物リスト</button>` : ""}</div>`;
+};
+
+// よく 使う 組み合わせ（さいきん 90日の 支出：カテゴリ＋支払い方法の 多い 順に 4つ）。押すと カテゴリと 支払いが 決まる
+function quickCombos() {
+  const since = addDays(today(), -90), n = {};
+  for (const r of D.records) {
+    if (r["種類"] !== EXP || r["日付"] < since || !r["カテゴリ"]) continue;
+    const k = r["カテゴリ"] + "|" + payOf(r);
+    n[k] = (n[k] || 0) + 1;
+  }
+  const ok = new Set(cats(EXP).map(c => c["名前"]));
+  return Object.entries(n).filter(([k, c]) => c >= 2 && ok.has(k.split("|")[0])).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k]) => k.split("|"));
+}
 
 V.input = () => {
   const isS = S.kind === "単品";
@@ -651,6 +705,7 @@ V.input = () => {
     <div class="field"><label>メモ</label><input data-b="memo" value="${esc(S.memo)}" placeholder="未入力" maxlength="60"></div>
     <div class="field"><label>${S.kind}</label><div class="amount"><input data-b="amount" inputmode="numeric" pattern="[0-9]*" value="${esc(S.amount)}" placeholder="0">円${isE ? `<button class="paybtn ${S.pay === CARD ? "is-card" : S.pay === FURI ? "is-furi" : ""}" data-a="paym">${S.pay}</button>` : ""}</div></div>
   </div>
+  ${isE ? (q => q.length ? `<div class="quick"><span>よく使う</span>${q.map(([c, p]) => `<button class="qk ${S.cat[EXP] === c && S.pay === p ? "on" : ""}" data-a="quick" data-v="${esc(c + "|" + p)}">${svgIcon(iconKey(cats(EXP).find(x => x["名前"] === c) || { 名前: c }), "ic")}${esc(c)}${p !== CASH ? `<i>${esc(p)}</i>` : ""}</button>`).join("")}</div>` : "")(quickCombos()) : ""}
   <button class="big ${isE ? "pink" : "blue"}" data-a="submit" style="margin-top:4px">${S.kind}を入力する</button>
   <div class="sec">カテゴリー<button class="link" data-go="cats">編集・追加 ›</button></div>
   <div class="cats">${list.map(c => `<button class="cat ${c["名前"] === S.cat[S.kind] ? "on" : ""}" data-a="cat" data-v="${esc(c["名前"])}">${svgIcon(iconKey(c), "ic")}<span>${esc(c["名前"])}</span></button>`).join("")}
@@ -1052,7 +1107,11 @@ function saveBudInputs() { if (S.budDraft) appEl.querySelectorAll("[data-bud]").
 // ===== 操作 =====
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]");
-  if (g) { go(g.dataset.go); return; }
+  if (g) {
+    go(g.dataset.go);
+    if (g.dataset.go === "input" && S.kind !== "単品" && !S.amount) { const a = appEl.querySelector('[data-b="amount"]'); if (a) a.focus(); }   // 金額から すぐ 打てる
+    return;
+  }
   const b = e.target.closest("[data-a]");
   if (!b) { if (e.target.id === "modal") closeModal(); return; }
   const a = b.dataset.a, v = b.dataset.v;
@@ -1066,6 +1125,7 @@ document.addEventListener("click", e => {
     case "dprev": S.date = addDays(S.date, -1); render(true); break;
     case "dnext": S.date = addDays(S.date, 1); render(true); break;
     case "cat": S.cat[S.kind] = v; render(true); break;
+    case "quick": { const [c, p] = v.split("|"); S.cat[EXP] = c; S.pay = p; render(true); const a = appEl.querySelector('[data-b="amount"]'); if (a && !S.amount) a.focus(); break; }
     case "submit": {
       const amt = int(S.amount);
       if (amt <= 0) { toast("金額を入れてください"); appEl.querySelector('[data-b="amount"]').focus(); return; }
