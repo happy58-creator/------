@@ -165,7 +165,7 @@ def handle(v):
         data = voice_store.load(key)
         if not data:
             return {"error": "この録音は もう残っていないよ（新しい10回と、鍵をかけた回だけ残ります）"}
-        if not admin and data["name"] != me:
+        if not admin and not kzctx.same_name(data["name"], me):
             return {"error": "この録音は 聞けないよ"}
         if t == "voice":
             return {"key": key, **data}

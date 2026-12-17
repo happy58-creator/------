@@ -81,7 +81,7 @@ def save(key, name, texts, clips):
     if any(m[1] == key for m in metas):
         return True
     # この人の 鍵なしの回：新しい回を入れたあとで KEEP 回に収まるように、古い方から消す
-    mine = sorted([m for m in metas if m[2] == name and not m[4]], key=lambda m: m[3])
+    mine = sorted([m for m in metas if _same(m[2], name) and not m[4]], key=lambda m: m[3])
     drop = mine[: max(0, len(mine) - (KEEP - 1))]
     if ws is None:
         gone = {m[1] for m in drop}
@@ -94,10 +94,16 @@ def save(key, name, texts, clips):
 
 
 # ---------------------------------------------------------------- 読む・鍵
+def _same(a, b):
+    """同じ 人の 名前か（すき間・全角半角の ちがいは 同じ。kzctx.same_name）"""
+    import kzctx
+    return kzctx.same_name(a, b)
+
+
 def keys_of(name=None):
     """{キー: 鍵か}（name を渡すと、その人の分だけ）"""
     try:
-        return {m[1]: bool(m[4]) for m in _metas(_ws()) if name is None or m[2] == name}
+        return {m[1]: bool(m[4]) for m in _metas(_ws()) if name is None or _same(m[2], name)}
     except Exception:
         return {}
 

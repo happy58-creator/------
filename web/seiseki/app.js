@@ -97,7 +97,9 @@ createApp({
     }
     const cur = computed(() => S.data[S.sheet] || null);
     const V = computed(() => (cur.value || {}).view || {});
-    const mine = computed(() => ((cur.value || {}).rows || []).filter(r => !who.value || String(r["名前"]) === who.value)
+    // 名前は すき間・全角半角の ちがいを 同じ 人と みる（サーバーの kzctx.name_key と 同じ きまり）
+    const nameKey = s => String(s ?? "").normalize("NFKC").replace(/\s+/g, "").toLowerCase();
+    const mine = computed(() => ((cur.value || {}).rows || []).filter(r => !who.value || nameKey(r["名前"]) === nameKey(who.value))
       .sort((a, b) => String(a["日時"]).localeCompare(String(b["日時"])) || a._i - b._i));          // 古い 順（表示は 新しい 順に する）
     const fcol = computed(() => (V.value.labels || [])[0] || "");
     const filters = computed(() => {
