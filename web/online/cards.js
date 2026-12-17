@@ -37,8 +37,10 @@
 
   // ロボの 手番：decide(st) → { d, save? } か null（null なら 何も しない）
   function useCpu(props, st, decide, wait = [900, 1700]) {
-    const isCpu = name => (props.room.players.find(p => p.name === name) || {}).cpu;
-    const driver = computed(() => (props.room.players.find(p => !p.cpu && p.on) || {}).name);
+    // ロボ：ロボの 席と、はなれて 30秒 たった 人の 席（代打。p.sub は app.js が つける）
+    const isCpu = name => { const p = props.room.players.find(x => x.name === name) || {}; return !!(p.cpu || p.sub); };
+    // 代わりに 指す 人：いま いる（はなれて いない）人の いちばん 前
+    const driver = computed(() => (props.room.players.find(p => !p.cpu && p.on && !p.away) || {}).name);
     let cpuPly = -1;
     const timer = setInterval(() => {
       const s = st.value;

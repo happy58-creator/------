@@ -104,7 +104,11 @@
   window.postMessage = function (msg, ...rest) {
     if (msg && msg.isKzMessage) {
       if (msg.type === "kz:ready") {
-        if (RT && window.KZRT && !rt) rt = KZRT.connect("kyouzai", () => refreshSoon());
+        if (RT && window.KZRT && !rt) rt = KZRT.connect("kyouzai", (m) => {
+          // 部屋に だれが つながって いるか・切れた ことは 画面に わたす（読みなおさない）
+          if (m.presence || m.disconnected) { window.dispatchEvent(new CustomEvent("kz:presence", { detail: m.disconnected ? null : { topic: m.ev, names: m.presence } })); return; }
+          refreshSoon();
+        });
         call("GET").then(show).catch((e) => { if (e.message !== "login") notice("よみこめなかったよ。ページを ひらきなおしてね"); });
         poll();
       }

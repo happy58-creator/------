@@ -1,6 +1,7 @@
 /* オンライン対戦の 画面（ロビー・部屋・結果）。ゲームの 中身は games.js。サーバーとの やりとりは online.py
    Python から：me・room（入っている 部屋。なければ null）・lobby（ロビーの 中身）・online（いま いる 人）・games・stamps・err
-   Python へ：{ op, room, ... , nonce }（op：create・join・leave・open・lobby・start・rematch・move・secret・end・resign・offer・answer・invite・stamp） */
+   Python へ：{ op, room, ... , nonce }（op：create・join・leave・open・lobby・start・rematch・move・secret・end・resign・offer・answer・invite・stamp・watch・unwatch・live）
+   常時接続：部屋に いま つながって いる 人（kz:presence）で「はなれた 人」を すぐ 出す。はなれて 30秒 たつと ロボが 代打（ゲームの 部品が 指す） */
 (function () {
   "use strict";
   const { createApp, reactive, computed, watch, ref } = Vue;
@@ -10,7 +11,8 @@
   const app = createApp({
     setup() {
       const S = reactive({ me: "", room: null, lobby: null, online: [], meta: {}, stamps: [], err: "", busy: false,
-                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null, wstep: {} });
+                           pick: "", opts: {}, max: 0, code: "", confirm: null, toast: "", inviteOpen: false, sentEnd: {}, full: false, small: {}, order: null, wstep: {},
+                           rtOn: false, present: new Set(), tick: 0 });
       // サーバーへ 送る：つづけて 送ると 前の 値が 上書きされて 消えることが あるので、
       // 1つずつ 順番に（前の 返事＝画面の 更新が 来てから つぎ。来なくても 2.5秒で つぎ）
       const SQ = []; let inflight = 0, lastSent = 0;
@@ -21,7 +23,7 @@
         S.busy = true; KZ.setValue({ ...v, nonce: uid() }); setTimeout(() => { S.busy = false; }, 4000);
       }
       function send(v) {
-        if (v.op === "live") { const j = SQ.findIndex(x => x.op === "live" && x.room === v.room); if (j >= 0) { SQ[j] = v; return; } }   // 指の 位置などは 新しい ほうだけ
+        if (v.op === "live") { const j = SQ.findIndex(x => x.op === "live" && x.room === v.room); if (j >= 0) { SQ[j] = { ...SQ[j], ...v }; return; } }   // 指の 位置などは 新しい ほうだけ（ほかの 合図は まとめる）
         SQ.push(v); pump();
       }
       setInterval(pump, 400);
@@ -43,9 +45,44 @@
         };
         if (ask) S.confirm = { msg: ask, go, y: visibleMid() }; else go();
       }
+      // ---- はなれた 人：常時接続が あれば その 部屋に つながって いない 人、なければ 20秒 見に こない 人 ----
+      // p.away（はなれて いる）・p.awaySec（何秒 前から）・p.sub（ロボが 代打して よい：30秒）
+      const awaySince = {};
+      function annotate() {
+        const r = S.room; if (!r) return;
+        const now = Date.now();
+        for (const p of r.players) {
+          if (p.cpu || p.name === S.me) { p.away = false; p.awaySec = 0; p.sub = false; continue; }
+          const away = S.rtOn ? !S.present.has(p.name) : !p.on;
+          if (away) awaySince[p.name] = awaySince[p.name] || now; else delete awaySince[p.name];
+          p.away = away; p.awaySec = away ? Math.floor((now - awaySince[p.name]) / 1000) : 0;
+          p.sub = away && p.awaySec >= 30 && r.status === "play" && !!(S.meta[r.game] && S.meta[r.game].cpu);
+        }
+      }
+      window.addEventListener("kz:presence", (e) => {
+        const d = e.detail;
+        if (!d) { S.rtOn = false; annotate(); return; }                       // 常時接続が 切れた：見に くる 形に もどる
+        if (!S.room || d.topic !== "online:room:" + S.room.id) return;
+        S.present = new Set(d.names || []); S.rtOn = true; annotate();
+      });
+      setInterval(() => { annotate(); S.tick++; }, 1000);
+      // 招待が とどいたら 知らせる（ロビーに いる とき）
+      let knownInv = null;
+      watch(() => S.lobby && S.lobby.invites.map(r => r.id).join(","), (v) => {
+        const ids = v ? v.split(",").filter(Boolean) : [];
+        if (knownInv && ids.some(id => !knownInv.includes(id))) {
+          const r = S.lobby.invites.find(x => !knownInv.includes(x.id));
+          toast(`📨 ${r.host} さんから 招待が とどいたよ！`);
+          if (window.SFX) window.SFX.play("pikon");
+          try { navigator.vibrate && navigator.vibrate(120); } catch (e) { /* */ }
+        }
+        knownInv = ids;
+      });
       KZ.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
         S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
+        if (!S.room) { S.rtOn = false; S.present = new Set(); }
+        annotate();
         inflight = 0; setTimeout(pump, 80);
         if (S.full) cover();                       // 読み直しで iframe の 形が もどされても、かぶせ直す
       });
@@ -100,6 +137,7 @@
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
       // 部屋を 出る：ゲームが おわって いれば そのまま 出る（負けの 注意は 出さない）
       const leave = () => {
+        if (S.room.watching) { act("unwatch", {}); return; }
         const r = S.room, over = r.status === "end" || !!(st.value && st.value.over);
         if (r.status === "wait" || over) { act("leave", {}, over ? "部屋を 出て ロビーに もどりますか？（ゲームは もう おわって います）" : "部屋を 出て ロビーに もどりますか？"); return; }
         const cpu = S.meta[r.game] && S.meta[r.game].cpu;
@@ -206,6 +244,9 @@
       }
       function toast(t) { S.toast = t; setTimeout(() => { if (S.toast === t) S.toast = ""; }, 2500); }
       const invitable = computed(() => S.room ? S.online.filter(n => !S.room.players.some(p => p.name === n)) : []);
+      // 前に いっしょに あそんだ 人（まだ 部屋に いない・招待して いない 人）
+      const mates = computed(() => S.room && S.lobby ? (S.lobby.mates || []).filter(n => !S.room.players.some(p => p.name === n) && !(S.room.invited || []).includes(n)) : []);
+      const inviteMates = () => { if (mates.value.length) { act("invite", { names: [...mates.value] }); toast(`${mates.value.length}人に 招待を 送りました`); } };
       const resultText = computed(() => {
         const r = S.room && S.room.result; if (!r) return "";
         if (r.draw) return "引き分け";
@@ -213,7 +254,7 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
 
-      return { twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
     },
     template: `
     <div class="wrap">
@@ -258,25 +299,35 @@
           </template>
           <div class="muted small" v-if="S.online.length">いま オンライン：{{ S.online.join('・') }}</div>
         </div>
+        <div v-if="S.lobby && S.lobby.watch && S.lobby.watch.length" class="card">
+          <div class="h3">👀 観戦できる 部屋</div>
+          <button v-for="r in S.lobby.watch" :key="'w' + r.id" class="row" @click="send({ op: 'watch', room: r.id })">
+            <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.players.join('・') }}・たいせん中{{ r.watchers ? '・👀 ' + r.watchers + '人が 見ています' : '' }}</small></span><span class="go">見る ›</span></button>
+        </div>
       </template>
 
       <!-- ===== 部屋 ===== -->
       <template v-else>
         <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button>
-          <button class="leavebtn" @click="leave">🚪 部屋を出る</button><button v-if="S.room.game !== 'life'" class="sndbtn" :title="snd ? '効果音を けす' : '効果音を ならす'" @click="toggleSnd">{{ snd ? '🔊' : '🔇' }}</button><b>{{ gname(S.room.game) }}</b>
+          <button class="leavebtn" @click="leave">{{ S.room.watching ? '👀 観戦を やめる' : '🚪 部屋を出る' }}</button><button v-if="S.room.game !== 'life'" class="sndbtn" :title="snd ? '効果音を けす' : '効果音を ならす'" @click="toggleSnd">{{ snd ? '🔊' : '🔇' }}</button><b>{{ gname(S.room.game) }}</b>
           <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button>
           <button v-if="isBig && S.full" class="fsbtn" @click="shrink" title="小さく もどす">✕</button>
           <button v-else-if="isBig && S.room.status !== 'wait'" class="fsbtn" @click="enterFull" title="画面いっぱいに">⛶</button></div>
         <div class="players">
-          <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me, cpu: p.cpu }"><i v-if="!p.cpu" :class="p.on ? 'on' : 'off'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em><small v-if="p.cpu && !p.name.startsWith('🤖')">（ロボが 代わりに）</small></span>
+          <span v-for="p in S.room.players" :key="p.name" class="pl" :class="{ me: p.name === S.me, cpu: p.cpu, away: p.away }"><i v-if="!p.cpu" :class="p.away ? 'off' : 'on'"></i>{{ p.name }}<em v-if="p.name === S.room.host">👑</em><small v-if="p.cpu && !p.name.startsWith('🤖')">（ロボが 代わりに）</small><small v-else-if="p.sub" class="awaytag">🤖 代打中</small><small v-else-if="p.away" class="awaytag">📶 はなれています</small></span>
           <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
+          <span v-if="S.room.watching" class="pl watchme">👀 観戦中（スタンプと 応援が できるよ）</span>
+          <span v-else-if="S.room.watchers && S.room.watchers.length" class="pl inv">👀 {{ S.room.watchers.join('・') }}</span>
         </div>
 
         <div v-if="S.room.status === 'wait'" class="card waitbox" :class="{ compact: twoStep }">
           <div class="big">{{ S.room.players.length }} / {{ S.room.max }} 人</div>
           <div class="muted">{{ optText(S.room) }}</div>
           <p class="small">相手に 部屋番号 <b>{{ S.room.id }}</b> を 伝えるか、招待リンクを 送ってね。</p>
+          <div v-if="S.room.watching" class="note">👀 観戦中です。ゲームが はじまるのを 待っています…</div>
+          <template v-else>
           <div class="btns"><button class="btn" @click="copyLink">招待リンクを コピー</button><button class="btn" @click="S.inviteOpen = !S.inviteOpen">オンラインの 人を 招待</button></div>
+          <div v-if="mates.length" class="mates"><small class="muted">前に いっしょに あそんだ 人：{{ mates.join('・') }}</small><button class="btn" @click="inviteMates">📨 まとめて 招待</button></div>
           <div v-if="S.inviteOpen" class="chips">
             <span v-if="!invitable.length" class="muted small">いま オンラインの 人は いません（このページを 開いている 人が 出ます）</span>
             <button v-for="n in invitable" :key="n" class="chip" @click="act('invite', { name: n }); S.inviteOpen = false">{{ n }}</button></div>
@@ -303,6 +354,7 @@
           <button v-else-if="isHost" class="btn pri wide" :disabled="!canStart || S.busy" @click="begin('start')">{{ canStart ? 'はじめる' : 'あと ' + (S.room.min - S.room.players.length) + '人 待っています' }}</button>
           <div v-else class="note">{{ S.room.host }} さんが はじめるのを 待っています…</div>
           </template>
+          </template>
         </div>
 
         <div v-else class="card game">
@@ -314,6 +366,7 @@
           <div class="res-h">{{ resultText }}</div>
           <div class="small">{{ S.room.result && S.room.result.text }}</div>
           <template v-if="S.order && (S.order.op === 'rematch' || S.order.op === 'nextphase')"><div class="sheet order inl">         <p class="oh">回る 順番を きめてね</p>         <small class="muted">いちばん 上の 人から スタート。自分の つぎの 人から カードを 引くよ</small>         <ol class="olist"><li v-for="(n, i) in S.order.list" :key="n"><span class="on">{{ i + 1 }}</span><b>{{ n }}</b><em v-if="i === 0">さいしょ</em>           <button class="ob" :disabled="i === 0" @click="orderMove(i, -1)">▲</button><button class="ob" :disabled="i === S.order.list.length - 1" @click="orderMove(i, 1)">▼</button></li></ol>         <div class="btns"><button class="btn" @click="orderRandom">🎲 ランダム</button><button class="btn" @click="orderRotate">↻ 1人 ずらす</button>           <button v-if="S.order.loser" class="btn" @click="orderFrom(S.order.loser)">🃏 ババの {{ S.order.loser }} から</button></div>         <div class="btns"><button class="btn" @click="S.order = null">やめる</button><button class="btn pri" :disabled="S.busy" @click="orderGo">この 順番で はじめる</button></div></div></template>
+          <div v-else-if="S.room.watching" class="btns"><button class="btn" @click="act('unwatch', {})">👀 観戦を やめて ロビーへ</button></div>
           <div v-else class="btns"><button v-if="G && G.nextPhase && G.nextPhase(S.room)" class="btn pri" :disabled="S.busy" @click="begin('nextphase')">▶ {{ G.nextPhase(S.room) }}</button><button class="btn" :class="{ pri: !(G && G.nextPhase && G.nextPhase(S.room)) }" :disabled="S.busy" @click="begin('rematch')">もう一回</button><button class="btn" :disabled="S.busy" @click="act('leave', {})">🚪 部屋を出て ロビーへ</button></div>
         </div>
 

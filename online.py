@@ -11,6 +11,8 @@
 - 新しい ゲームを 足すときは、GAMES に 1行 足して、web/online/games.js に ルールと 画面を 足す
 - live：指の 位置・待った など、すぐ 消えて よい ものは メモリだけ（スプレッドシートには 書かない）
 - cpu：ロボは 部屋に いる 人の 画面が 代わりに 指す（as に ロボの 名前を 入れて move）。対戦中に 抜けた 人の 席も ロボが 引きつぐ
+- 観戦（watch）：部屋の 外の 人が 見るだけで 入る（スタンプ・応援だけ できる）
+- 代打：はなれた 人（TAKEOVER_SEC 見に こない）の 番は、部屋に いる 人の 画面が ロボとして 代わりに 指せる（as）
 - ゲスト（お試しの 名前）は 参加できない。ログインした 人どうしだけ"""
 import json
 import random
@@ -42,9 +44,12 @@ CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖�
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
+TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番は、ロボが 代わりに 指して よい（画面は 30秒 待ってから）
+FREE_MOVES = ("reply", "bid", "qans")    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
+LIVE_KEYS = {"think": str, "look": int, "spin": int, "cheer": int}       # すぐ 消えて よい 合図（考え中・見ている カード・ルーレット・応援）
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 # ロビーの 一覧（部屋・招待・だれが いるか）が 変わる 操作。ほかの 操作（手・スタンプなど）は その 部屋の 中だけ
-LOBBY_OPS = {"create", "join", "leave", "start", "end", "resign", "rematch", "cpu", "invite", "loose"}
+LOBBY_OPS = {"create", "join", "leave", "start", "end", "resign", "rematch", "cpu", "invite", "loose", "watch", "unwatch", "nextphase"}
 STAMPS = ["👍", "😆", "😮", "😭", "🔥", "🙏", "🎉", "🤔"]
 SAVE_TAB, SAVE_COLS = "みらいすごろくセーブ", ["名前", "期", "データ", "日時"]   # 期の おわりの ステータス（1人 1つ。新しい ほうで 上書き）
 history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])   # history.py にも ある
@@ -170,6 +175,8 @@ def _public(room, me):
         "now": now, "started": room.get("started"), "prev": room.get("prev") or [], "chars": room.get("chars") or {},
         "setup": room.get("setup") or {},
         "lifesave": _saves(s).get(_skey(room, me)) if GAMES[room["game"]].get("setup") else None,
+        "watchers": [w for w in room.get("watchers") or [] if w not in room["players"]],
+        "watching": me not in room["players"],
     }
 
 
@@ -189,8 +196,22 @@ def lobby(me):
                     + [{**short(r), "left": True} for r in rooms if me in (r.get("cpus") or []) and r["status"] == "play"],
             "invites": [short(r) for r in rooms if me in (r.get("invited") or []) and me not in r["players"] and r["status"] == "wait"],
             "open": [short(r) for r in rooms if r["status"] == "wait" and me not in r["players"] and len(r["players"]) < r["max"]],
+            "watch": [{**short(r), "watchers": len([w for w in r.get("watchers") or [] if w not in r["players"]])}
+                      for r in rooms if r["status"] == "play" and me not in r["players"]],
             "online": sorted(n for n, t in s["seen"].items() if now - t < ONLINE_SEC and n != me),
+            "mates": _mates(rooms, me),
         }
+
+
+def _mates(rooms, me):
+    """前に いっしょに あそんだ 人（新しい 順・ロボは のぞく）。待っている 部屋で まとめて 招待 できる ように"""
+    seen = {}
+    for r in rooms:
+        if me in r["players"]:
+            for p in _humans(r):
+                if p != me:
+                    seen[p] = max(seen.get(p, 0), r.get("updated", 0))
+    return [p for p, _ in sorted(seen.items(), key=lambda x: -x[1])][:12]
 
 
 def room_view(rid, me):
@@ -198,7 +219,7 @@ def room_view(rid, me):
     with s["lock"]:
         _load(s)
         room = s["rooms"].get(rid)
-        return _public(room, me) if room and me in _humans(room) else None
+        return _public(room, me) if room and (me in _humans(room) or me in (room.get("watchers") or [])) else None
 
 
 def heartbeat(me, age=None):
@@ -264,6 +285,29 @@ def act(me, a):
             room["invited"] = [x for x in room.get("invited") or [] if x != me]
             _touch(room)
             return rid, ""
+        if op == "watch":
+            if me in room["players"]:
+                return rid, ""
+            if room["status"] not in ("wait", "play", "end"):
+                return None, "その部屋は もう ありません"
+            if me not in room.setdefault("watchers", []):
+                room["watchers"].append(me)
+                _touch(room, save=False)
+            return rid, ""
+        if op == "unwatch":
+            room["watchers"] = [w for w in room.get("watchers") or [] if w != me]
+            _touch(room, save=False)
+            return None, ""
+        watcher = me in (room.get("watchers") or []) and me not in room["players"]
+        if watcher and op == "stamp" and a.get("s") in STAMPS:      # 観戦の 人は スタンプと 応援だけ
+            room.setdefault("stamps", []).append({"by": "👀" + me, "s": a["s"], "t": time.time()})
+            room["stamps"] = room["stamps"][-8:]
+            _touch(room, save=False)
+            return rid, ""
+        if watcher and op == "live" and isinstance(a.get("cheer"), int):
+            room.setdefault("live", {}).setdefault("👀" + me, {})["cheer"] = a["cheer"]
+            _touch(room, save=False)
+            return rid, ""
         if me not in _humans(room):
             return None, "その部屋の メンバーでは ありません"
         if op == "leave" and room["status"] == "play" and GAMES[room["game"]].get("cpu") and me not in (room.get("cpus") or []):
@@ -296,10 +340,11 @@ def act(me, a):
                 rooms.pop(rid, None)
             return None, ""
         if op == "invite":
-            name = str(a.get("name") or "")
-            if name and name not in room["players"] and name not in room.setdefault("invited", []):
-                room["invited"].append(name)
-                _touch(room, save=False)
+            names = a.get("names") if isinstance(a.get("names"), list) else [a.get("name")]
+            for name in [str(n or "")[:40] for n in names[:12]]:
+                if name and name not in room["players"] and name not in room.setdefault("invited", []):
+                    room["invited"].append(name)
+            _touch(room, save=False)
             return rid, ""
         if op == "cpu" and room["host"] == me and room["status"] == "wait" and GAMES[room["game"]].get("cpu"):
             cpus = room.setdefault("cpus", [])
@@ -404,6 +449,11 @@ def act(me, a):
             mine = live.setdefault(me, {})
             if "pop" in a:        # みらいすごろく：できごとの カードを とじた（ほかの 人の 画面も とじる）
                 mine["pop"] = a.get("pop") if isinstance(a.get("pop"), int) else None
+            elif any(k in a for k in LIVE_KEYS):
+                for k, t in LIVE_KEYS.items():
+                    if k in a:
+                        v = a[k]
+                        mine[k] = (v[:20] if isinstance(v, str) else v) if isinstance(v, t) and not isinstance(v, bool) else None
             else:
                 mine["f"] = a.get("f") if isinstance(a.get("f"), int) else None
                 mine["ft"] = now
@@ -430,7 +480,7 @@ def act(me, a):
             _touch(room, save=not lazy or now - room.get("saved_at", 0) > 60)
             return rid, ""
         if op == "move":
-            is_reply = isinstance(a.get("d"), dict) and a["d"].get("k") == "reply"     # みらいすごろくの へんじは 順番に 関係ないので 重なっても OK
+            is_reply = isinstance(a.get("d"), dict) and a["d"].get("k") in FREE_MOVES     # へんじ・入札・早押しは 順番に 関係ないので 重なっても OK
             if int(a.get("ply", -1)) != len(moves) and not is_reply:
                 return rid, "相手の 手と 重なりました。もう一度 どうぞ"
             d = a.get("d") if isinstance(a.get("d"), dict) else {}
@@ -438,14 +488,19 @@ def act(me, a):
             if frm and (live.get(frm) or {}).get("wait", 0) > now:
                 return rid, f"{frm} さんが 待った中です"
             who = a.get("as") if a.get("as") in (room.get("cpus") or []) else me
+            proxy = False
+            if a.get("as") and who == me and a["as"] != me and a["as"] in _humans(room) and GAMES[room["game"]].get("cpu") \
+                    and now - s["seen"].get(a["as"], 0) > TAKEOVER_SEC:
+                who, proxy = a["as"], True          # はなれた 人の 番を ロボが 代わりに（代打）
             if GAMES[room["game"]]["turns"] == "alternate":
                 turn = [m for m in moves if m.get("k") != "x"]
                 if room["players"][len(turn) % len(room["players"])] != me:
                     return rid, "いまは 相手の 番です"
-            moves.append({"by": who, "d": a.get("d"), "t": now})
+            moves.append({"by": who, "d": a.get("d"), "t": now, **({"proxy": me} if proxy else {})})
             room["offer"] = None
-            for v in live.values():                 # 引いたら 指と 待ったは リセット
-                v.update(f=None, wait=0)
+            if not is_reply:
+                for v in live.values():             # 引いたら 指・待った・考え中は リセット
+                    v.update(f=None, wait=0, think=None, look=None)
             _touch(room, save=not lazy or bool(a.get("save")) or now - room.get("saved_at", 0) > 60)
             return rid, ""
         if op == "secret":
@@ -538,9 +593,9 @@ def run(value=None):
         else:
             rid2, err = act(me, {**val, "room": val.get("room") or rid})
             ss["ol_err"] = err
-            if val.get("op") in ("create", "join"):
+            if val.get("op") in ("create", "join", "watch"):
                 ss["ol_room"] = rid2 or rid
-            elif val.get("op") == "leave":
+            elif val.get("op") in ("leave", "unwatch"):
                 ss["ol_room"] = None
             if not err:                                  # 部屋の みんなに すぐ 知らせる（ロビーが 変わる 操作は ロビーにも）
                 kzctx.publish(f"online:room:{rid2 or val.get('room') or rid}",

@@ -628,3 +628,44 @@ body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
 .lf-myturn span{font-size:clamp(32px,9vw,60px);font-weight:900;color:#e0533d;background:rgba(255,255,255,.94);border:4px solid #e0533d;border-radius:28px;padding:10px 26px;box-shadow:0 6px 0 #e0533d,0 10px 24px rgba(0,0,0,.25);animation:myturn 1.6s ease-out forwards;white-space:nowrap}
 @keyframes myturn{0%{transform:scale(.3);opacity:0}15%{transform:scale(1.15);opacity:1}25%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:scale(1.05)}}
 .sndbtn{border:none;background:#fff;border-radius:999px;width:34px;height:34px;font-size:16px;box-shadow:0 1px 3px rgba(0,0,0,.15);cursor:pointer;margin:0 4px;flex:none}
+/* はなれた 人・観戦・前に あそんだ 人 */
+.pl.away{opacity:.75;border-style:dashed}
+.pl .awaytag{font-size:11px;font-weight:600;color:#b0613a}
+.pl.watchme{background:#eef6ff;border-color:#b9d6f5;color:#2f5f93}
+.mates{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.mates small{flex:1;min-width:160px}
+
+/* ===== 常時接続で ふえた もの（考え中・応援・代打・早押し・オークション・まとめ・結果発表）===== */
+.lf-think{position:absolute;left:50%;bottom:100%;transform:translate(-50%,-4px);background:#fffbe8;border:2px solid #e0b100;border-radius:12px;padding:1px 8px;font-size:14px;white-space:nowrap;z-index:2;animation:say-pop .3s ease-out}
+.lf-think i{font-style:normal;font-size:11px;font-weight:800;color:#7a5a00;margin-left:3px}
+.lf-heart{position:absolute;transform:translate(-50%,0);font-size:26px;z-index:40;pointer-events:none;animation:lf-heart 1.8s ease-out forwards;text-align:center}
+.lf-heart small{display:block;font-size:11px;font-weight:900;color:#c2185b;background:#fff;border-radius:8px;padding:0 5px;white-space:nowrap}
+@keyframes lf-heart{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}100%{opacity:0;transform:translate(-50%,-80px) scale(1)}}
+.lf-sub{font-style:normal;font-size:10px;font-weight:800;color:#b0613a;margin-left:3px}
+.lf-cheer{animation:lf-pulse 2s ease-in-out infinite}
+@keyframes lf-pulse{50%{transform:scale(1.12)}}
+.lf-card{position:relative}
+.lf-card.peek{border-color:#e0b100;box-shadow:0 0 0 3px #ffe27a}
+.lf-peekmark{position:absolute;right:6px;top:4px;font-size:16px}
+.lf-card.mine{border-color:#2f7ae5;background:#eef4ff}
+.lf-q2{font-weight:900;font-size:16px;margin:4px 2px 8px}
+.lf-fast{display:block;color:#c0392b;font-weight:900}
+.lf-anim .lane .pk{position:absolute;left:26px;bottom:-1px;font-size:10px;font-weight:900;color:#fff;text-shadow:0 1px 2px #0008;white-space:nowrap}
+.lf-horses .chip small{margin-left:4px;opacity:.7}
+.lf-auc-top{font-size:22px;font-weight:900;text-align:center;padding:10px;border-radius:12px;background:#fff6e2;margin:4px 0 6px}
+.lf-auc-top.me{background:#e6f4ea;color:#1e7a3c}
+.lf-auc-top small{font-size:12px;font-weight:700;margin-left:6px;color:#8a6a2a}
+.lf-auc-log{display:flex;gap:6px;flex-wrap:wrap;font-size:12px;color:#6b5f55;margin-bottom:6px}
+.lf-auc-log span{background:#f4efe8;border-radius:8px;padding:1px 7px}
+.lf-digest .lf-dg{font-size:14px;padding:6px 0;border-bottom:1px solid #f0e6dc;text-align:left}
+.lf-digest .lf-dg b{margin-right:6px}
+.lf-digest .lf-dg em{font-style:normal;font-size:11px;color:#b0613a;margin-right:4px}
+.lf-cere{position:absolute;inset:0;z-index:80;background:radial-gradient(circle at 50% 30%,#fff7e0,#ffd9a8);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;overflow:hidden}
+.lf-cere-h{font-size:28px;font-weight:900;color:#a0522d;animation:say-pop .5s ease-out}
+.lf-cere-l{display:flex;flex-direction:column;gap:8px;width:min(92%,420px)}
+.lf-cere-r{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:8px 12px;box-shadow:0 2px 8px #0002;opacity:0;transform:translateX(40px) scale(.9);transition:all .5s cubic-bezier(.2,1.4,.4,1)}
+.lf-cere-r.on{opacity:1;transform:none}
+.lf-cere-r.top.on{background:linear-gradient(90deg,#fff3b0,#ffe066);transform:scale(1.06);box-shadow:0 4px 16px #e0a80066}
+.lf-cere-r b{font-size:18px;width:46px}
+.lf-cere-r .nm{flex:1;font-weight:900;font-size:17px}
+.lf-cere-r small{font-weight:800;color:#2a8c4a}

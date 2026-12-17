@@ -4,6 +4,7 @@
 //   ・知らせる 人：FastAPI（同じ iMac の 中から POST /publish）
 //   ・聞く 人：画面（wss://〜.ts.net/rt/?t=ticket）。ticket は FastAPI が 出す（ログイン中の 人だけ）
 //   ・話題（topic）：online:lobby・online:room:1234（オンライン対戦）、kb（家計簿・買い物リスト）
+//   ・部屋の 話題（online:room:〇〇）は、だれが いま つながって いるか（presence）も 配る。札の n（名前）を 使う
 //
 // 外の ライブラリは 使わない（Node だけで 動く）。node realtime/server.js
 "use strict";
@@ -114,6 +115,13 @@ function createServer(secret) {
   const clients = new Set();
   const stats = { published: 0, delivered: 0 };
 
+  // 部屋に いま つながって いる 人（名前）を その 部屋の みんなに 配る
+  function presence(topic) {
+    if (!topic.startsWith("online:room:")) return;
+    const names = [...new Set([...clients].filter((c) => c.alive && c.topics.has(topic)).map((c) => c.ticket.n).filter(Boolean))];
+    for (const c of clients) if (c.topics.has(topic)) c.send({ ev: topic, presence: names });
+  }
+
   function publish(topic, by) {
     let n = 0;
     for (const c of clients) if (c.topics.has(topic)) { c.send({ ev: topic, by: by || "" }); n++; }
@@ -158,13 +166,19 @@ function createServer(secret) {
     sock.setNoDelay(true);
     const c = new Client(sock, t);
     clients.add(c);
-    const gone = () => { c.alive = false; clients.delete(c); };
+    const gone = () => {
+      if (!clients.has(c)) return;
+      c.alive = false; clients.delete(c);
+      for (const t of c.topics) presence(t);
+    };
     sock.on("data", (d) => c.feed(d, (text) => {
       let m;
       try { m = JSON.parse(text); } catch (e) { return; }
       if (Array.isArray(m.sub)) {                                         // 聞く 話題を 入れかえる
+        const old = c.topics;
         c.topics = new Set(m.sub.filter((x) => allowed(t.top, x)).slice(0, MAX_TOPICS));
         c.send({ ok: true, sub: [...c.topics] });
+        for (const x of new Set([...old, ...c.topics])) if (old.has(x) !== c.topics.has(x) || !old.has(x)) presence(x);
       }
     }));
     sock.on("close", gone);
@@ -176,8 +190,8 @@ function createServer(secret) {
   const timer = setInterval(() => {
     const now = Date.now();
     for (const c of clients) {
-      if (now - c.seen > DEAD_MS) { c.close(1001); clients.delete(c); continue; }
-      try { c.sock.write(frame(9, "")); } catch (e) { c.close(); clients.delete(c); }
+      if (now - c.seen > DEAD_MS) { c.close(1001); c.sock.emit("close"); continue; }
+      try { c.sock.write(frame(9, "")); } catch (e) { c.close(); c.sock.emit("close"); }
     }
   }, PING_MS);
   server.on("close", () => clearInterval(timer));

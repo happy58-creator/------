@@ -1,6 +1,7 @@
 // 常時接続（realtime/server.js）の 小物。「何かが 変わった」の 知らせを 受けとる だけ（中身は いつもの API で 読む）。
 //
-//   const rt = KZRT.connect("kyouzai", (m) => { ... });   // m.ev：話題、m.connected：つながった（つながり直した）とき
+//   const rt = KZRT.connect("kyouzai", (m) => { ... });   // m.ev：話題、m.connected：つながった（つながり直した）とき、m.disconnected：切れた とき
+//                                                          // m.presence：部屋に いま つながって いる 人の 名前（部屋の 話題だけ）
 //   rt.sub(["online:lobby"]);                              // 聞く 話題を 入れかえる
 //   rt.connected                                           // いま つながって いるか（つながって いなければ、画面は いつもの 見に くる 形）
 //
@@ -35,7 +36,7 @@
           try { m = JSON.parse(e.data); } catch (err) { return; }
           if (m.ev && m.by !== ID) { try { onEvent(m); } catch (err) { /* */ } }
         };
-        ws.onclose = () => { ok = false; ws = null; later(); };
+        ws.onclose = () => { const was = ok; ok = false; ws = null; if (was) { try { onEvent({ disconnected: true }); } catch (e) { /* */ } } later(); };
         ws.onerror = () => { /* onclose が 来る */ };
       } catch (e) {
         ok = false; ws = null; later();

@@ -53,8 +53,8 @@ def _b64(b):
     return base64.urlsafe_b64encode(b).decode("ascii").rstrip("=")
 
 
-def ticket(user, topics, ttl=TICKET_SEC, now=None):
-    body = _b64(json.dumps({"u": str(user)[:60], "top": list(topics), "exp": int((now or time.time()) + ttl)},
+def ticket(user, topics, ttl=TICKET_SEC, now=None, name=""):
+    body = _b64(json.dumps({"u": str(user)[:60], "n": str(name)[:40], "top": list(topics), "exp": int((now or time.time()) + ttl)},
                            ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     sig = _b64(hmac.new(secret().encode(), body.encode(), hashlib.sha256).digest())
     return f"{body}.{sig}"
@@ -101,10 +101,11 @@ def get_ticket(app: str, request: Request):
         from .main import need_login, need_profile
         s = need_profile(need_login(request))
         user, topics = s.profile["利用者ID"], ["online"]
+        name = s.profile["元の名前"] or s.profile["名前"]          # オンライン対戦の 名前（部屋に だれが いるか に 使う）
     elif app in ("kakeibo", "kaimono"):
         from . import kaimono, kakeibo
         (kakeibo if app == "kakeibo" else kaimono).AUTH.need(request)
-        user, topics = app, ["kb"]
+        user, topics, name = app, ["kb"], ""
     else:
         raise HTTPException(404)
-    return {"ticket": ticket(user, topics), "path": "/rt/"}
+    return {"ticket": ticket(user, topics, name=name), "path": "/rt/"}
