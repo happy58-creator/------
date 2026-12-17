@@ -237,7 +237,7 @@ const App = {
       // 入力
       genre: "", name: "", memo: "", storeId: "", prio: "0",
       // 一覧・店舗別
-      listMode: "todo", storeMode: "all", storeSel: "", here: null, hereErr: "", hereBusy: false,
+      listMode: "todo", listStore: "", doneOpen: false, storeMode: "all", storeSel: "", here: null, hereErr: "", hereBusy: false,
       // 計算
       price: "", qty: "1", lines: [], tax: "込",
       ctab: "cmp", cmp: [], taxIn: "", cmpFocus: "", saveFocus: false, histDraft: null, priceQ: "", priceSave: null, priceOpen: "", recStore: null, taxRateT: "8", taxDir: "in",
@@ -527,12 +527,29 @@ const App = {
       toast(n === 2 ? `「${it["品名"]}」を最優先にしました` : n === 1 ? `「${it["品名"]}」を優先にしました` : `「${it["品名"]}」の優先をはずしました`);
     }
     const PRIO_KEY = "__prio";
+    // 一覧：まだの 品を ジャンルごとに（優先は いちばん上）。買った 品は 下の「買ったもの」に まとめる。
+    // 押して 買った ものは 少しの あいだ その場に 残して（線を 引いて）から 下へ（どこに 行ったか 分かる ように）
+    const fresh = reactive({});
+    const inShop = it => !S.listStore || (S.listStore === "-" ? !it["店舗ID"] || !storeOf(it["店舗ID"]) : it["店舗ID"] === S.listStore);
+    const listTodo = computed(() => S.items.filter(i => (!i["済"] || fresh[i.ID]) && inShop(i)));
+    const listDone = computed(() => S.items.filter(i => i["済"] && !fresh[i.ID] && inShop(i)).reverse());
     const listGroups = computed(() => {
-      const list = S.listMode === "todo" ? todo.value : S.items;
-      const top = byPrio(list.filter(i => prio(i) && !i["済"]));
-      const rest = list.filter(i => !(prio(i) && !i["済"]));
-      return (top.length ? [[PRIO_KEY, top]] : []).concat(byGenre(rest));
+      const list = listTodo.value;
+      const top = byPrio(list.filter(i => prio(i)));
+      return (top.length ? [[PRIO_KEY, top]] : []).concat(byGenre(list.filter(i => !prio(i))));
     });
+    const listStores = computed(() => {                 // お店で しぼる（まだの 品が ある お店。2つ 以上 ある ときだけ 出す）
+      const n = {};
+      for (const i of todo.value) { const k = i["店舗ID"] && storeOf(i["店舗ID"]) ? i["店舗ID"] : "-"; n[k] = (n[k] || 0) + 1; }
+      const out = Object.entries(n).map(([k, c]) => ({ k, c, name: k === "-" ? "お店未定" : storeName(k) })).sort((a, b) => (a.k === "-") - (b.k === "-") || b.c - a.c);
+      return out.length > 1 ? out : [];
+    });
+    const listMeta = (it, inPrio) => [inPrio ? it["ジャンル"] : "", it["店舗ID"] && storeOf(it["店舗ID"]) && S.listStore !== it["店舗ID"] ? storeName(it["店舗ID"]) : "", it["メモ"]].filter(Boolean).join("・");
+    function tick(it) {
+      if (!it["済"]) { fresh[it.ID] = true; setTimeout(() => { delete fresh[it.ID]; }, 1100); }
+      else delete fresh[it.ID];
+      toggle(it);
+    }
     // ---- 買った記録（カレンダー）：「買った」にしたときの日時・品名と、そのときいた登録店（店舗の規模の範囲の中）を残す ----
     const pad2 = n => String(n).padStart(2, "0");
     const nowLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
@@ -643,7 +660,7 @@ const App = {
       const it = SW.it, dx = S.swipe.id === (it && it.ID) ? S.swipe.dx : 0;
       SW.it = null;
       if (!it || SW.lock !== "x") { S.swipe = { id: "", dx: 0 }; return; }
-      if (dx > 80) { if (navigator.vibrate) navigator.vibrate(10); toggle(it); S.swipe = { id: "", dx: 0 }; }
+      if (dx > 80) { if (navigator.vibrate) navigator.vibrate(10); tick(it); S.swipe = { id: "", dx: 0 }; }
       else if (dx < -80) { if (navigator.vibrate) navigator.vibrate(10); S.swipe = { id: it.ID, dx: -400 }; setTimeout(() => { S.swipe = { id: "", dx: 0 }; removeItem(it); }, 160); }
       else S.swipe = { id: "", dx: 0 };
     }
@@ -1122,7 +1139,7 @@ const App = {
 
     keyboardHelper(() => document.getElementById("app"));
     SL.ready(); SL.height();
-    return { S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, storeGroups, nearStores,
+    return { S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, listDone, listStores, listMeta, tick, fresh, storeGroups, nearStores,
       taxRate, calcTotal, storeName, calMonth, calShift, calCells, calList, dayLabel, removeHist, openHist, saveHist, histPrice, pickGenre, memOf, onDial, cands, onName, pickCand, MAYBE, maybeGroups, searchAddr, pickAddr, prio, cyclePrio, top2, PRIO_KEY, prioStore, UNIT_LIST, LETTERS, cmpResult, unitInfo, perText, addCmp, clearCmp, isCount, fmtPer, recInfo, priceBook, priceNames, rowHint, openSave, savePrice, removePrice, groupIds, openRecStore, setRecStore, recDetail, num, normName, genreFor, cmpCands, cmpFocus, cmpBlur, cmpName, pickCmpName, cancelBlur, saveBlur, compareFromRec, addRecToCmp, cmpLabel, cycleTax, taxLabel, taxCalc, iconKey, CAT_ICON,
       logout, addItem, toggle, removeItem, clearDone, doUndo, swStart, swMove, swEnd, swStyle, swSide, setStoreMode, findHere, addLine, clearLines,
       askAI, menuAdd, tidyApply, tidyCount, rvMonths, rvOf, openReview, thisMonth,
@@ -1134,7 +1151,7 @@ const App = {
 
 <template v-else>
 <div class="wrap">
-  <button v-if="top2.length && !['storeEdit', 'branchEdit', 'genres'].includes(S.view)" class="banner" @click="go('list')">
+  <button v-if="top2.length && !['storeEdit', 'branchEdit', 'genres', 'list'].includes(S.view)" class="banner" @click="go('list')">
     <span class="bstar" v-html="svg('star')"></span>
     <span class="btext"><small>最優先 {{ top2.length }}件</small><b>{{ top2.map(i => i['品名']).join('・') }}</b></span><span class="bgo">›</span>
   </button>
@@ -1169,24 +1186,44 @@ const App = {
   <!-- ===== 一覧（ジャンル別） ===== -->
   <template v-else-if="S.view === 'list'">
     <div class="title">一覧</div>
-    <div class="seg"><button :class="{ on: S.listMode === 'todo' }" @click="S.listMode = 'todo'; keep()">まだ買っていない</button><button :class="{ on: S.listMode === 'all' }" @click="S.listMode = 'all'; keep()">全部</button></div>
-    <div class="card count"><div><span>のこり</span><b>{{ todo.length }}</b></div><div><span>買った</span><b>{{ S.items.length - todo.length }}</b></div><div><span>お店未定</span><b>{{ todo.filter(i => !i['店舗ID']).length }}</b></div></div>
-    <div v-if="!listGroups.length" class="empty">{{ S.listMode === 'todo' ? '買うものはありません' : 'まだありません' }}</div>
+    <div class="lhead">
+      <div class="lh-n"><b>{{ todo.length }}</b><span>品 のこり</span></div>
+      <div class="lh-r"><div class="lh-bar"><i :style="{ width: (S.items.length ? (S.items.length - todo.length) / S.items.length * 100 : 0) + '%' }"></i></div>
+        <small>買った {{ S.items.length - todo.length }} / {{ S.items.length }}</small></div>
+    </div>
+    <div v-if="listStores.length" class="lfilt">
+      <button class="lf" :class="{ on: !S.listStore }" @click="S.listStore = ''">ぜんぶ <small>{{ todo.length }}</small></button>
+      <button v-for="x in listStores" :key="x.k" class="lf" :class="{ on: S.listStore === x.k }" @click="S.listStore = S.listStore === x.k ? '' : x.k">{{ x.name }} <small>{{ x.c }}</small></button>
+    </div>
+    <div v-if="!listGroups.length" class="lempty"><b>🎉</b>{{ S.items.length ? '買うものは ぜんぶ 買いました！' : 'リストは からっぽです' }}<button v-if="!S.items.length || todo.length === 0" class="btn sm" @click="go('input')">品を 入れる</button></div>
     <template v-for="[g, list] in listGroups" :key="g">
-      <div v-if="g === PRIO_KEY" class="day prio"><span class="bic" v-html="svg('star')"></span>優先<b>{{ list.length }}件</b></div>
-      <div v-else class="day"><span class="bic" v-html="gIcon(g)"></span>{{ g }}<b>{{ list.length }}件</b></div>
+      <div class="lgh" :class="{ prio: g === PRIO_KEY }"><span class="bic" v-html="g === PRIO_KEY ? svg('star') : gIcon(g)"></span>{{ g === PRIO_KEY ? '優先' : g }}<b>{{ list.filter(i => !i['済']).length }}</b></div>
       <div class="list" :class="{ priolist: g === PRIO_KEY }">
-        <div v-for="it in list" :key="it.ID" class="swr" :class="swSide(it)"><span class="swb r">{{ it['済'] ? '↩ もどす' : '✓ 買った' }}</span><span class="swb l">消す 🗑</span>
-        <div class="item" :class="{ done: it['済'] }" style="grid-template-columns:34px 1fr auto auto" :style="swStyle(it)" @touchstart.passive="swStart($event, it)" @touchmove="swMove" @touchend="swEnd" @touchcancel="swEnd">
-          <button class="mark" @click="toggle(it)" :aria-label="it['済'] ? 'もどす' : '買った'"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
-          <button class="t" style="text-align:left" @click="toggle(it)"><b>{{ it['品名'] }}</b><span>{{ g === PRIO_KEY ? it['ジャンル'] + '・' : '' }}{{ storeName(it['店舗ID']) }}{{ it['メモ'] ? '・' + it['メモ'] : '' }}</span></button>
-          <button class="star" :class="'p' + prio(it)" @click="cyclePrio(it)" :aria-label="'優先：' + ['ふつう','優先','最優先'][prio(it)]"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" :fill="prio(it) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><i v-if="prio(it) === 2">2</i></button>
-          <button class="del" @click="removeItem(it)" aria-label="消す">✕</button>
-        </div></div>
+        <div v-for="it in list" :key="it.ID" class="swr" :class="swSide(it)"><span class="swb r">{{ it['済'] && !fresh[it.ID] ? '↩ もどす' : '✓ 買った' }}</span><span class="swb l">消す 🗑</span>
+          <div class="item li2" :class="{ done: it['済'], fresh: fresh[it.ID] }" :style="swStyle(it)" @touchstart.passive="swStart($event, it)" @touchmove="swMove" @touchend="swEnd" @touchcancel="swEnd">
+            <button class="mark" @click="tick(it)" :aria-label="it['済'] ? 'もどす' : '買った'"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+            <button class="t" @click="tick(it)"><b>{{ it['品名'] }}</b><span v-if="listMeta(it, g === PRIO_KEY)">{{ listMeta(it, g === PRIO_KEY) }}</span></button>
+            <button v-if="!it['済'] || fresh[it.ID]" class="star" :class="'p' + prio(it)" @click="cyclePrio(it)" :aria-label="'優先：' + ['ふつう','優先','最優先'][prio(it)]"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" :fill="prio(it) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><i v-if="prio(it) === 2">2</i></button>
+            <button v-else class="undo2" @click="tick(it)">もどす</button>
+          </div></div>
       </div>
     </template>
-    <button class="btn" style="margin-top:16px" @click="clearDone">買ったものを一覧から消す</button>
-    <div class="small muted" style="margin:8px 4px 0">行を押す・右へ すべらせると「買った」（もう一度で もどる）。左へ すべらせると 消えます（すぐ 元に もどせます）</div>
+    <template v-if="listDone.length">
+      <button class="donehd" @click="S.doneOpen = !S.doneOpen"><span class="dk">✓</span>買ったもの<b>{{ listDone.length }}</b><i>{{ S.doneOpen ? '閉じる ▴' : '見る ▾' }}</i></button>
+      <template v-if="S.doneOpen">
+        <div class="list donelist">
+          <div v-for="it in listDone" :key="it.ID" class="swr" :class="swSide(it)"><span class="swb r">{{ it['済'] && !fresh[it.ID] ? '↩ もどす' : '✓ 買った' }}</span><span class="swb l">消す 🗑</span>
+          <div class="item li2" :class="{ done: it['済'], fresh: fresh[it.ID] }" :style="swStyle(it)" @touchstart.passive="swStart($event, it)" @touchmove="swMove" @touchend="swEnd" @touchcancel="swEnd">
+            <button class="mark" @click="tick(it)" :aria-label="it['済'] ? 'もどす' : '買った'"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+            <button class="t" @click="tick(it)"><b>{{ it['品名'] }}</b><span v-if="listMeta(it, true)">{{ listMeta(it, true) }}</span></button>
+            <button v-if="!it['済'] || fresh[it.ID]" class="star" :class="'p' + prio(it)" @click="cyclePrio(it)" :aria-label="'優先：' + ['ふつう','優先','最優先'][prio(it)]"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" :fill="prio(it) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg><i v-if="prio(it) === 2">2</i></button>
+            <button v-else class="undo2" @click="tick(it)">もどす</button>
+          </div></div>
+        </div>
+        <button class="btn" style="margin-top:10px" @click="clearDone">買ったものを 一覧から 消す</button>
+      </template>
+    </template>
+    <div class="small muted lhint">押す・右へ すべらせる ＝ 買った　／　左へ すべらせる ＝ 消す（すぐ 元に もどせます）</div>
   </template>
 
   <!-- ===== 店舗別 ===== -->
