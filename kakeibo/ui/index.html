@@ -195,6 +195,9 @@ input,select{font:inherit;color:inherit}
 .rf2{color:#3a5bd0;border-color:#c5d0fa;background:#eef2ff}
 .rf3{color:#8a5a12;border-color:#f0d49a;background:#fff6e2}
 .rf4{color:#b24d72;border-color:#f4c4d4;background:var(--pinkL)}
+.thist .v{text-align:right;line-height:1.25}
+.thist .v small{display:block;font-size:11px;font-weight:600;color:#7a808c}
+.thist .t span{white-space:normal}
 .paybtn.is-furi{background:#fff6e2;color:#8a5a12;border-color:#f0d49a}
 .ptag.furi{color:#8a5a12;background:#fff6e2}
 /* 予算の設定：外す・もどす・新しい項目 */
@@ -529,6 +532,11 @@ function tSaved(it, m) {          // その月までに積み立てた合計
 const tOut = id => D.tlog.filter(l => l["項目ID"] === id && (l["種類"] === "支払" || l["種類"] === "補填"));     // どちらも計から引く
 const tPaid = (it, m) => tOut(it.ID).filter(l => l["月"] <= m).reduce((a, l) => a + int(l["金額"]), 0);
 const tBal = (it, m) => tSaved(it, m) - tPaid(it, m);
+// 全部の 項目で：その月の 積立・その月に 出した 分（支払・補填）・その月の 終わりに 貯まって いる 額
+const tMonthAll = m => tItems().reduce((a, it) => a + tAmt(it, m), 0);
+const tOutAll = m => D.tlog.filter(l => l["月"] === m && (l["種類"] === "支払" || l["種類"] === "補填")).reduce((a, l) => a + int(l["金額"]), 0);
+const tBalAll = m => tItems().reduce((a, it) => a + tBal(it, m), 0);
+const tStart = () => tItems().map(it => String(it["開始月"] || "")).filter(Boolean).sort()[0] || "";
 // 支払の間かくの月数
 const CYCLE_M = { 毎月: 1, "2か月ごと": 2, "3か月ごと": 3, "4か月ごと": 4, "5か月ごと": 5, 半年ごと: 6, 年1回: 12, "2年に1回": 24, "3年に1回": 36, "4年に1回": 48, "5年に1回": 60 };
 const payBase = it => String((it && it["支払"]) || "").replace(/（.*）/, "");
@@ -565,7 +573,8 @@ function repRecs(months, kind, rf) {
 // アイコン別にまとめる：[{ key, label, sub, v }]（多い順）。積立は項目ごと
 function iconGroups(months, kind, rf) {
   if (kind === EXP && rf === TSUMI) {
-    return tItems().map(it => ({ key: "piggy", label: it["名前"], sub: "", v: months.reduce((a, m) => a + tAmt(it, m), 0), tsumi: true })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+    const last = [...months].sort().pop();
+    return tItems().map(it => ({ key: "piggy", label: it["名前"], sub: `計 ${yen(tBal(it, last))}`, v: months.reduce((a, m) => a + tAmt(it, m), 0), tsumi: true })).filter(x => x.v > 0).sort((a, b) => b.v - a.v);
   }
   const o = {};
   for (const r of repRecs(months, kind, rf)) {
@@ -667,8 +676,29 @@ function donut(items, total) {
     <text x="100" y="94" text-anchor="middle" font-size="12" fill="#7a808c">${S.rf === TSUMI ? "積立" : "支出"}</text>
     <text x="100" y="116" text-anchor="middle" font-size="18" font-weight="800" fill="#22262e">${yen(total)}</text></svg>`;
 }
+// 積立の 年間の 棒：月ごとの 積立を 上向きの 棒、その月の 終わりの 計を 線で
+function tsumiBars(ms, cur) {
+  const now = ymOf(today()), on = ms.filter(m => m <= now);
+  const amt = ms.map(m => (m <= now ? tMonthAll(m) : 0)), bal = on.map(m => tBalAll(m));
+  const maxA = Math.max(1, ...amt), maxB = Math.max(1, ...bal);
+  const W = 360, H = 230, base = 200, h = 160, bw = 14, step = (W - 30) / 12;
+  const nice = (v) => (v >= 10000 ? `${Math.round(v / 1000).toLocaleString()}千` : Math.round(v).toLocaleString());
+  let g = `<line x1="24" x2="${W}" y1="${base}" y2="${base}" stroke="#d5d8de"/>`;
+  g += `<text x="0" y="${base - h - 12}" font-size="9" fill="#F08A2C">積立 ${nice(maxA)}</text><text x="${W}" y="${base - h - 12}" font-size="9" fill="#b24d72" text-anchor="end">計 ${nice(maxB)}</text>`;
+  const pts = [];
+  ms.forEach((m, i) => {
+    const x = 30 + i * step + (step - bw) / 2, ha = amt[i] / maxA * h, here = m === cur;
+    g += `<rect x="${x}" y="${base - ha}" width="${bw}" height="${ha}" rx="3" fill="#F08A2C" opacity="${here ? 1 : .75}"/>`;
+    if (i < bal.length) pts.push(`${(x + bw / 2).toFixed(1)},${(base - bal[i] / maxB * h).toFixed(1)}`);
+    g += `<text x="${x + bw / 2}" y="${H - 14}" text-anchor="middle" font-size="10" fill="${here ? "#22262e" : "#9aa0aa"}" font-weight="${here ? 800 : 400}">${+m.slice(5)}月</text>`;
+  });
+  if (pts.length > 1) g += `<polyline points="${pts.join(" ")}" fill="none" stroke="#b24d72" stroke-width="2"/>`;
+  pts.forEach((p) => { const [x, y] = p.split(","); g += `<circle cx="${x}" cy="${y}" r="2.5" fill="#b24d72"/>`; });
+  return `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}
 function barsFor(ms, cur) {
-  const t = ms.map(m => ({ inc: incOf([m]), exp: expItems([m], S.rf).reduce((a, x) => a + x[1], 0) }));
+  if (S.rf === TSUMI) return tsumiBars(ms, cur);
+  const t = ms.map(m => ({ inc: S.rf === TSUMI ? 0 : incOf([m]), exp: expItems([m], S.rf).reduce((a, x) => a + x[1], 0) }));
   const max = Math.max(1, ...t.map(x => Math.max(x.inc, x.exp)));
   const W = 360, H = 230, mid = 110, h = 92, bw = 14, step = (W - 30) / 12;
   let g = `<line x1="24" x2="${W}" y1="${mid}" y2="${mid}" stroke="#d5d8de"/>`;
@@ -682,7 +712,7 @@ function barsFor(ms, cur) {
   });
   return `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
 }
-const legendBars = (label) => `<div class="small muted" style="display:flex;gap:14px;margin-bottom:6px"><span><span class="dot" style="display:inline-block;background:var(--green)"></span> 収入</span><span><span class="dot" style="display:inline-block;background:var(--orange)"></span> 支出${S.rf === "全て" ? "" : `（${S.rf}）`}</span><span style="margin-left:auto">${label}</span></div>`;
+const legendBars = (label) => `<div class="small muted" style="display:flex;gap:14px;margin-bottom:6px">${S.rf === TSUMI ? "" : `<span><span class="dot" style="display:inline-block;background:var(--green)"></span> 収入</span>`}<span><span class="dot" style="display:inline-block;background:var(--orange)"></span> ${S.rf === TSUMI ? "積立" : `支出${S.rf === "全て" ? "" : `（${S.rf}）`}`}</span>${S.rf === TSUMI ? `<span><span class="dot" style="display:inline-block;background:#b24d72"></span> 計（貯まって いる 額）</span>` : ""}<span style="margin-left:auto">${label}</span></div>`;
 // アイコン別の一覧（押すと、そのアイコンの記録の一覧）
 function listBlock(groups, label, kind, chart) {
   const total = groups.reduce((a, g) => a + g.v, 0);
@@ -711,10 +741,55 @@ function rsum(exp, inc) {
     <div class="rbox"><span>収入</span><b class="inc">${yenJ(inc, true)}<small>円</small></b></div>
     <div class="rbox wide"><span>収支</span><button class="rf rf${RFILTER.indexOf(S.rf)}" data-a="rf">${S.rf}</button><b class="${bal < 0 ? "exp" : ""}">${yenJ(bal, true)}<small>円</small></b></div></div>`;
 }
+// 積立の ときの 上の まとめ：積み立てた 額・出した 額・貯まって いる 額（収入は 出さない）
+function tsumiSum(saved, out, bal, balLabel) {
+  return `<div class="rsum">
+    <div class="rbox"><span>積み立てた</span><b class="inc">${yenJ(saved)}<small>円</small></b></div>
+    <div class="rbox"><span>出した（支払・補填）</span><b class="${out ? "exp" : ""}">${yenJ(out ? -out : 0, !!out)}<small>円</small></b></div>
+    <div class="rbox wide"><span>${balLabel}</span><button class="rf rf${RFILTER.indexOf(S.rf)}" data-a="rf">${S.rf}</button><b>${yenJ(bal)}<small>円</small></b></div></div>`;
+}
+// いつ いくら 積み立てたか：月ごと（新しい 順）。項目ごとの 内わけと、出した 分、その月の 終わりの 計
+function tsumiHistory(months, label) {
+  const rows = months.filter(m => tMonthAll(m) || tOutAll(m));
+  if (!rows.length) return `<div class="sec">${label}</div><div class="empty">まだありません</div>`;
+  return `<div class="sec">${label}</div><div class="list legend thist">${rows.map(m => {
+    const parts = tItems().filter(it => tAmt(it, m)).map(it => `${esc(it["名前"])} ${tAmt(it, m).toLocaleString("ja-JP")}`);
+    const outs = D.tlog.filter(l => l["月"] === m && (l["種類"] === "支払" || l["種類"] === "補填"))
+      .map(l => `${l["種類"]}（${esc((D.tsumi.find(it => it.ID === l["項目ID"]) || {})["名前"] || "")}）−${int(l["金額"]).toLocaleString("ja-JP")}`);
+    return `<div class="item"><span></span><span class="lic">${svgIcon("piggy")}</span>
+      <div class="t"><b>${+m.slice(0, 4)}年${+m.slice(5)}月</b><span>${[...parts, ...outs].join("・") || "&nbsp;"}</span></div>
+      <div class="v">${yen(tMonthAll(m) - tOutAll(m), true)}<small>計 ${yen(tBalAll(m))}</small></div></div>`;
+  }).join("")}</div>`;
+}
+// 積立の レポート。月間：その月まで さかのぼって 24か月。年間：その年の 今月まで
+function tsumiReport(yearMode) {
+  const now = ymOf(today()), first = tStart();
+  if (!yearMode) {
+    const m = S.month, prev = tMonthAll(shiftM(m, -1)), diff = tMonthAll(m) - prev;
+    const back = [];
+    for (let k = m < now ? m : now, n = 0; first && k >= first && n < 24; k = shiftM(k, -1), n++) back.push(k);
+    return `${tsumiSum(tMonthAll(m), tOutAll(m), tBalAll(m), `${+m.slice(5)}月末の 計`)}
+      ${prev && diff ? `<div class="small muted" style="text-align:center;margin:-2px 0 10px">先月の積立より <b style="color:${diff < 0 ? "var(--red)" : "var(--green)"}">${yen(diff, true)}</b></div>` : ""}
+      ${listBlock(iconGroups([m], EXP, S.rf), "この月の積立", EXP, true)}
+      ${tsumiHistory(back, "いつ いくら 積み立てたか")}`;
+  }
+  const y = S.month.slice(0, 4), ms = Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}`), upto = ms.filter(m => m <= now);
+  const end = upto.length ? upto[upto.length - 1] : `${y}-01`;
+  const saved = upto.reduce((a, m) => a + tMonthAll(m), 0), out = upto.reduce((a, m) => a + tOutAll(m), 0);
+  return `${tsumiSum(saved, out, upto.length ? tBalAll(end) : 0, `${+end.slice(5)}月末の 計`)}
+    <div class="card sum" style="grid-template-columns:1fr 1fr"><div><span>1か月の平均 積立</span><b class="inc">${yen(saved / (upto.length || 1))}</b></div><div><span>いま 貯まって いる</span><b>${yen(tBalAll(now))}</b></div></div>
+    <div class="card chart">${legendBars(`${y}年の月ごと`)}${barsFor(ms, now)}</div>
+    ${listBlock(iconGroups(upto, EXP, S.rf), `${y}年の積立`, EXP, true)}
+    ${tsumiHistory([...upto].reverse(), `${y}年の いつ いくら`)}`;
+}
 const expLabel = (head) => S.rf === TSUMI ? `${head}の積立` : `${head}の支出${S.rf === "全て" ? "" : `（${S.rf}）`}`;
 V.report = () => {
   const yearMode = S.rep === "year";
   const seg = `<div class="seg"><button class="${!yearMode ? "on" : ""}" data-a="rmode" data-v="month">月間</button><button class="${yearMode ? "on" : ""}" data-a="rmode" data-v="year">年間</button></div>`;
+  if (S.rf === TSUMI) {
+    const nav = yearMode ? `<div class="mnav"><button class="arrow" data-a="yprev">‹</button><div class="head">${S.month.slice(0, 4)}年<small>1月 − 12月</small></div><button class="arrow" data-a="ynext">›</button></div>` : monthNav();
+    return `<div class="title">レポート</div>${seg}${nav}${tsumiReport(yearMode)}`;
+  }
   if (!yearMode) {
     const ms = [S.month], items = expItems(ms, S.rf), exp = items.reduce((a, x) => a + x[1], 0), inc = incOf(ms);
     const prev = expItems([shiftM(S.month, -1)], S.rf).reduce((a, x) => a + x[1], 0), diff = exp - prev;
