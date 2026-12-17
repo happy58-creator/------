@@ -182,7 +182,7 @@ createApp({
     // ---- 小物 ----
     let toastT = 0;
     function toast(m) { place(); S.toast = m; clearTimeout(toastT); toastT = setTimeout(() => S.toast = "", 2200); }
-    function place() { try { const r = window.frameElement.getBoundingClientRect(); document.documentElement.style.setProperty("--tt", Math.max(0, -r.top) + 10 + "px"); } catch (e) {} }
+    function place() { document.documentElement.style.setProperty("--tt", KZ.view().top + 10 + "px"); }
     function top() { nextTick(() => { window.scrollTo(0, 0); try { window.frameElement && window.frameElement.scrollIntoView({ block: "start" }); } catch (e) {} }); }
     function home(tab) {
       if (tab) { S.tab = tab; keep(); }
@@ -200,7 +200,7 @@ createApp({
     }
     function party() {
       const box = document.createElement("div"); box.className = "party";
-      try { const r = window.frameElement.getBoundingClientRect(); box.style.top = Math.max(0, -r.top) + "px"; box.style.height = (window.parent.innerHeight || 700) + "px"; } catch (e) {}
+      const vw = KZ.view(); box.style.top = vw.top + "px"; box.style.height = vw.height + "px";
       for (let k = 0; k < 40; k++) { const i = document.createElement("i"); i.style.left = Math.random() * 100 + "%"; i.style.animationDelay = Math.random() * .6 + "s"; i.style.background = ["#f2b33d", "#e0577f", "#3a5bd9", "#2db56a", "#9b5de5"][k % 5]; box.appendChild(i); }
       document.body.appendChild(box); setTimeout(() => box.remove(), 2600);
     }

@@ -11,9 +11,9 @@ const Kit = (() => {
     const r = args && args.reply;
     if (r && r.nonce && r.nonce !== lastReply) { lastReply = r.nonce; const f = waits[r.nonce]; delete waits[r.nonce]; if (f) f(r); }
   }
-  // 画面（iframe）は縦に長いので、いま見えている所の上の位置
-  function visTop() { try { const r = window.frameElement.getBoundingClientRect(); return Math.max(0, -r.top); } catch (e) { return 0; } }
-  function visHeight() { try { return window.parent.innerHeight || 700; } catch (e) { return 700; } }
+  // いま 見えて いる 所（枠の 中でも ページ そのもの でも：KZ.view）
+  function visTop() { return KZ.view().top; }
+  function visHeight() { return KZ.view().height; }
   function top() { window.scrollTo(0, 0); try { window.frameElement && window.frameElement.scrollIntoView({ block: "start" }); } catch (e) {} }
   function placeToast() { document.documentElement.style.setProperty("--tt", visTop() + 10 + "px"); }
   // 表彰状（PDF）：トップの画面のビューアで開く（common.py の「PDFを見る」と同じしくみ）

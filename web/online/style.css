@@ -39,9 +39,9 @@ button{font:inherit;cursor:pointer;color:inherit}button:disabled{opacity:.5;curs
 .float span{font-size:26px}.float small{display:block;font-size:11px;color:var(--sub);text-align:center}
 @keyframes pop{from{transform:scale(.4);opacity:0}to{transform:none;opacity:1}}
 .leave{display:block;margin:6px auto 0;background:none;border:none;color:var(--sub);font-size:12px;text-decoration:underline}
-.modal{position:fixed;inset:0;background:rgba(40,25,45,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:80px;z-index:20}
+.modal{position:fixed;inset:0;background:rgba(40,25,45,.35);display:flex;align-items:flex-start;justify-content:center;padding-top:80px;z-index:90}
 .sheet{background:#fff;border-radius:18px;padding:16px 18px;width:min(360px,92%);text-align:center;font-weight:700}
-.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#3a2e39;color:#fff;border-radius:999px;padding:8px 16px;font-size:13px;z-index:30}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#3a2e39;color:#fff;border-radius:999px;padding:8px 16px;font-size:13px;z-index:95}
 .waiting{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:8px}.waiting span{font-size:12px;color:var(--sub);background:#f6f1ea;border-radius:999px;padding:2px 9px}.waiting span.ok{color:var(--ok);background:#e6f6ee}
 .offer{margin-top:10px;background:#fff7e6;border:1px solid #f3d9a4;border-radius:12px;padding:8px 10px;text-align:center;font-weight:700}.offer .btn{margin:6px 4px 0}
 

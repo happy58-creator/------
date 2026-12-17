@@ -489,6 +489,7 @@
         fe.style.setProperty(k, v, "important");
       pd.documentElement.style.overflow = "hidden";
     };
+    if (!fe) { FULL.mode = "page"; KZ.full(true); setTimeout(() => { fit(); render(); }, 80); setTimeout(() => { fit(); render(); }, 400); return; }   // 枠が ない（ページ そのもの）：余白を かくして 画面いっぱいに
     let p = null;
     try {
       const req = fe && (fe.requestFullscreen || fe.webkitRequestFullscreen);
@@ -503,6 +504,7 @@
     FULL.on = false;
     document.body.classList.remove("full", "wide");
     try { if (pd && (pd.fullscreenElement || pd.webkitFullscreenElement)) (pd.exitFullscreen || pd.webkitExitFullscreen).call(pd); } catch (e) {}
+    if (FULL.mode === "page") KZ.full(false);
     if (fe && FULL.mode === "cover") { fe.setAttribute("style", FULL.saved); if (pd) pd.documentElement.style.overflow = FULL.pover; }
     FULL.mode = ""; window.__holdHeight = false;
     fit(); render(); setTimeout(() => KZ.setHeight(), 60);

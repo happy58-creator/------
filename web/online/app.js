@@ -29,13 +29,11 @@
       setInterval(pump, 400);
       // ゲームの 部品から：free は「順番の ない 手」。サーバーには ply つきの move で 送る
       // いま 画面に 見えている ところの まんなか（iframe が 長い ときも、見えている 場所の 中央に 出す）
+      // かくにんの 箱（.modal は 画面に 固定）の たての 位置：枠の 中では 枠（背が 高い）の 中の 見えて いる 所の まんなか、
+      // ページ そのもの なら 画面の まんなか
       function visibleMid() {
-        try {
-          const fe = window.frameElement, r = fe.getBoundingClientRect(), vh = window.parent.innerHeight;
-          const top = Math.max(0, -r.top), bottom = Math.min(r.height, vh - r.top);
-          if (bottom > top) return Math.round((top + bottom) / 2);
-        } catch (e) { /* 別の ページの 中 */ }
-        return Math.round(window.innerHeight / 2);
+        const v = KZ.view();
+        return Math.round((v.framed ? v.top : 0) + v.height / 2);
       }
       function act(op, body, ask) {
         const go = () => {
@@ -94,6 +92,7 @@
       const pdoc = () => { try { return window.parent.document; } catch (e) { return null; } };
       let saved = null, pover = "";
       function cover() {
+        if (!window.frameElement) return KZ.full(true);   // 枠が ない（ページ そのもの）：余白を かくして 画面いっぱいに
         const fe = window.frameElement, pd = pdoc(); if (!fe || !pd) return false;
         if (saved === null) { saved = fe.getAttribute("style") || ""; pover = pd.documentElement.style.overflow; }
         for (const [k, v] of [["position", "fixed"], ["inset", "0"], ["left", "0"], ["top", "0"], ["width", "100vw"], ["height", "100dvh"], ["max-width", "none"], ["z-index", "999990"], ["background", "#fff8f3"], ["border", "0"]])
@@ -121,6 +120,7 @@
         S.full = false;
         document.body.classList.remove("full");
         const fe = window.frameElement, pd = pdoc();
+        if (!fe) KZ.full(false);
         if (fe && saved !== null) fe.setAttribute("style", saved);
         if (pd) pd.documentElement.style.overflow = pover;
         saved = null; window.__holdHeight = false;
