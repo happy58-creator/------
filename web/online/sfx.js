@@ -9,7 +9,7 @@
   // BGM（ファイル）：いつもの 曲は くりかえし。ゴールの ジングルの あいだは 小さく する
   // iPhone・iPad は <audio> の 音量を 変えられないので、Web Audio の ゲインで 大きさを きめる
   const BGM_VOL = 0.33, JINGLE_VOL = 0.45;
-  let bgm = null, bgmGain = null, want = false, duck = 0;
+  let bgm = null, bgmGain = null, want = false, duck = 0, owner = 0;
   const route = (el, vol) => {           // 音声ファイルを ゲインに つなぐ（つなげない ときは el.volume）
     const c = ensure();
     if (!c) { el.volume = vol; return null; }
@@ -99,8 +99,14 @@
     loop: (k, every, ms) => loop(() => { try { S[k](); } catch (e) {} }, every, ms),
     get on() { return on; },
     get bgmOn() { return bgmOn; },
-    // ゲームの 画面に 入ったら true、出たら false
-    bgm(start) { want = !!start; if (want) bgmPlay(); else if (bgm) bgm.pause(); },
+    // ゲームの 画面に 入ったら bgm(true) → 番号が かえる。出る ときは bgm(false, その番号)。
+    // 画面が 作りなおされる とき（つぎの 期・もう一回）は 新しい 画面の bgm(true) の あとに 古い 画面の bgm(false) が 来る ので、
+    // 番号が いまの 持ち主と ちがう bgm(false) は 何も しない（前は ここで BGM が 止まって いた）
+    bgm(start, id) {
+      if (start) { want = true; owner += 1; bgmPlay(); return owner; }
+      if (id !== undefined && id !== owner) return owner;
+      want = false; if (bgm) bgm.pause(); return owner;
+    },
     toggleBgm() { bgmOn = !bgmOn; try { localStorage.setItem("bgm-on", bgmOn ? "1" : "0"); } catch (e) {} if (bgmOn) bgmPlay(); else if (bgm) bgm.pause(); return bgmOn; },
     // ゴールの ジングル（BGMを 小さく して 鳴らし、おわったら もどす）
     jingle() {

@@ -312,7 +312,7 @@
       <!-- ===== 部屋 ===== -->
       <template v-else>
         <div class="top"><button class="back" @click="send({ op: 'lobby' })">‹ ロビー</button>
-          <button class="leavebtn" @click="leave">{{ S.room.watching ? '👀 観戦を やめる' : '🚪 部屋を出る' }}</button><button v-if="S.room.game !== 'life'" class="sndbtn" :title="snd ? '効果音を けす' : '効果音を ならす'" @click="toggleSnd">{{ snd ? '🔊' : '🔇' }}</button><b>{{ gname(S.room.game) }}</b>
+          <button class="leavebtn" @click="leave">{{ S.room.watching ? '👀 観戦を やめる' : '🚪 部屋を出る' }}</button><button v-if="S.room.game !== 'life'" class="sndbtn" :title="snd ? '効果音を けす' : '効果音を ならす'" @click="toggleSnd">{{ snd ? '🔊' : '🔇' }}</button><b>{{ gname(S.room.game) }}<small v-if="S.room.watching" class="watchtag">👀 観戦中</small></b>
           <button class="code" @click="copyLink" title="押すと 招待リンクを コピー">部屋 <b>{{ S.room.id }}</b></button>
           <button v-if="isBig && S.full" class="fsbtn" @click="shrink" title="小さく もどす">✕</button>
           <button v-else-if="isBig && S.room.status !== 'wait'" class="fsbtn" @click="enterFull" title="画面いっぱいに">⛶</button></div>

@@ -25,9 +25,10 @@ assert(R && R.lifeState, "ルールが 読めない");
 
 const players = ["A", "B", "C"];
 let PHASE = 1;
-const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: {}, prev: [] });
+const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE, rv: 2 }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: {}, prev: [] });
 const st = (moves, seed) => R.lifeState(room(moves, seed));
 const mv = (by, d) => ({ by, d, t: 0 });
+const ready = s => s.pend.gate.need.filter(q => !s.pend.gate.ok.includes(q)).map(q => mv(q, { k: "ready" }));   // みんなで「読んだ！」
 
 // 番の 人が「pend」に なるまで ルーレットを 回す（えらびは いちばん 下＝やめる/かけない）。want(pend) が true なら そこで 止める
 function playUntil(want, seed, limit = 400) {
@@ -36,6 +37,7 @@ function playUntil(want, seed, limit = 400) {
     const s = st(moves, seed);
     if (s.over) return null;
     if (s.pend && want(s.pend, s)) return { moves, s };
+    if (s.pend && s.pend.gate && !s.pend.gate.open) { moves.push(...ready(s)); continue; }
     if (s.pend && s.pend.kind === "nego") { moves.push(mv(s.pend.p, { k: "nego", a: "cancel" })); continue; }
     if (s.pend) { moves.push(mv(s.pend.p, { k: "pick", i: s.pend.opts.findIndex(o => !o.dis) === -1 ? 0 : s.pend.opts.length - 1 })); continue; }
     moves.push(mv(s.turn, { k: "spin" }));
@@ -55,6 +57,16 @@ function findSeed(want) {
   const { moves, s, seed } = findSeed(p => p.kind === "quiz");
   const lander = s.pend.p, others = players.filter(x => x !== lander), ans = s.pend.ans, wrong = (ans + 1) % s.pend.opts.length;
   const reward = s.pend.reward;
+  // みんなが「読んだ！」を 押すまでは 答えられない（番の 人も 早押しも）。そろったら いっせいに はじまる
+  eq(s.pend.gate, { need: [lander, ...others], ok: [], open: false });
+  const g0 = st([...moves, mv(others[0], { k: "qans", i: ans }), mv(lander, { k: "pick", i: ans })], seed);
+  assert(g0.pend && g0.pend.kind === "quiz" && !(g0.pend.fast || []).length, "読む 前の 答えは 無視");
+  const g1 = st([...moves, mv(others[0], { k: "ready" }), mv(lander, { k: "ready" })], seed);
+  assert(!g1.pend.gate.open && g1.pend.gate.ok.length === 2, "まだ 1人");
+  const g2 = st([...moves, mv(others[0], { k: "ready" }), mv(others[0], { k: "ready", force: 1 })], seed);
+  assert(g2.pend.gate.open, "まだの 人を またずに はじめる");
+  moves.push(mv(others[1], { k: "ready" }), mv(lander, { k: "ready" }), mv(others[0], { k: "ready" }));
+  assert(st(moves, seed).pend.gate.open, "そろったら はじまる");
   const before = st(moves, seed);
   // 1人目は まちがい、2人目が せいかい → 2人目に ボーナス。番の 人より あとの 早押しは 数えない
   const m2 = [...moves, mv(others[0], { k: "qans", i: wrong }), mv(others[1], { k: "qans", i: ans }), mv(others[0], { k: "qans", i: ans }), mv(lander, { k: "pick", i: ans })];
@@ -78,9 +90,14 @@ function findSeed(want) {
   const { moves, s, seed } = findSeed(p => p.kind === "horse");
   const p = s.pend.p, o = players.filter(x => x !== p);
   const before = st(moves, seed);
-  const m1 = [...moves, mv(p, { k: "pick", i: 1 })];
+  const m0 = [...moves, mv(p, { k: "pick", i: 1 })];
+  const s0 = st(m0, seed);
+  assert.strictEqual(s0.pend.kind, "nego"); assert.strictEqual(s0.pend.what, "race"); eq(s0.pend.to, o);
+  assert(!s0.pend.gate.open, "相談も みんなが 読んでから");
+  assert(!st([...m0, mv(o[0], { k: "reply", r: 1, yes: true, h: 3 })], seed).pend.replies[o[0]], "読む 前の へんじは 無視");
+  const m1 = [...m0, ...ready(s0)];
   const s1 = st(m1, seed);
-  assert.strictEqual(s1.pend.kind, "nego"); assert.strictEqual(s1.pend.what, "race"); eq(s1.pend.to, o);
+  assert(s1.pend.gate.open);
   const m2 = [...m1, mv(o[0], { k: "reply", r: 1, yes: true, h: 3 }), mv(o[1], { k: "reply", r: 1, yes: false }), mv(p, { k: "nego", a: "decide" })];
   const s2 = st(m2, seed);
   assert(!s2.pend || s2.pend.kind !== "nego");
@@ -106,9 +123,10 @@ function findSeed(want) {
   const p = s.pend.p, o = players.filter(x => x !== p);
   const ai = s.pend.opts.findIndex(x => x.m === "auction");
   assert(ai >= 0 && !s.pend.opts[ai].dis, "オークションが えらべる");
-  const m1 = [...moves, mv(p, { k: "pick", i: ai })];
+  const m0 = [...moves, mv(p, { k: "pick", i: ai })];
+  const m1 = [...m0, ...ready(st(m0, seed))];
   const s1 = st(m1, seed);
-  assert.strictEqual(s1.pend.what, "auction");
+  assert.strictEqual(s1.pend.what, "auction"); assert(s1.pend.gate.open);
   const c = s1.pend.ctx;
   // お金を 足して 競る（テスト：手で お金を ふやす かわりに 小さい 額）
   const rich = (q) => s1.P[q].money;
@@ -131,5 +149,14 @@ function findSeed(want) {
   const s5 = st([...m1, mv(o[0], { k: "bid", a: 10 ** 9 })], seed);
   assert.strictEqual(s5.pend.ctx.by, "", "お金より 高い 入札は 無視");
   console.log("オークション OK");
+}
+// ---------------------------------------------------------------- 前から つづいて いる 回（ルールの 版なし）は 合図なし
+{
+  const save = PHASE; PHASE = 1;
+  const { moves, seed } = findSeed(p => p.kind === "quiz");
+  const old = R.lifeState({ ...room(moves, seed), opts: { phase: PHASE } });
+  assert(old.pend && old.pend.kind === "quiz" && !old.pend.gate, "版なしの 回は 合図なし（すぐ 答えられる）");
+  PHASE = save;
+  console.log("前の ルールの 回 OK");
 }
 console.log("life rules OK");

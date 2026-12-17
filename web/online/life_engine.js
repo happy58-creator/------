@@ -508,7 +508,7 @@
           }
           else if (kind === "invest" && STOCKS.length) opts = [...STOCKS.map((t, s) => ({ l: `${t.e} ${t.n}`, sub: t.d, s })), { l: "💤 寝かせる", sub: "結果は ゴールまで おあずけ。長い 目で 見ると ふえやすい", nest: 1 }, { l: "しない" }];
           else if (kind === "invest") opts = [0, 30, 100].map(b => ({ l: b ? `${b}${U} 投資` : "しない", b, sub: b ? "1〜3：半分に / 4〜7：そのまま / 8〜9：1.5倍 / 10：2.5倍（平均で 少し 増える）" : "" }));
-          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, qkind: qz.kind, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })) }; say("勉強マス！ クイズに こたえてね"); return true; }
+          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, qkind: qz.kind, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })), gate: gateFor([p, ...others(p)]) }; say("勉強マス！ クイズに こたえてね"); return true; }
           pend = { kind, p, node: node.id, opts };
           say(node.x);
           return true;
@@ -848,8 +848,15 @@
       if (lines.length) out.msg += "／" + lines[lines.length - 1];
     }
     // ---- 友だちに 相談（お金を 借りる・共同経営・旅行・趣味）：ほかの 人が「へんじ」を して、頼んだ 人が きめる。値切りは 3回まで
+    // みんなで 読む 合図：人（ロボ いがい）が 2人 以上 かかわる ときは、みんなが「読んだ！」を 押してから いっせいに はじめる
+    // （読むのが おそい 人が 不利に ならない ように）。need＝押す 人、ok＝押した 人、open＝はじまった
+    function gateFor(names) {
+      if (!(+((room.opts || {}).rv) >= 2)) return null;            // 前から つづいて いる 回（ルールの 版 1）は 合図なし（手を 読みなおしても 同じに なる ように）
+      const need = names.filter(q => P[q] && !P[q].cpu);
+      return need.length >= 2 ? { need, ok: [], open: false } : null;
+    }
     function startNego(p, what, ctx, to, out, req) {
-      pend = { kind: "nego", p, what, ctx, to, req, round: 1, haggles: 0, replies: {}, node: pend.node, remain: pend.remain, opts: [] };
+      pend = { kind: "nego", p, what, ctx, to, req, round: 1, haggles: 0, replies: {}, node: pend.node, remain: pend.remain, opts: [], gate: gateFor([p, ...to]) };
       out.msg = { loan: "友だちに お金を 貸して くれるか 聞いて いる…", partner: `${to[0]} さんに 共同経営を たのんで いる…` }[what] || "友だちに 声を かけて いる…";
       return true;
     }
@@ -1123,6 +1130,17 @@
       const d = m.d || {};
       if (stopped) return;
       if (d.k === "finish") { stopped = m.by; pend = null; ev.push({ n: ++evN, mi, by: m.by, k: "finish", delta: {}, msg: "ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] }); return; }
+      if (d.k === "ready") {               // みんなで 読む 合図：「読んだ！」（force：まだの 人を またずに はじめる）
+        const g = pend && pend.gate;
+        if (g && !g.open && P[m.by] && (g.need.includes(m.by) || m.by === pend.p)) {
+          const ok = g.ok.includes(m.by) ? g.ok : [...g.ok, m.by];
+          pend = { ...pend, gate: { ...g, ok, open: !!d.force || g.need.every(q => ok.includes(q)) } };
+          ev.push({ n: ++evN, mi, by: m.by, k: "ready", quiet: 1, delta: {}, msg: "", path: [] });
+        }
+        return;
+      }
+      const shut = !!(pend && pend.gate && !pend.gate.open);       // みんなが 読む までは 答え・へんじ・入札・きめるを うけつけない
+      if (shut && ["reply", "bid", "qans", "nego", "pick"].includes(d.k)) return;
       if (d.k === "reply") {
         if (pend && pend.kind === "nego" && pend.to.includes(m.by) && +d.r === pend.round && !pend.replies[m.by]) {
           const q = m.by, rep = { yes: !!d.yes };
@@ -1168,7 +1186,12 @@
         if (r === "bad") return;
         if (r === "done") {
           pend = null;
-          if (remain && !me.done && !me.skip) { out.msg += ` → のこり ${remain}マス すすむ`; if (arrive(p, walk(p, remain, fresh(out), mi), mi, out)) nextTurn(); }
+          if (remain && !me.done && !me.skip) {
+            out.msg += ` → のこり ${remain}マス すすむ`;
+            const was = out.msg;
+            if (arrive(p, walk(p, remain, fresh(out), mi), mi, out)) nextTurn();
+            if (was && !String(out.msg).startsWith(was)) out.msg = was + "／" + out.msg;      // つぎの マスで また 相談に なっても、結果の ことばを 消さない
+          }
           else nextTurn();
         }
         ev.push(out); flushSkip();
@@ -1636,8 +1659,8 @@
         const toggleSfx = () => { if (window.SFX) sfxOn.value = window.SFX.toggle(); };
         const bgmOn = ref(window.SFX ? window.SFX.bgmOn : false);
         const toggleBgm = () => { if (window.SFX) bgmOn.value = window.SFX.toggleBgm(); };
-        if (window.SFX) window.SFX.bgm(true);
-        Vue.onUnmounted(() => { if (window.SFX) window.SFX.bgm(false); });
+        const bgmId = window.SFX ? window.SFX.bgm(true) : 0;
+        Vue.onUnmounted(() => { if (window.SFX) window.SFX.bgm(false, bgmId); });     // あとから 来た 画面の BGM は 止めない
         watch(() => { const s = st.value; return s.pend && s.pend.p === props.me && s.pend.kind !== "nego" ? s.pend.kind + (s.pend.node ?? "") + props.room.moves.length : ""; }, v => { if (v) sfx("pikon"); });
         // ---- 真ん中の 大きな ルーレット（1タップ目で 回る、2タップ目で ゆっくり 止まる）----
         let raf = 0, freeTimer = 0;
@@ -1778,7 +1801,7 @@
           gift: { yes: "🎁 参加する", no: "参加しない", noShow: "不参加", amts: [1, 3, 5, 10], amtQ: "プレゼントの 金額は？" },
           race: { yes: `🏇 馬券を 買う（10${U}）`, no: "見るだけ", noShow: "見るだけ", horse: true },
         };
-        const ng = computed(() => st.value.pend && st.value.pend.kind === "nego" ? st.value.pend : null);
+        const ng = computed(() => st.value.pend && st.value.pend.kind === "nego" && !(st.value.pend.gate && !st.value.pend.gate.open) ? st.value.pend : null);
         const rp = q => ng.value && ng.value.replies[q];
         const negoSel = reactive({});
         watch(() => ng.value && JSON.stringify(ng.value.replies), () => { if (ng.value) for (const q of ng.value.to) { const r = rp(q); if (r && r.yes && negoSel[q] === undefined) negoSel[q] = true; if (!r) delete negoSel[q]; } }, { immediate: true });
@@ -1833,6 +1856,14 @@
         const botTimer = setInterval(() => {
           if (driverName.value !== props.me) return;
           const s0 = st.value, pd = s0.pend;
+          if (pd && pd.gate && !pd.gate.open) {           // みんなで 読む 合図：代打の 人は ロボが「読んだ！」
+            for (const q of pd.gate.need) {
+              if (pd.gate.ok.includes(q) || !botLike(q)) continue;
+              const key = "rd|" + props.room.moves.length + "|" + q; if (botSent[key]) continue; botSent[key] = 1;
+              setTimeout(() => props.act("move", { ply: props.room.moves.length, as: q, d: { k: "ready" } }), 1200);
+            }
+            return;
+          }
           // クイズの 早押し：ロボ・代打も 1回 こたえる（6わり せいかい）
           if (pd && pd.kind === "quiz") for (const q of s0.players) {
             if (q === pd.p || !botLike(q) || (pd.fast || []).some(x => x.q === q)) continue;
@@ -1877,6 +1908,7 @@
           const me = s.P[who], pd = s.pend;
           const save = roundSave(props.room, s.players.length * 2);
           if (!pd) return { d: { k: "spin" }, save };
+          if (pd.gate && !pd.gate.open) return null;          // みんなが 読むまで 待つ
           const R = Math.random();
           let i = pd.opts.length - 1;
           switch (pd.kind) {
@@ -1999,7 +2031,25 @@
         const auc = computed(() => { const pd = st.value.pend; return pd && pd.kind === "nego" && pd.what === "auction" ? pd : null; });
         const aucNext = inc => { const c = auc.value.ctx; return (c.top || c.start - 10) + inc; };
         const bid = inc => { if (!auc.value || watching.value) return; props.act("move", { ply: props.room.moves.length, d: { k: "bid", a: aucNext(inc) } }); };
-        const qFast = computed(() => { const pd = st.value.pend; return pd && pd.kind === "quiz" ? pd : null; });
+        // みんなで 読む 合図の 画面
+        const gate = computed(() => { const pd = st.value.pend; return pd && pd.gate && !pd.gate.open ? pd : null; });
+        const gateT = ref(0), gateNow = ref(Date.now());
+        watch(() => gate.value && gate.value.p + "|" + gate.value.node + "|" + gate.value.kind + "|" + (gate.value.what || ""), k => { gateT.value = k ? Date.now() : 0; }, { immediate: true });
+        const gateTick = setInterval(() => { if (gate.value) gateNow.value = Date.now(); }, 1000);
+        Vue.onUnmounted(() => clearInterval(gateTick));
+        const gateInfo = computed(() => {
+          const g = gate.value; if (!g) return null;
+          const by = g.p === props.me ? "あなた" : g.p + " さん";
+          if (g.kind === "quiz") return { title: "⚡ クイズ 早押し！", lead: `${by}が 勉強マスに 止まった！`,
+            rules: [`${g.p === props.me ? "あなたは" : g.p + " さんは"} ふつうに こたえる`, "ほかの 人も 1回だけ 早押しで こたえられる", `いちばん はやく 正解した 人は ${Math.max(1, Math.ceil(g.reward / 2))}${U} と 学問+1`] };
+          const rules = { race: ["馬を えらんで 10" + U + " かけられる（かけない ことも できる）", "当たれば オッズの 倍"], auction: ["入札は いっせいに スタート", "前より 10" + U + " 以上 高く。いちばん 高い 人が 落札（現金だけ）"] }[g.what]
+            || [g.p === props.me ? "みんなの へんじを 見てから きめられるよ" : "へんじを したら " + g.p + " さんが きめるよ"];
+          return { title: g.p === props.me ? negoTitle.value : `📩 ${g.p} さんからの 相談`, lead: g.req, rules };
+        });
+        const gateCanGo = computed(() => { const g = gate.value; return !!g && !watching.value && (g.gate.need.includes(props.me) || g.p === props.me) && !g.gate.ok.includes(props.me); });
+        const gateForce = computed(() => { const g = gate.value; return !!g && !watching.value && (g.gate.need.includes(props.me) || g.p === props.me) && gateNow.value - gateT.value > 30000; });
+        const gateGo = force => props.act("move", { ply: props.room.moves.length, d: { k: "ready", ...(force ? { force: 1 } : {}) } });
+        const qFast = computed(() => { const pd = st.value.pend; return pd && pd.kind === "quiz" && !(pd.gate && !pd.gate.open) ? pd : null; });
         const myQ = computed(() => qFast.value && (qFast.value.fast || []).find(x => x.q === props.me));
         const qAns = i => { if (!qFast.value || myQ.value || watching.value || qFast.value.p === props.me) return; props.act("move", { ply: props.room.moves.length, d: { k: "qans", i } }); };
 
@@ -2058,7 +2108,7 @@
         watch(() => props.room.status, (v, old) => { if (v === "end" && old && old !== "end") resave(); });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => { resave(); props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`); };
-        return { live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -2175,7 +2225,16 @@
 
           <!-- えらぶ（下から 出る シート）-->
           <!-- 友だちへの 相談：頼んだ 人 -->
-          <div v-if="!busy && !pop && auc" class="lf-sheet lf-auc">
+          <div v-if="!busy && !pop && gate && gateInfo" class="lf-sheet lf-gate">
+            <div class="lf-ask">{{ gateInfo.title }}</div>
+            <div class="lf-gate-lead">{{ gateInfo.lead }}</div>
+            <ul class="lf-gate-rules"><li v-for="(r, k) in gateInfo.rules" :key="k">{{ r }}</li></ul>
+            <div class="lf-gate-who"><span v-for="q in gate.gate.need" :key="q" :class="{ ok: gate.gate.ok.includes(q) }">{{ gate.gate.ok.includes(q) ? '✅' : '⏳' }} {{ q === me ? 'あなた' : q }}<small v-if="(room.players.find(x => x.name === q) || {}).sub">🤖代打</small></span></div>
+            <button v-if="gateCanGo" class="btn pri lf-gate-go" @click="gateGo(false)">読んだ！</button>
+            <div v-else class="lf-gate-wait">{{ watching ? 'みんなが 読み おわるのを まって いるよ' : 'みんなが 読み おわったら いっせいに はじまるよ…' }}</div>
+            <button v-if="gateForce && !gateCanGo" class="linkb" @click="gateGo(true)">まだの 人を またずに はじめる</button>
+          </div>
+          <div v-else-if="!busy && !pop && auc" class="lf-sheet lf-auc">
             <div class="lf-ask">🔨 {{ HOUSES[auc.ctx.house].e }} {{ HOUSES[auc.ctx.house].n }}の オークション<small>{{ auc.p === me ? 'あなたが 出した 家' : auc.p + ' さんが 出した 家' }}・{{ auc.ctx.start }}${U}から・家の 値打ち {{ HOUSES[auc.ctx.house].v }}${U}・現金だけ</small></div>
             <div class="lf-auc-top" :class="{ me: auc.ctx.by === me }">{{ auc.ctx.by ? (auc.ctx.by === me ? 'あなた' : auc.ctx.by) + '：' + auc.ctx.top + '${U}' : 'まだ 入札が ありません' }}<small v-if="auc.ctx.bids">（{{ auc.ctx.bids }}回目）</small></div>
             <div v-if="auc.ctx.log && auc.ctx.log.length" class="lf-auc-log"><span v-for="(x, k) in auc.ctx.log.slice().reverse()" :key="k">{{ x.q === me ? 'あなた' : x.q }} {{ x.a }}${U}</span></div>
@@ -2268,7 +2327,7 @@
             </template>
           </div>
           <div v-else-if="!busy && ng && ng.what !== 'auction'" class="lf-negwait">{{ ng.p === me ? '' : (rp(me) ? '✅ へんじ した。' : '') + ng.p + ' さんが 友だちに 相談中…' }}</div>
-          <div v-if="!busy && !pop && st.pend && st.pend.kind !== 'nego' && !(pendMine && hideSheet)" class="lf-sheet">
+          <div v-if="!busy && !pop && !gate && st.pend && st.pend.kind !== 'nego' && !(pendMine && hideSheet)" class="lf-sheet">
             <template v-if="st.pend.kind === 'quiz' && st.pend.p !== me">
               <div class="lf-ask">⚡ 早押し！ {{ st.pend.p }} さんの クイズ<small>{{ watching ? '見て いるよ' : myQ ? '✅ こたえた！ 結果は ' + st.pend.p + ' さんが こたえたら わかるよ' : 'いちばんに せいかいすると ボーナス（こたえられるのは 1回だけ）' }}</small></div>
               <div class="lf-q2">Q. {{ st.pend.q }}</div>

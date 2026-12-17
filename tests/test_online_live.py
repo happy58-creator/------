@@ -101,3 +101,18 @@ def test_proxy_takeover_only_when_away(ol):
     # 部屋に いない 人の 代わりは できない
     ol.act("たろう", {"op": "move", "room": rid, "ply": 2, "d": {"k": "spin"}, "as": "よその人"})
     assert room["moves"][-1]["by"] == "たろう"
+
+
+def test_rules_version_on_start(ol):
+    """はじめる・もう一回・つぎの 期の たびに ルールの 版（opts.rv）を 入れる（前から つづいて いる 回は 前の ルールの まま）"""
+    rid, _ = ol.act("たろう", {"op": "create", "game": "life"})
+    ol.act("父", {"op": "join", "room": rid})
+    room = ol._store()["rooms"][rid]
+    assert "rv" not in (room.get("opts") or {})
+    ol.act("たろう", {"op": "start", "room": rid})
+    assert room["status"] == "play" and room["opts"]["rv"] == ol.RULES_V >= 2
+    room["status"], room["opts"] = "end", {"phase": 1}
+    ol.act("たろう", {"op": "rematch", "room": rid})
+    assert room["opts"] == {"phase": 1, "rv": ol.RULES_V}
+    # 「読んだ！」は 順番に 関係ない 手（ほかの 人の 番でも 送れる）
+    assert "ready" in ol.FREE_MOVES

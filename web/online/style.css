@@ -669,3 +669,14 @@ body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
 .lf-cere-r b{font-size:18px;width:46px}
 .lf-cere-r .nm{flex:1;font-weight:900;font-size:17px}
 .lf-cere-r small{font-weight:800;color:#2a8c4a}
+/* みんなで 読む 合図（早押し・相談）：みんなが「読んだ！」を 押してから いっせいに はじめる */
+.lf-gate .lf-gate-lead{font-size:15px;font-weight:700;line-height:1.6;margin:4px 0 8px}
+.lf-gate-rules{margin:0 0 10px;padding-left:20px;font-size:14px;line-height:1.7;color:#4a4560}
+.lf-gate-who{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.lf-gate-who span{padding:5px 10px;border-radius:999px;background:#f1f2f6;font-size:13px;font-weight:700;color:#6b6880}
+.lf-gate-who span.ok{background:#e5f6ec;color:#1f8a52}
+.lf-gate-who small{margin-left:4px;font-size:11px}
+.lf-gate-go{width:100%;min-height:52px;font-size:17px}
+.lf-gate-wait{text-align:center;font-size:14px;font-weight:700;color:#6b6880;padding:12px 0}
+.lf-gate .linkb{display:block;margin:2px auto 0;border:none;background:none;color:#6d28d9;text-decoration:underline;font-size:13px;padding:8px}
+.watchtag{margin-left:6px;font-size:12px;font-weight:800;color:#6d4ea8;background:#f0eaff;border-radius:999px;padding:2px 8px;vertical-align:2px}

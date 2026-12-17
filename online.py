@@ -46,7 +46,9 @@ MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
 TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番は、ロボが 代わりに 指して よい（画面は 30秒 待ってから）
-FREE_MOVES = ("reply", "bid", "qans")    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
+RULES_V = 2          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
+                     # はじまる ときに opts.rv に 入れる（前から つづいて いる 回は 前の ルールの まま）
+FREE_MOVES = ("reply", "bid", "qans", "ready")    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
 LIVE_KEYS = {"think": str, "look": int, "spin": int, "cheer": int}       # すぐ 消えて よい 合図（考え中・見ている カード・ルーレット・応援）
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 # ロビーの 一覧（部屋・招待・だれが いるか）が 変わる 操作。ほかの 操作（手・スタンプなど）は その 部屋の 中だけ
@@ -410,6 +412,7 @@ def act(me, a):
             _set_order(room, a.get("order"))
             _fill_setup(s, room)
             room.update(status="play", moves=[], secret={}, result=None, offer=None, started=time.time(), live={}, prev=[])
+            room["opts"] = {**(room.get("opts") or {}), "rv": RULES_V}      # この 回の ルールの 版（はじまった あとは 変えない）
             _touch(room)
             return rid, ""
         if op == "rematch":
@@ -421,6 +424,7 @@ def act(me, a):
             room["prev"] = (room.get("result") or {}).get("ranks") or []      # 前の 回の 順位（大富豪の カード交換）
             room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1,
                         seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
+            room["opts"] = {**(room.get("opts") or {}), "rv": RULES_V}      # この 回の ルールの 版（はじまった あとは 変えない）
             _touch(room)
             return rid, ""
         if op == "nextphase":      # 同じ メンバーで つぎの 期へ（みんなの セーブを つかう）
@@ -436,6 +440,7 @@ def act(me, a):
             _set_order(room, a.get("order"))
             room.update(status="play", moves=[], secret={}, result=None, offer=None, no=room.get("no", 1) + 1, prev=[],
                         seed=random.randint(1, 2 ** 31 - 1), started=time.time(), live={})
+            room["opts"] = {**(room.get("opts") or {}), "rv": RULES_V}      # この 回の ルールの 版（はじまった あとは 変えない）
             _touch(room)
             return rid, ""
         if op == "stamp":
