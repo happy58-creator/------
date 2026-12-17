@@ -1,7 +1,7 @@
 """ストーリーモード（イージー・ノーマルは10ステージ、ハードは11、ベリーハードは12ステージ）
 
 流れ： ホーム（キャラ・「装備」「アイテム」） → 「クエスト」（難易度・続きから） → 戦闘 → ステージ間の画面 → … → 終わり
-ホームの上に「クエスト」「称号」「攻略」。サイドバーは出さず、右上の「トップへ」でトップページに戻る。
+ホームの上に「クエスト」「称号」「攻略」。サイドバーは出さず、ページの いちばん上の「トップにもどる」で トップページに 戻る。
 - 進み具合は各ステージの始めに自動で保存する（チェックポイント）。手動の中断セーブはない。
 - 負けたとき・「やめる」で戻ったときは、そのステージを始めたときのHPからやり直す（戦闘で使ったアイテムは戻らない）。
 - 挑戦が終わるのは、全クリアしたときと「新規にプレイ」を押したとき（負け扱い）だけ。
@@ -632,12 +632,12 @@ def box(height=BOX_H, key=None, offset=None):
 def story_header(title="⚔️ ストーリーモード", back=None):
     """いちばん上の1行：見出しと、右に「トップへ」（back を渡すと、そのボタンに変える）"""
     with ui.container(key="story_head"):
+        if back is None:                 # トップへは ページの いちばん上の「トップにもどる」（ほかの アプリと 同じ）
+            ui.markdown(f"### {title}")
+            return
         col_title, col_btn = ui.columns([7, 3], vertical_alignment="center")
         col_title.markdown(f"### {title}")
-        if back is None:
-            if col_btn.button("🏠 トップへ", key="_story_top", width="stretch"):
-                ui.go_home()
-        else:
+        if True:
             label, view = back
             if col_btn.button(label, key="_story_head_back", width="stretch"):
                 go(view)

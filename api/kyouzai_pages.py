@@ -64,7 +64,7 @@ def _pdf_viewer():
 BACK_BAR = ('<a class="kz-back" href="/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" '
             'stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
             '<polyline points="9 22 9 12 15 12 15 22"/></svg>トップにもどる</a>')
-BACK_CSS = ('<style>.kz-back{display:inline-flex;align-items:center;gap:6px;margin:6px 0 10px;padding:6px 14px;border-radius:999px;'
+BACK_CSS = ('<style>.kz-back{display:inline-flex;align-items:center;gap:6px;margin:6px 0 10px;padding:0 18px;min-height:44px;box-sizing:border-box;border-radius:999px;'
             'background:#fff;border:1px solid rgba(84,43,105,.2);color:#542b69;font:700 14px "Zen Maru Gothic",sans-serif;text-decoration:none;'
             'box-shadow:0 2px 8px rgba(84,43,105,.08)}.kz-back:active{transform:scale(.97)}</style>')           # 画面が サーバーを 見に くる 間かく（ミリ秒）
 
@@ -160,8 +160,9 @@ def page(key, request: Request):
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 {_head("kyouzai", title)}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700;900&display=swap">
-<link rel="stylesheet" href="/static/ui_render.css"></head>
-<body><div class="stApp" data-testid="stApp"><div data-testid="stAppViewContainer"><div data-testid="stMain">
+<link rel="stylesheet" href="/static/ui_render.css">
+{BACK_CSS}<style>body > .kz-back{{margin-left:12px}}</style></head>
+<body>{BACK_BAR}<div class="stApp" data-testid="stApp"><div data-testid="stAppViewContainer"><div data-testid="stMain">
 <div class="block-container" data-testid="stMainBlockContainer"><div id="kz-root" class="stVerticalBlock" data-testid="stVerticalBlock"></div></div>
 </div></div></div>
 <script src="/static/ui_render.js" data-key="{key}"></script></body></html>"""

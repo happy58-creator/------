@@ -51,12 +51,15 @@ async def _guard(request: Request, call_next):
         _set_cookie(resp, token, config.DEVICE_DAYS * 86400)
     if request.url.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
+    elif resp.headers.get("content-type", "").startswith("text/html"):
+        resp.headers["x-kz-ver"] = BOOT          # 版：/sw.js が 変わったと 見たら、端末に 残した 部品（js・css）を 消す
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "same-origin")
     return resp
 
 
 RENEW_SECONDS = 3600
+BOOT = str(int(time.time()))             # 起動した 時刻（git pull → setup_api.sh で 起動しなおす たびに 変わる）
 
 
 def _ip(request):
@@ -217,7 +220,37 @@ def leave_profile(s: Session = Depends(need_login)):
 @app.get("/api/home")
 def home(s: Session = Depends(need_profile)):
     band, sections, items = apps.for_profile(s.profile)
-    return {"band": band, "sections": sections, "apps": items}
+    return {"band": band, "sections": sections, "apps": items, "progress": progress(s.profile["元の名前"] or s.profile["名前"])}
+
+
+# 「今日の がんばり」に 数える 記録（べんきょうの 表だけ。ゲームは 入れない）
+STUDY_SHEETS = ("計算", "国語", "タイピング", "漢字", "プログラミング", "英語", "スピーキング", "ITパスポート", "基本情報", "学習")
+
+
+def progress(name, today=None):
+    """ホームの いちばん上：今日 べんきょうした 回数と、何日 続けて いるか（今日 まだ なら 昨日までの 分）"""
+    from datetime import date, timedelta
+    today = today or date.today()
+    since = (today - timedelta(days=60)).isoformat()
+    days, count = set(), 0
+    if not sqlstore.enabled():
+        return {"today": 0, "streak": 0}
+    q = sqlstore._q
+    for t in STUDY_SHEETS:
+        try:
+            rows = sqlstore._run(f"SELECT SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} WHERE {q('名前')} = {sqlstore._ph()} "
+                                 f"AND {q('日時')} >= {sqlstore._ph()} GROUP BY SUBSTR({q('日時')}, 1, 10)", [name, since], fetch=True)
+        except Exception:
+            continue                       # まだ 表が ない
+        for d, n in rows:
+            days.add(str(d))
+            if str(d) == today.isoformat():
+                count += int(n)
+    streak, d = 0, today if today.isoformat() in days else today - timedelta(days=1)
+    while d.isoformat() in days:
+        streak += 1
+        d -= timedelta(days=1)
+    return {"today": count, "streak": streak}
 
 
 @app.get("/api/health")

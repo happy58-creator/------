@@ -322,8 +322,8 @@ def test_story_widget_page(env):
     t = c.post("/api/w/story", json={"click": "_story_quest"}).json()["tree"]
     assert "_story_q_main" in buttons(t, [])
     t = c.post("/api/w/story", json={"click": "_story_head_back"}).json()["tree"]          # クエスト → ホーム
-    assert "_story_top" in buttons(t, [])
-    assert c.post("/api/w/story", json={"click": "_story_top"}).json()["redirect"] == "/"  # 「トップへ」で 教材の ホームへ
+    assert "_story_quest" in buttons(t, []) and "_story_top" not in buttons(t, [])   # トップへは ページの 上の「トップにもどる」
+    assert 'class="kz-back"' in c.get("/a/story").text
 
 
 def test_page_admin_only_own_family(env):
@@ -337,3 +337,25 @@ def test_page_admin_only_own_family(env):
     uncle = other.add_profile("おじ", "大人", pin_hash="")
     other.add_role(uncle, "家族の管理者")
     assert kyouzai_pages._is_page_admin(other, other.profile(uncle)) is False
+
+
+def test_home_progress_and_version(env):
+    """ホームの「今日の がんばり」（今日の 回数・何日 続けて いるか）と、ページの 版（/sw.js が 使う）"""
+    c, main = env["c"], env["main"]
+    login(c)
+    c.post("/api/profile", json={"profile_id": env["kid"]})
+    assert c.get("/api/home").json()["progress"] == {"today": 0, "streak": 0}
+    import history
+    import sqlstore
+    from datetime import date, timedelta
+    cols = history.BASE_COLUMNS + history.SHEETS["計算"]
+    for back, n in ((1, 2), (2, 1), (4, 1)):                     # 昨日・おととい（4日前は 続いて いない）
+        d = (date.today() - timedelta(days=back)).isoformat()
+        for i in range(n):
+            sqlstore.insert("計算", cols, [{"日時": f"{d} 09:0{i}:00", "名前": "たろう", "点数": 80}])
+    sqlstore.insert("漢字", history.BASE_COLUMNS + history.SHEETS["漢字"], [{"日時": f"{date.today().isoformat()} 07:00:00", "名前": "いとこ"}])
+    assert c.get("/api/home").json()["progress"] == {"today": 0, "streak": 2}      # 今日 まだ → 昨日までの 2日
+    sqlstore.insert("計算", cols, [{"日時": f"{date.today().isoformat()} 18:00:00", "名前": "たろう", "点数": 90}])
+    assert c.get("/api/home").json()["progress"] == {"today": 1, "streak": 3}
+    assert c.get("/").headers.get("x-kz-ver") == main.BOOT
+    assert "x-kz-ver" not in c.get("/api/home").headers
