@@ -19,7 +19,7 @@ def learned(subject):
         except Exception:
             rows = []
         ss[key] = {str(r.get("単元")) for r in rows
-                                 if str(r.get("名前")) == me and str(r.get("教科")) == subject}
+                                 if kzctx.same_name(r.get("名前"), me) and str(r.get("教科")) == subject}
     return ss[key]
 
 

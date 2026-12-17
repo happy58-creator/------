@@ -219,7 +219,7 @@ def my_records(sheet: str, request: Request):
     if sheet not in RECORD_SHEETS:
         raise HTTPException(400)
     _, name = _me(request)
-    rows = [r for r in history.read_history(sheet) if str(r.get("名前")) == name]
+    rows = [r for r in history.read_history(sheet) if kzctx.same_name(r.get("名前"), name)]
     return {"rows": rows[-500:]}
 
 

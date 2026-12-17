@@ -30,9 +30,16 @@
 import copy
 import random
 import secrets
+import unicodedata
 from pathlib import Path
 
 import story_data
+
+
+def _same_name(a, b):
+    """同じ 人の 名前か（すき間・全角半角の ちがいは 同じ。kzctx.same_name と 同じ きまり）"""
+    k = lambda t: "".join(unicodedata.normalize("NFKC", str(t or "")).split()).lower()
+    return bool(k(a)) and k(a) == k(b)
 
 
 def get_difficulty(difficulty_id):
@@ -1386,7 +1393,7 @@ def backfill_cleared_modes(profile, history_rows, user):
     """称号ができる前に全クリアしていた難易度を、成績の記録（ストーリー）から拾う。そのあと、いまの称号を知らせ済みにする"""
     names = {d["name"]: d["id"] for d in story_data.DIFFICULTIES}
     for row in history_rows or []:
-        if str(row.get("名前")) == user and row.get("結果") == "全クリア":
+        if _same_name(row.get("名前"), user) and row.get("結果") == "全クリア":
             diff = names.get(row.get("難易度"))
             if diff and diff not in profile["cleared_modes"]:
                 profile["cleared_modes"].append(diff)

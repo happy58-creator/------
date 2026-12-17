@@ -104,6 +104,19 @@ def player_name():
     return ctx().name or "ななしさん"
 
 
+def name_key(text):
+    """名前を くらべる ための 形：全角・半角を そろえ、すき間（半角・全角の スペース）を ぜんぶ とる。
+    ログインは「のがみまさき」「のがみ まさき」「のがみ　まさき」の どれでも 通る ので、記録も 同じ 人として 見る"""
+    import unicodedata
+    return "".join(unicodedata.normalize("NFKC", str(text or "")).split()).lower()
+
+
+def same_name(a, b):
+    """同じ 人の 名前か（すき間・全角半角の ちがいは 同じ と みる）"""
+    ka = name_key(a)
+    return bool(ka) and ka == name_key(b)
+
+
 # 常時接続へ「変わった」を 知らせる 係（api/main.py が api.realtime.publish を 入れる。テストなどでは 何も しない）
 publisher = None
 

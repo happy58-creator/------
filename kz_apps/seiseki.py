@@ -35,7 +35,7 @@ def rows_of(sheet):
             rows = []
         hit = cache[sheet] = (time.time(), rows)
     rows = hit[1]
-    return rows if admin else [r for r in rows if str(r.get("名前")) == me]
+    return rows if admin else [r for r in rows if kzctx.same_name(r.get("名前"), me)]
 
 
 # 表ごとの 見せ方：labels＝1行の 説明に 使う 列（さいしょの 列で しぼりこめる）、score＝点の 列、result＝勝ち負けの 列
@@ -78,7 +78,7 @@ def summary(name):
     since = (date.today() - timedelta(days=83)).isoformat()
     days, out = {}, []
     for sheet in sheets:
-        rows = sorted((r for r in rows_of(sheet) if not name or str(r.get("名前")) == name), key=lambda r: str(r.get("日時", "")))
+        rows = sorted((r for r in rows_of(sheet) if not name or kzctx.same_name(r.get("名前"), name)), key=lambda r: str(r.get("日時", "")))
         if not rows:
             continue
         v = VIEW.get(sheet, {})
@@ -122,7 +122,11 @@ def people():
         names = [str(u.get("名前")) for u in (auth._load_users() or []) if str(u.get("名前") or "").strip() and not auth.is_guest_row(u)]
     except Exception:
         names = []
-    return sorted(set(names) | {me}) if names else [me]
+    # 同じ 人の 名前（すき間・全角半角だけ ちがう もの）は 1人に まとめる（自分の 書き方を 先に）
+    out = {kzctx.name_key(me): me}
+    for n in names:
+        out.setdefault(kzctx.name_key(n), n)
+    return sorted(out.values())
 
 
 def handle(v):

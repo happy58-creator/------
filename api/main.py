@@ -236,13 +236,16 @@ def progress(name, today=None):
     if not sqlstore.enabled():
         return {"today": 0, "streak": 0}
     q = sqlstore._q
+    key = kzctx.name_key(name)               # 名前の すき間・全角半角の ちがいは 同じ 人
     for t in STUDY_SHEETS:
         try:
-            rows = sqlstore._run(f"SELECT SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} WHERE {q('名前')} = {sqlstore._ph()} "
-                                 f"AND {q('日時')} >= {sqlstore._ph()} GROUP BY SUBSTR({q('日時')}, 1, 10)", [name, since], fetch=True)
+            rows = sqlstore._run(f"SELECT {q('名前')}, SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} "
+                                 f"WHERE {q('日時')} >= {sqlstore._ph()} GROUP BY {q('名前')}, SUBSTR({q('日時')}, 1, 10)", [since], fetch=True)
         except Exception:
             continue                       # まだ 表が ない
-        for d, n in rows:
+        for who, d, n in rows:
+            if kzctx.name_key(who) != key:
+                continue
             days.add(str(d))
             if str(d) == today.isoformat():
                 count += int(n)

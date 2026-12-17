@@ -147,7 +147,7 @@ def run(cfg, value=None):
     K = cfg["key"]
     if ss.get(f"{K}_rows_for") != me:       # この人の記録（ページを開いたときに1回だけ読む）
         try:
-            ss[f"{K}_rows"] = [r for r in history.read_history(cfg["sheet"]) if str(r.get("名前")) == me]
+            ss[f"{K}_rows"] = [r for r in history.read_history(cfg["sheet"]) if kzctx.same_name(r.get("名前"), me)]
         except Exception:
             ss[f"{K}_rows"] = []
         ss[f"{K}_rows_for"] = me

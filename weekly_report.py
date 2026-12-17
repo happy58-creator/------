@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 import common
 import datastore
 import history
+import kzctx
 
 TAB, COLS = "週レポート", ["キー", "名前", "週", "レポート", "日時"]
 # ITパスポート・基本情報の 分野の 名前（問題IDの 頭 → 分野）
@@ -77,7 +78,7 @@ def facts_of(name, start, end):
     a, b = start.strftime("%Y-%m-%d"), (end + timedelta(days=1)).strftime("%Y-%m-%d")
     out, days = [], set()
     for sheet in SUBJECTS:
-        rows = [r for r in history.read_history(sheet) if str(r.get("名前")) == name and a <= str(r.get("日時")) < b]
+        rows = [r for r in history.read_history(sheet) if kzctx.same_name(r.get("名前"), name) and a <= str(r.get("日時")) < b]
         if not rows:
             continue
         days |= {str(r.get("日時"))[:10] for r in rows}

@@ -359,3 +359,38 @@ def test_home_progress_and_version(env):
     assert c.get("/api/home").json()["progress"] == {"today": 1, "streak": 3}
     assert c.get("/").headers.get("x-kz-ver") == main.BOOT
     assert "x-kz-ver" not in c.get("/api/home").headers
+
+
+def test_name_spacing_same_person(env):
+    """利用者の 名前が「のがみ　まさき」でも、記録の 名前が「のがみまさき」「のがみ まさき」なら 同じ 人の 記録
+    （ログインは すき間が あっても なくても 通る ので、前の 記録は いろいろな 書き方で 入って いる）"""
+    import history
+    import kzctx
+    import sqlstore
+    import story_profile
+    from datetime import date
+    c, fam = env["c"], env["fam"]
+    me = fam.add_profile("のがみ　まさき", "子ども", birthday="2015-04-01")
+    login(c)
+    c.post("/api/profile", json={"profile_id": me})
+    assert kzctx.same_name("のがみまさき", "のがみ　まさき") and kzctx.same_name("ノガミ マサキ", "ﾉｶﾞﾐ　ﾏｻｷ")
+    assert not kzctx.same_name("のがみまさき", "のがみたろう") and not kzctx.same_name("", "")
+    # 連打（/api/record）：前の 書き方の 記録も 自分の 記録
+    rcols = history.BASE_COLUMNS + history.SHEETS["連打"]
+    sqlstore.insert("連打", rcols, [{"日時": "2026-12-01 10:00:00", "名前": "のがみまさき", "コース秒数": 10, "回数": 40},
+                                  {"日時": "2026-12-02 10:00:00", "名前": "のがみ まさき", "コース秒数": 10, "回数": 50},
+                                  {"日時": "2026-12-03 10:00:00", "名前": "のがみたろう", "コース秒数": 10, "回数": 99}])
+    assert sorted(r["回数"] for r in c.get("/api/record?sheet=連打").json()["rows"]) == [40, 50]
+    # ホームの「今日の がんばり」
+    sqlstore.insert("計算", history.BASE_COLUMNS + history.SHEETS["計算"],
+                    [{"日時": f"{date.today().isoformat()} 08:00:00", "名前": "のがみ まさき", "点数": 70}])
+    assert c.get("/api/home").json()["progress"]["today"] == 1
+    # ストーリーの セーブ：前の 書き方の 名前の セーブを 読み、同じ 行に 上書き（行を ふやさない）
+    sqlstore.upsert(story_profile.SHEET, story_profile.HEADER, "名前",
+                    {"名前": "のがみまさき", "データ": '{"money": 777}', "更新日時": "2026-12-01 00:00:00"})
+    prof = story_profile.load_profile("のがみ　まさき")
+    assert prof["money"] == 777
+    prof["money"] = 778
+    story_profile.save_profile("のがみ　まさき", prof)
+    rows = sqlstore.rows(story_profile.SHEET, story_profile.HEADER)
+    assert [r["名前"] for r in rows] == ["のがみまさき"] and '"money":778' in rows[0]["データ"]

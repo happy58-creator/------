@@ -37,6 +37,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, HTTPException, Request
 
+import kzctx  # noqa: E402  （名前の くらべ方：すき間・全角半角の ちがいは 同じ 人）
+
 from . import config, db
 
 router = APIRouter()
@@ -267,7 +269,7 @@ def subs_for(apps, topic, family=None, names=None, not_device=""):
             continue
         if family is not None and r["家族ID"] != family:
             continue
-        if names is not None and r["名前"] not in names:
+        if names is not None and not any(kzctx.same_name(r["名前"], n) for n in names):
             continue
         if not_device and r["端末鍵"] == not_device:
             continue
@@ -449,7 +451,7 @@ def _mine(app, request, endpoint):
     family, name, dev = _who(app, request)
     rows = _rows(f"{db.q('鍵')} = {db.ph()}", [_hash(app, endpoint)])
     r = rows[0] if rows else None
-    if r and app == "kyouzai" and (r["家族ID"], r["名前"]) != (family, name):
+    if r and app == "kyouzai" and (r["家族ID"] != family or not kzctx.same_name(r["名前"], name)):
         return None                                  # 教材：ほかの 人の 設定は さわらない（同じ スマホを 家族で 使う ときは 選んだ 人の 分）
     return r
 

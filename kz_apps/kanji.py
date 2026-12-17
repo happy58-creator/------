@@ -122,7 +122,7 @@ def th_marks(name):
     """{字: [まちがえた画の番号]}（その人の分）"""
     out = {}
     for r in datastore.read(TH_TAB, TH_COLS):
-        if r.get("名前") == name and r.get("画"):
+        if kzctx.same_name(r.get("名前"), name) and r.get("画"):
             out[r.get("字")] = [int(x) for x in str(r.get("画")).split(",") if x.strip().isdigit()]
     return out
 
