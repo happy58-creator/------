@@ -1,5 +1,5 @@
 """せいせきの履歴：これまでの記録を見る（管理者は みんなの記録）。
-画面はぜんぶ JavaScript（web/history）。Python は「えらんだシートの記録を読む」「その回の結果をPDFにする」だけ。
+画面はぜんぶ JavaScript（web/seiseki）。Python は「まとめ（表ごとの 回数・点・日ごとの 回数）」「えらんだシートの記録を読む」「その回の結果をPDFにする」など。
 スプレッドシートの読みこみをへらすため、シートごとの記録は60秒だけセッションにとっておく。"""
 import json
 import time
@@ -38,6 +38,74 @@ def rows_of(sheet):
     return rows if admin else [r for r in rows if str(r.get("名前")) == me]
 
 
+# 表ごとの 見せ方：labels＝1行の 説明に 使う 列（さいしょの 列で しぼりこめる）、score＝点の 列、result＝勝ち負けの 列
+VIEW = {
+    "計算": {"labels": ["コース", "計算"], "score": "点数"},
+    "連打": {"labels": ["コース秒数", "ランク"], "score": "回数", "unit": "回"},
+    "国語": {"labels": ["テーマ", "科目"], "score": "点数"},
+    "学習": {"labels": ["教科", "単元名"]},
+    "タイピング": {"labels": ["種類", "テーマ", "モード"], "score": "点数"},
+    "漢字": {"labels": ["学年", "モード"], "score": "点数"},
+    "プログラミング": {"labels": ["言語", "テーマ"], "score": "点数"},
+    "英語": {"labels": ["コース", "テーマ"], "score": "点数"},
+    "スピーキング": {"labels": ["モード", "テーマ"], "score": "点数"},
+    "チェス": {"labels": ["あそびかた", "難易度"], "result": "結果"},
+    "ボードゲーム": {"labels": ["ゲーム", "難易度"], "result": "結果"},
+    "オンライン対戦": {"labels": ["ゲーム", "相手"], "result": "結果"},
+    "トランプ": {"labels": ["ゲーム", "人数"], "result": "結果"},
+    "ストーリー": {"labels": ["難易度", "クリアしたステージ"], "result": "結果"},
+    "ITパスポート": {"labels": ["モード", "内容"], "score": "点数"},
+    "基本情報": {"labels": ["モード", "内容"], "score": "点数"},
+    "ログイン": {"labels": ["操作", "種類"]},
+    "入力チェック": {"labels": ["ページ", "理由"]},
+}
+STUDY = {"計算", "国語", "学習", "タイピング", "漢字", "プログラミング", "英語", "スピーキング", "ITパスポート", "基本情報"}
+WIN = ("勝ち", "かち", "勝利", "クリア", "1位")
+
+
+def _num(v):
+    try:
+        return float(str(v).replace(",", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def summary(name):
+    """まとめ：表ごとの 回数・さいご・ベスト・平均・さいきんの 点と、日ごとの 回数（84日）"""
+    from datetime import date, timedelta
+    admin, me, sheets = _who()
+    name = name if admin else me
+    since = (date.today() - timedelta(days=83)).isoformat()
+    days, out = {}, []
+    for sheet in sheets:
+        rows = sorted((r for r in rows_of(sheet) if not name or str(r.get("名前")) == name), key=lambda r: str(r.get("日時", "")))
+        if not rows:
+            continue
+        v = VIEW.get(sheet, {})
+        last = rows[-1]
+        item = {"sheet": sheet, "count": len(rows), "last": str(last.get("日時", ""))[:16],
+                "label": "・".join(str(last.get(c)) for c in v.get("labels", [])[:2] if str(last.get(c, "")).strip()),
+                "study": sheet in STUDY, "unit": v.get("unit", "点" if v.get("score") == "点数" else "")}
+        if v.get("score"):
+            sc = [x for x in (_num(r.get(v["score"])) for r in rows) if x is not None]
+            if sc:
+                item.update(best=max(sc), avg=round(sum(sc) / len(sc), 1), lastScore=sc[-1], recent=sc[-12:])
+        if v.get("result"):
+            res = [str(r.get(v["result"], "")) for r in rows]
+            item.update(wins=sum(1 for x in res if any(w in x for w in WIN)), games=len(res))
+        week = (date.today() - timedelta(days=6)).isoformat()
+        item["week"] = sum(1 for r in rows if str(r.get("日時", ""))[:10] >= week)
+        out.append(item)
+        for r in rows:
+            d = str(r.get("日時", ""))[:10]
+            if d >= since:
+                k = days.setdefault(d, [0, 0])
+                k[0] += 1
+                k[1] += sheet in STUDY
+    out.sort(key=lambda x: x["last"], reverse=True)
+    return {"name": name, "items": out, "days": days}
+
+
 def rec_key(r):
     try:
         return json.loads(r.get("詳細") or "").get("a") or ""
@@ -68,6 +136,8 @@ def handle(v):
         except Exception as e:
             print(f"[週レポート] {type(e).__name__}: {e}", flush=True)
             return {"error": common.ai_error_text(e) if hasattr(common, "ai_error_text") else f"レポートを 作れなかったよ（{e}）"}
+    if t == "summary":
+        return {"summary": summary(str(v.get("name") if v.get("name") is not None else me))}
     if sheet not in sheets:
         return {"error": "そのシートは見られないよ"}
     if t == "load":
@@ -76,7 +146,7 @@ def handle(v):
         rows = rows_of(sheet)
         cols = [c for c in history.BASE_COLUMNS + history.SHEETS[sheet] if c not in HIDDEN]
         out = [{**{c: r.get(c, "") for c in cols}, "_i": i, "_pdf": bool(str(r.get("詳細") or "").strip())} for i, r in enumerate(rows)]
-        res = {"sheet": sheet, "cols": cols, "rows": out}
+        res = {"sheet": sheet, "cols": cols, "rows": out, "view": VIEW.get(sheet, {})}
         if sheet == "スピーキング":                    # 録音が残っている回（_rec：キー、_lock：鍵）
             keys = voice_store.keys_of(None if admin else me)
             for o, r in zip(out, rows):

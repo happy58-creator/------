@@ -593,9 +593,9 @@ header[data-testid="stHeader"] { display: none !important; }
 .pslot img, .pslot .pempty { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; flex: none; }
 .pslot .pempty { display: flex; align-items: center; justify-content: center; border: 1px dashed rgba(233,214,166,.4); opacity: .6; }
 .pslot div { min-width: 0; line-height: 1.2; }
-.pslot small { display: block; font-size: 10px; color: #ffe28a; white-space: nowrap; }
+.pslot small { display: block; font-size: 11.5px; color: #ffe28a; white-space: nowrap; }
 .pslot b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pslot span { display: block; font-size: 10px; opacity: .7; white-space: nowrap; }
+.pslot span { display: block; font-size: 11.5px; opacity: .8; white-space: nowrap; }
 /* ホーム：キャラのカードを横にスライド */
 .st-key-story_cards [data-testid="stHorizontalBlock"]:not([class*="st-key-story_panel"] [data-testid="stHorizontalBlock"]) {
   flex-wrap: nowrap !important; overflow-x: auto !important; scroll-snap-type: x mandatory; gap: 10px !important;

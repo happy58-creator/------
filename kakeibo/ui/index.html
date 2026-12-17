@@ -59,14 +59,14 @@ input,select{font:inherit;color:inherit}
 .field:last-child{border-bottom:0}
 .field label{font-size:13px;color:var(--sub);font-weight:700}
 .field input,.field select{width:100%;border:0;outline:0;background:transparent;font-size:16px;padding:10px 0}
-.datebox{display:grid;grid-template-columns:36px 1fr 36px;align-items:center;text-align:center}
-.datebox button{height:40px;font-size:22px;color:var(--sub)}
-.datebox .d{position:relative;font-weight:700}
+.datebox{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center}
+.datebox button{height:44px;font-size:22px;color:var(--sub)}
+.datebox .d{position:relative;font-weight:700;min-height:44px;display:flex;align-items:center;justify-content:center}
 .datebox .d input{position:absolute;inset:0;opacity:0;width:100%}
 .amount{display:flex;align-items:center;gap:4px;font-size:24px;font-weight:800}
 .amount input{font-size:24px;font-weight:800;text-align:right}
 .sec{font-weight:800;margin:18px 2px 8px;display:flex;justify-content:space-between;align-items:baseline}
-.sec .link{font-size:13px;color:var(--accent);font-weight:700}
+.sec .link{font-size:13px;color:var(--accent);font-weight:700;padding:12px 4px;margin:-12px -4px}
 .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .cat{aspect-ratio:1/1;background:linear-gradient(160deg,#fdeef3,#fadbe5);color:#b24d72;border-radius:14px;border:2px solid #f6cfdc;box-shadow:0 2px 8px rgba(220,120,150,.12);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:700;overflow:hidden}
@@ -189,7 +189,7 @@ input,select{font:inherit;color:inherit}
 .rbox:not(.wide) b{margin-left:0;text-align:right;font-size:clamp(15px,4.6vw,19px)}
 .rbox.wide{grid-column:1/-1}
 .rbox.wide b{font-size:22px}
-.rf{height:28px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:800;border:1.5px solid;flex:none}
+.rf{height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:800;border:1.5px solid;flex:none}
 .rf0{color:#555;border-color:#d5d8de;background:#f4f5f7}
 .rf1{color:#2a8c4a;border-color:#bfe3c8;background:#eef7ee}
 .rf2{color:#3a5bd0;border-color:#c5d0fa;background:#eef2ff}
@@ -222,8 +222,8 @@ input,select{font:inherit;color:inherit}
 .tsumi .trow > b{text-align:right;font-size:13.5px;white-space:nowrap}
 .tpay{font-size:11px;color:var(--sub);text-align:center;line-height:1.25}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{height:36px;padding:0 12px;border-radius:999px;background:#fff;border:1.5px solid #f0d3de;color:#8a5468;font-weight:700;font-size:13px}
-.chip.sm{height:32px;min-width:34px;padding:0 6px;font-size:12px}
+.chip{height:38px;padding:0 14px;border-radius:999px;background:#fff;border:1.5px solid #f0d3de;color:#8a5468;font-weight:700;font-size:13px}
+.chip.sm{height:36px;min-width:36px;padding:0 6px;font-size:12px}
 .chip.on{background:#d9658e;border-color:#d9658e;color:#fff}
 
 .pkind{margin-left:auto;height:30px;width:76px;border-radius:999px;font-size:13px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;

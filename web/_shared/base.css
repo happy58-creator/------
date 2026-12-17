@@ -21,7 +21,7 @@ h2{margin:2px 0 6px;font-size:21px}
 .seg button{border-radius:10px;padding:10px 4px;font-weight:800;font-size:15px;color:var(--sub)}
 .seg button.on{background:#fff;color:var(--priD);box-shadow:0 1px 4px rgba(20,30,60,.08)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 14px;min-height:38px;font-size:13px;font-weight:700}
 .chip.on{border-color:var(--pri);background:var(--priL);color:var(--priD)}
 .list{background:#fff;border:1px solid var(--line);border-radius:16px;padding:0 14px;margin-bottom:12px}
 .urow,.lrow{display:flex;align-items:center;gap:10px;width:100%;border-top:1px solid var(--line);padding:11px 2px;text-align:left}
@@ -146,7 +146,7 @@ h2{margin:2px 0 6px;font-size:21px}
 .pk b{display:block;font-size:15px}.pk small{display:block;color:var(--sub);font-size:12px;line-height:1.4}
 .pk.on{border-color:var(--pri);background:var(--priL)}.pk.on b{color:var(--priD)}
 .sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.sugg button{font-size:12px;font-weight:700;color:var(--sub);background:#f1f3f8;border-radius:999px;padding:4px 10px}
+.sugg button{font-size:14px;font-weight:700;color:var(--sub);background:#f1f3f8;border-radius:999px;padding:0 14px;min-height:38px}
 
 /* アイコン（icons.js）。文字の大きさに合わせる */
 .ic{width:1.15em;height:1.15em;vertical-align:-.2em;flex:none;margin-right:.3em;display:inline-block}

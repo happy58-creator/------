@@ -167,7 +167,7 @@ h2{margin:2px 0 6px;font-size:21px}h3{margin:0 0 8px;font-size:16px}
 .row.tdo .ico{width:38px;height:38px;border-radius:11px;background:var(--priL);color:var(--pri);display:grid;place-items:center;flex:none}
 .row.tdo b{display:block}.row.tdo small{color:var(--sub);font-size:12px}
 .done-mark{color:var(--ok);font-weight:900;font-size:18px}
-.tline{margin-top:6px}.tline a{color:var(--pri)}
+.tline{margin-top:6px}.tline a{color:var(--pri);display:inline-block;padding:10px 6px;margin:-10px -2px;font-weight:700}
 .dday{cursor:pointer}.dday b.tbd{font-size:17px;padding:4px 0}
 .goal .fscore small{white-space:nowrap}
 .qtime{margin-left:auto;display:inline-flex;align-items:center;gap:3px;color:var(--sub);font-weight:700}.qtime i{font-style:normal;font-weight:500;font-size:11px}

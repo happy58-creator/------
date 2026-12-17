@@ -158,3 +158,25 @@ def test_story_quest_flow(kid):
     comps = [n for n in walk(t, []) if n["t"] == "component"]
     assert comps and comps[0]["name"] == "story_battle" and comps[0]["dir"] == "story"
     assert comps[0]["args"]                                                                   # 戦闘の 画面に わたす もの
+
+
+def test_history_summary(kid):
+    """せいせきの履歴の まとめ：アプリごとの 回数・ベスト・勝ち数と、日ごとの 回数（自分の 分だけ）"""
+    import history
+    import sqlstore
+    from datetime import date
+    c, today = kid["c"], date.today().isoformat()
+    cols = history.BASE_COLUMNS + history.SHEETS["計算"]
+    for t, sc in (("09:00", 60), ("10:00", 90), ("08:00", 70)):          # 記録した 順が ばらばらでも 時刻で ならべる
+        sqlstore.insert("計算", cols, [{"日時": f"{today} {t}:00", "名前": "たろう", "コース": "5年", "計算": "割合", "点数": sc}])
+    sqlstore.insert("計算", cols, [{"日時": f"{today} 11:00:00", "名前": "いとこ", "点数": 100}])
+    sqlstore.insert("チェス", history.BASE_COLUMNS + history.SHEETS["チェス"], [{"日時": f"{today} 12:00:00", "名前": "たろう", "結果": "勝ち"}])
+    ask(c, "history", None)
+    r = ask(c, "history", {"type": "summary", "name": "", "nonce": "n1"})["args"]["reply"]["summary"]
+    assert r["name"] == "たろう"                                         # 管理者で なければ 自分の 分だけ
+    it = {x["sheet"]: x for x in r["items"]}
+    assert it["計算"]["count"] == 3 and it["計算"]["best"] == 90 and it["計算"]["lastScore"] == 90 and it["計算"]["recent"] == [70, 60, 90]
+    assert it["チェス"]["wins"] == 1 and it["チェス"]["games"] == 1 and not it["チェス"]["study"]
+    assert r["days"][today] == [4, 3]                                     # ぜんぶ 4回・べんきょう 3回
+    v = ask(c, "history", {"type": "load", "sheet": "計算", "nonce": "n2"})["args"]["reply"]
+    assert v["view"]["score"] == "点数" and all(x["名前"] == "たろう" for x in v["rows"])
