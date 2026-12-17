@@ -41,6 +41,7 @@ PAGES = {
     "online": ("online_page", "online"),      # 1秒ごとに 部屋を 見に くる（POLL）
 }
 POLL = {"online": 1000}
+RT = {"online": "online"}         # 常時接続（realtime/server.js）で「変わった」を すぐ 受けとる アプリ。つながらない ときは POLL で 見に くる
 # 画面だけで 動く アプリ（もとは Streamlit の ボタンで 作って いた ので、画面を 作り直した）
 STANDALONE = {"janken": "janken_app", "lottery": "lottery_app", "rapid": "rapid_app"}
 RECORD_SHEETS = {"連打"}          # 画面から 記録を 足せる 表（/api/record）
@@ -84,7 +85,7 @@ def _is_page_admin(fam, prof):
     return any("システム管理者" in fam.roles(x["利用者ID"]) for x in fam.profiles(include_paused=True))
 
 
-def _ctx_for(s, query=None):
+def _ctx_for(s, query=None, client=""):
     """この 端末・この 人の Ctx（state は たのみごとを またいで 残る）と、その 人の 鍵"""
     k = (s.device["端末ID"], s.profile["利用者ID"])
     with _GLOBAL:
@@ -99,13 +100,14 @@ def _ctx_for(s, query=None):
         pass
     if age is None and p["種類"] == "大人":
         age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
-    c = kzctx.Ctx(name=p["元の名前"] or p["名前"], age=age, admin=_is_page_admin(s.family, p), state=state, query=query)
+    c = kzctx.Ctx(name=p["元の名前"] or p["名前"], age=age, admin=_is_page_admin(s.family, p), state=state, query=query,
+                   client=client[:40])
     return c, lock
 
 
-def _run(key, s, value=None, q=""):
+def _run(key, s, value=None, q="", client=""):
     mod = importlib.import_module("kz_apps." + PAGES[key][0])
-    c, lock = _ctx_for(s, _query(q))
+    c, lock = _ctx_for(s, _query(q), client)
     with lock, kzctx.using(c):
         args = mod.run(value)
     return JSONResponse(content=json.loads(json.dumps({"args": args, "notices": c.notices}, default=_json_default, ensure_ascii=False)))
@@ -132,14 +134,14 @@ def _need(request: Request):
 def get_args(key: str, request: Request, q: str = ""):
     if key not in PAGES:
         raise HTTPException(404)
-    return _run(key, _need(request), q=q)
+    return _run(key, _need(request), q=q, client=request.headers.get("x-kz-client", ""))
 
 
 @router.post("/api/a/{key}")
 def post_value(key: str, body: dict, request: Request):
     if key not in PAGES:
         raise HTTPException(404)
-    return _run(key, _need(request), body.get("value"), body.get("q") or "")
+    return _run(key, _need(request), body.get("value"), body.get("q") or "", request.headers.get("x-kz-client", ""))
 
 
 def page(key, request: Request):
@@ -173,7 +175,8 @@ def page(key, request: Request):
     d = PAGES[key][1]
     html = (WEB / d / "index.html").read_text(encoding="utf-8")
     inject = (f'<base href="/web/{d}/">\n{_head("kyouzai", title)}\n'
-              f'<script src="/static/kz_bridge.js" data-key="{key}" data-poll="{POLL.get(key, 0)}"></script>\n'
+              + ('<script src="/static/rt.js"></script>\n' if key in RT else "")
+              + f'<script src="/static/kz_bridge.js" data-key="{key}" data-poll="{POLL.get(key, 0)}" data-rt="{RT.get(key, "")}"></script>\n'
               # Streamlit の 中では まわりに 余白が あった ので、同じ くらいに。下は「ホーム」ボタンの ぶん あける
               '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 24px!important;box-sizing:border-box}</style>\n'
               + BACK_CSS + "\n" + _pdf_viewer())

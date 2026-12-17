@@ -43,6 +43,8 @@ MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
+# ロビーの 一覧（部屋・招待・だれが いるか）が 変わる 操作。ほかの 操作（手・スタンプなど）は その 部屋の 中だけ
+LOBBY_OPS = {"create", "join", "leave", "start", "end", "resign", "rematch", "cpu", "invite", "loose"}
 STAMPS = ["👍", "😆", "😮", "😭", "🔥", "🙏", "🎉", "🤔"]
 SAVE_TAB, SAVE_COLS = "みらいすごろくセーブ", ["名前", "期", "データ", "日時"]   # 期の おわりの ステータス（1人 1つ。新しい ほうで 上書き）
 history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相手", "結果", "内容"])   # history.py にも ある
@@ -522,6 +524,8 @@ def run(value=None):
         ss["ol_q"] = q
         rid, err = act(me, {"op": "join", "room": q})
         ss["ol_room"], ss["ol_err"] = rid, err
+        if not err:
+            kzctx.publish(f"online:room:{rid}", "online:lobby")
     done = ss.setdefault("ol_done", set())
     val = value
     if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
@@ -538,6 +542,9 @@ def run(value=None):
                 ss["ol_room"] = rid2 or rid
             elif val.get("op") == "leave":
                 ss["ol_room"] = None
+            if not err:                                  # 部屋の みんなに すぐ 知らせる（ロビーが 変わる 操作は ロビーにも）
+                kzctx.publish(f"online:room:{rid2 or val.get('room') or rid}",
+                              "online:lobby" if val.get("op") in LOBBY_OPS else "")
     heartbeat(me, c.age)
     rid = ss.get("ol_room")
     view = room_view(rid, me) if rid else None

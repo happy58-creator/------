@@ -19,7 +19,7 @@
       method,
       credentials: "same-origin",
       keepalive: !!keepalive,
-      headers: { "x-kyouzai": "1", ...(body ? { "content-type": "application/json" } : {}) },
+      headers: { "x-kyouzai": "1", "x-kz-client": window.KZRT ? KZRT.id : "", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   }
@@ -66,8 +66,20 @@
     for (const v of sendQueue) request("POST", v, true).catch(() => {});
   }
 
+  // 常時接続：家族の ほかの 端末が 保存したら、すぐ 読みなおす（自分の 保存は 返事で もう 新しい）
+  let rt = null, soon = null;
+  function refreshSoon() {
+    if (soon) return;
+    soon = setTimeout(() => {
+      soon = null;
+      if (busy || sendQueue.length) return refreshSoon();
+      call("GET").then(render).catch(() => {});
+    }, 150);
+  }
+
   function onMessage(m) {
     if (m.type === "kz:ready") {
+      if (window.KZRT && !rt) { rt = KZRT.connect(APP, () => refreshSoon()); rt.sub(["kb"]); }
       call("GET").then(render).catch(() => notice("よみこめませんでした。ページを 開きなおしてください"));
     } else if (m.type === "kz:value") {
       sendQueue.push(m.value || {});

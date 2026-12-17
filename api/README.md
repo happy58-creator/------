@@ -1,6 +1,6 @@
 # きょうざい FastAPI 版（Streamlit 版の 置きかえ）
 
-順番：①土台 ②家計簿・買い物 ③教材・ゲーム（ここまで 済み） ④オンライン対戦を Node で 常時接続に（今は 1秒ごとに 見に くる 形で 動く） ⑤Streamlit を 止める（済み）
+順番：①土台 ②家計簿・買い物 ③教材・ゲーム（ここまで 済み） ④オンライン対戦などを Node で 常時接続に（済み） ⑤Streamlit を 止める（済み）
 
 ## 教材の アプリの 動かし方（3とおり）
 - 画面＋Python の アプリ（算数・国語・英語・漢字・タイピング・ITパス など・オンライン対戦）：中身は `kz_apps/〇〇.py` の `run(value)`。
@@ -32,3 +32,12 @@ KZ_SQLITE=/tmp/t.db KZ_INSECURE_COOKIE=1 uvicorn api.main:app --port 8000
 cd frontend && npm run dev
 python -m pytest tests/test_api.py
 ```
+
+## 常時接続（Node：realtime/server.js）
+- 「変わった」を すぐ 画面に 知らせる だけ（データは 持たない）。知らせを 受けた 画面は いつもの API で 読みなおす
+- 話題：オンライン対戦（online:lobby・online:room:〇〇）、家計簿・買い物リスト（kb）
+- FastAPI → Node：`api/realtime.py` の publish()（127.0.0.1:8001/publish・ひみつの 鍵 .rt_secret）
+- 画面 → Node：`/static/rt.js`。札（/api/rt/ticket）を もらって wss://〜.ts.net/rt/ に つなぐ（Funnel の /rt → 8001番）
+- Node が 止まって いても 動く（オンライン対戦は 1秒ごとに 見に くる 形に もどる）
+- テスト：`node realtime/test.js`、`python -m pytest tests/test_realtime.py`
+- ログ：~/Library/Logs/kyouzai-rt.log、ようす：`curl -s 127.0.0.1:8001/health`

@@ -11,9 +11,10 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
+import kzctx
 import sqlstore
 
-from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, security
+from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, realtime, security
 from .pages import HOME_APPS, _app_meta, _head
 
 
@@ -27,7 +28,9 @@ async def _lifespan(app):
 app = FastAPI(title="きょうざい", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 app.include_router(kakeibo.router)      # 家計簿（教材とは 別の アプリ。ログインも 別）
 app.include_router(kaimono.router)      # 買い物リスト（教材・家計簿とは 別の アプリ。ログインも 別）
-app.include_router(kyouzai_pages.router)  # 教材の アプリ（今の pages/*.py を そのまま 動かす）
+app.include_router(kyouzai_pages.router)  # 教材の アプリ（kz_apps/〇〇.py）
+app.include_router(realtime.router)      # 常時接続（realtime/server.js）の 札
+kzctx.publisher = realtime.publish       # 教材の アプリ（オンライン対戦）が「変わった」を 知らせる 先
 
 
 # ---------------------------------------------------------------------------

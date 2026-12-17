@@ -21,7 +21,7 @@ _cur = contextvars.ContextVar("kz_ctx", default=None)
 class Ctx:
     """いま 使っている 人。state は 端末と 人ごとの 入れもの（たのみごとを またいで 残る）"""
 
-    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None):
+    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None, client=""):
         self.name = name                    # 記録の「名前」（その人の 今までの 名前）
         self.age = age
         self.admin = bool(admin)
@@ -29,6 +29,7 @@ class Ctx:
         self.state = state if state is not None else {}
         self.query = dict(query or {})      # 画面の URL の ?room=1234 など
         self.notices = []                   # 画面に 出す お知らせ [{"kind", "text"}]
+        self.client = client                # 画面の 番号（常時接続で「自分が 変えた」 知らせを 見分ける）
 
 
 @contextmanager
@@ -100,6 +101,15 @@ SS = _StateView()
 
 def player_name():
     return ctx().name or "ななしさん"
+
+
+# 常時接続へ「変わった」を 知らせる 係（api/main.py が api.realtime.publish を 入れる。テストなどでは 何も しない）
+publisher = None
+
+
+def publish(*topics):
+    if publisher is not None:
+        publisher(*topics, by=ctx().client)
 
 
 def toast(text, kind="info"):

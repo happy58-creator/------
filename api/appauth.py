@@ -154,7 +154,7 @@ class AppAuth:
             return HTMLResponse(html, headers={"Cache-Control": "no-store"})
         html = (ui_dir / "index.html").read_text(encoding="utf-8")
         html = re.sub(r"<title>.*?</title>", "", html, count=1)
-        inject = f'<base href="/{self.app}/ui/">\n{head}\n<script src="/static/bridge.js" data-app="{self.app}"></script>'
+        inject = f'<base href="/{self.app}/ui/">\n{head}\n<script src="/static/rt.js"></script>\n<script src="/static/bridge.js" data-app="{self.app}"></script>'
         html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + inject, 1)
         return self.renew(request, HTMLResponse(html, headers={"Cache-Control": "no-store"}))
 

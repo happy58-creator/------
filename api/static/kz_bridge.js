@@ -6,6 +6,8 @@
   "use strict";
   const KEY = document.currentScript.dataset.key;
   const POLL = +(document.currentScript.dataset.poll || 0);   // オンライン対戦：この 間かくで サーバーを 見に くる
+  const RT = document.currentScript.dataset.rt || "";          // 常時接続の 話題の 種類（online）。つながって いる あいだは 見に くる 間かくを あける
+  const SLOW = 6000;                                            // 常時接続 中の 見に くる 間かく（念のため）
   const API = "/api/a/" + KEY, Q = location.search;
   const sendQueue = [];
   let busy = false;
@@ -17,7 +19,7 @@
     if (body) body.q = Q;
     return fetch(method === "GET" ? API + "?q=" + encodeURIComponent(Q) : API, {
       method, credentials: "same-origin", keepalive: !!keepalive,
-      headers: { "x-kyouzai": "1", ...(body ? { "content-type": "application/json" } : {}) },
+      headers: { "x-kyouzai": "1", "x-kz-client": window.KZRT ? KZRT.id : "", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   }
@@ -48,7 +50,22 @@
 
   function show(res) {
     for (const n of res.notices || []) if (n.kind !== "info") notice(n.text);
+    if (rt && res.args) rt.sub(topicsOf(res.args));
     render(res.args);
+  }
+
+  // ---- 常時接続：部屋の 中なら その 部屋、そうでなければ ロビーの 知らせを 聞く。知らせが 来たら すぐ 読みなおす
+  const topicsOf = (a) => (a.room && a.room.id ? ["online:room:" + a.room.id] : ["online:lobby"]);
+  let rt = null, soon = null;
+  function refreshSoon() {
+    if (soon) return;
+    soon = setTimeout(async () => {
+      soon = null;
+      if (busy || sendQueue.length || polling) return refreshSoon();
+      polling = true;
+      try { show(await call("GET")); } catch (e) { /* つぎの 知らせか、見に くる ときに */ }
+      polling = false;
+    }, 80);
   }
 
   async function flush() {
@@ -73,6 +90,7 @@
   let polling = false;
   function poll() {
     if (!POLL) return;
+    const wait = rt && rt.connected ? SLOW : POLL;
     setTimeout(async () => {
       if (!busy && !sendQueue.length && !polling && document.visibilityState === "visible") {
         polling = true;
@@ -80,12 +98,13 @@
         polling = false;
       }
       poll();
-    }, POLL);
+    }, wait);
   }
 
   window.postMessage = function (msg, ...rest) {
     if (msg && msg.isKzMessage) {
       if (msg.type === "kz:ready") {
+        if (RT && window.KZRT && !rt) rt = KZRT.connect("kyouzai", () => refreshSoon());
         call("GET").then(show).catch((e) => { if (e.message !== "login") notice("よみこめなかったよ。ページを ひらきなおしてね"); });
         poll();
       }

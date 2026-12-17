@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import config
+from . import config, realtime
 from .appauth import AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
@@ -72,6 +72,7 @@ def post_state(val: dict, request: Request):
     if isinstance(req, dict) and req.get("id") and req["id"] not in done:       # AI（ふりかえり・品名を そろえる・献立から 材料）
         done.append(req["id"])
         s["ai"] = kb_ai.handle(req, [g["名前"] for g in genres()])
+    saved = 0
     with _LOCK:
         for a in val.get("queue") or []:
             if not isinstance(a, dict) or a.get("id") in done:
@@ -84,6 +85,9 @@ def post_state(val: dict, request: Request):
                 error = f"保存できませんでした（{type(e).__name__}）"
                 break
             done.append(a["id"])
+            saved += 1
+    if saved:                                    # ほかの 端末（家族の スマホ）に すぐ 知らせる
+        realtime.publish("kb", by=request.headers.get("x-kz-client", ""))
     if val.get("logout"):
         return AUTH.logout(key)
     out = _args(key)
