@@ -9,12 +9,13 @@
 import re
 import sys
 import threading
+from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import config, realtime
+from . import config, push, realtime
 from .appauth import AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
@@ -174,6 +175,14 @@ def data():
     }
 
 
+ADDS = ("add_record", "add_records", "pay_sub", "update_records")
+
+
+def _spent(month):
+    """その 月の カテゴリごとの 支出"""
+    return calc.by_category(calc.in_month(store.load("記録"), month), EXPENSE)
+
+
 def _args(key):
     s = AUTH.state(key)
     return {"data": data(), "done": list(s["done"])[-200:], "token": "", "ocr": s["ocr"], "ai": s["ai"]}
@@ -199,6 +208,9 @@ def post_state(val: dict, request: Request):
         done.append(req["id"])
         s["ocr"] = read_ocr(req)
     saved = 0
+    adding = any(isinstance(a, dict) and a.get("id") not in done and a.get("type") in ADDS for a in val.get("queue") or [])
+    month = date.today().isoformat()[:7]
+    before = _spent(month) if adding else None
     with _LOCK:
         for a in val.get("queue") or []:
             if not isinstance(a, dict) or a.get("id") in done:
@@ -213,6 +225,11 @@ def post_state(val: dict, request: Request):
             saved += 1
     if saved:                                    # ほかの 端末（家族の スマホ）に すぐ 知らせる
         realtime.publish("kb", by=request.headers.get("x-kz-client", ""))
+    if saved and before is not None:             # 予算を こえたら スマホに 通知（その 月・その カテゴリで 1回）
+        try:
+            push.budget_crossed(before, _spent(month), store.load("予算"), month)
+        except Exception as e:
+            print(f"[家計簿] 予算の 通知：{type(e).__name__}: {e}", flush=True)
     if val.get("logout"):
         return AUTH.logout(key)
     out = _args(key)

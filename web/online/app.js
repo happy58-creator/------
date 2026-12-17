@@ -68,6 +68,8 @@
       setInterval(() => { annotate(); S.tick++; }, 1000);
       // 招待が とどいたら 知らせる（ロビーに いる とき）
       let knownInv = null;
+      // 招待を スマホの 通知で 受ける 設定（ロビーの いちばん下）
+      watch(() => !S.room && !!S.lobby, (v) => { if (v) Vue.nextTick(() => { const el = document.getElementById("kzPush"); if (el && window.KZPUSH && !el.dataset.m) { el.dataset.m = "1"; KZPUSH.mount(el, { app: "kyouzai", topics: [["invite", "ゲームに 招待された"]] }); } }); }, { immediate: true });
       watch(() => S.lobby && S.lobby.invites.map(r => r.id).join(","), (v) => {
         const ids = v ? v.split(",").filter(Boolean) : [];
         if (knownInv && ids.some(id => !knownInv.includes(id))) {
@@ -304,6 +306,7 @@
           <button v-for="r in S.lobby.watch" :key="'w' + r.id" class="row" @click="send({ op: 'watch', room: r.id })">
             <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.players.join('・') }}・たいせん中{{ r.watchers ? '・👀 ' + r.watchers + '人が 見ています' : '' }}</small></span><span class="go">見る ›</span></button>
         </div>
+        <div v-if="S.lobby" class="card" id="kzPush"></div>
       </template>
 
       <!-- ===== 部屋 ===== -->

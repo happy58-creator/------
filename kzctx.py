@@ -21,7 +21,7 @@ _cur = contextvars.ContextVar("kz_ctx", default=None)
 class Ctx:
     """いま 使っている 人。state は 端末と 人ごとの 入れもの（たのみごとを またいで 残る）"""
 
-    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None, client=""):
+    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None, client="", family=""):
         self.name = name                    # 記録の「名前」（その人の 今までの 名前）
         self.age = age
         self.admin = bool(admin)
@@ -30,6 +30,7 @@ class Ctx:
         self.query = dict(query or {})      # 画面の URL の ?room=1234 など
         self.notices = []                   # 画面に 出す お知らせ [{"kind", "text"}]
         self.client = client                # 画面の 番号（常時接続で「自分が 変えた」 知らせを 見分ける）
+        self.family = family                # 家族ID（通知を 同じ 家族の 中だけに 送る）
 
 
 @contextmanager
@@ -110,6 +111,18 @@ publisher = None
 def publish(*topics):
     if publisher is not None:
         publisher(*topics, by=ctx().client)
+
+
+notifier = None                             # スマホへの 通知（api/push.py の on_event）
+
+
+def notify(kind, **kw):
+    """スマホに 通知（例：notify("invite", names=[...], game="みらいすごろく", room="1234")）。送れなくても 止まらない"""
+    if notifier is not None:
+        try:
+            notifier(kind, by=ctx().name, family=ctx().family, **kw)
+        except Exception as e:
+            print(f"[通知] {kind}：{type(e).__name__}: {e}", flush=True)
 
 
 def toast(text, kind="info"):

@@ -37,4 +37,5 @@ def _head(group, title):
             # 2本指で 広げる 拡大は そのまま 使える。* は 強さ 0 なので、ゲームの 画面などで 別に 決めて いれば そちらが 勝つ
             f'<style>*{{touch-action:manipulation}}</style>\n'
             # オフラインでも 開ける ように（/sw.js）。つながって いない ときは 右上に「📴 オフライン」
-            f'<script src="/static/offline.js"></script>')
+            f'<script src="/static/offline.js"></script>\n'
+            f'<script src="/static/push.js"></script>')         # スマホへの 通知の 設定の 部品（KZPUSH）

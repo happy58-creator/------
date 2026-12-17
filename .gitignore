@@ -85,3 +85,9 @@ frontend/dist/
 
 # 常時接続の ひみつの 鍵（FastAPI と Node で 共通）
 .rt_secret
+
+# スマホへの 通知の 鍵・宛先の 写し・送った 日（api/push.py）
+.push_vapid.pem
+.push_admin.json
+.push_state.json
+.watchdog.json

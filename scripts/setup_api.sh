@@ -7,6 +7,7 @@
 # - 画面：frontend で npm ci と npm run build（Node が いる）
 # - launchd「com.kyouzai.api」で 127.0.0.1:8000 に 常に 起動（ログ：~/Library/Logs/kyouzai-api.log）
 # - launchd「com.kyouzai.rt」で 常時接続（Node：realtime/server.js）を 127.0.0.1:8001 に（ログ：~/Library/Logs/kyouzai-rt.log）
+# - launchd「com.kyouzai.watch」で 2分ごとに 見はり番（止まったら スマホに 通知。scripts/watchdog.py）
 # - 公開：Tailscale Funnel の 443番（今の アドレス https://〜.ts.net/）→ 8000番、/rt だけ → 8001番
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,6 +18,8 @@ PORT=8000
 RT_LABEL="com.kyouzai.rt"                                  # 常時接続（realtime/server.js）
 RT_PLIST="$HOME/Library/LaunchAgents/$RT_LABEL.plist"
 RT_PORT=8001
+WATCH_LABEL="com.kyouzai.watch"                            # 見はり番（scripts/watchdog.py）
+WATCH_PLIST="$HOME/Library/LaunchAgents/$WATCH_LABEL.plist"
 
 say() { printf '\n== %s\n' "$1"; }
 UID_NOW="$(id -u)"
@@ -45,7 +48,7 @@ PY="$(command -v python3.13 || command -v python3.12 || command -v python3.11 ||
 [ -d .venv-api ] || "$PY" -m venv .venv-api
 .venv-api/bin/pip install -q --upgrade pip
 .venv-api/bin/pip install -q -r api/requirements.txt
-.venv-api/bin/python -c 'import fastapi, uvicorn, argon2, pymysql; print("fastapi", fastapi.__version__)'
+.venv-api/bin/python -c 'import fastapi, uvicorn, argon2, pymysql, cryptography; print("fastapi", fastapi.__version__)'
 
 say "画面（frontend）"
 if ! command -v npm >/dev/null; then
@@ -130,6 +133,29 @@ for i in $(seq 1 10); do
     tail -20 "$HOME/Library/Logs/kyouzai-rt.log" || true
   fi
 done
+
+say "見はり番（${WATCH_LABEL}：2分ごと。サーバーが 止まったら スマホに 通知）"
+cat > "$WATCH_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$WATCH_LABEL</string>
+  <key>WorkingDirectory</key><string>$ROOT</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$ROOT/.venv-api/bin/python</string>
+    <string>$ROOT/scripts/watchdog.py</string>
+  </array>
+  <key>StartInterval</key><integer>120</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$HOME/Library/Logs/kyouzai-watch.log</string>
+  <key>StandardErrorPath</key><string>$HOME/Library/Logs/kyouzai-watch.log</string>
+</dict>
+</plist>
+PLIST
+restart_agent "$WATCH_LABEL" "$WATCH_PLIST"
+echo "見はり番を 動かしました（ログ：~/Library/Logs/kyouzai-watch.log）"
 
 say "Tailscale Funnel（443番 → ${PORT}番）"
 TS="$(command -v tailscale || echo /Applications/Tailscale.app/Contents/MacOS/Tailscale)"

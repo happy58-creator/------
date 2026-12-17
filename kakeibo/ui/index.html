@@ -966,6 +966,7 @@ V.inames = () => {
 V.settings = () => `<div class="title">設定</div>
   <div class="card">${D.sheets ? "✅ 保存先：データベース（毎日 バックアップ）" : "⚠️ いまは試し用の保存です（データベースに つながって いません）"}</div>
   <div class="card small muted">この 画面で「ホーム画面に 追加」すると、家計簿の アイコンが できます</div>
+  <div class="card" id="kzPush"></div>
   ${D.password ? `<button class="btn danger" data-a="logout">ログアウト</button>` : ""}`;
 
 // ===== 描画 =====
@@ -977,6 +978,9 @@ function render(keepScroll) {
   document.getElementById("foot").innerHTML = FOOT.map(([l, v]) => `<button class="${(S.view === v || (v === "home" && !FOOT.some(f => f[1] === S.view))) ? "on" : ""}" data-go="${v}">${ICON[v]}${l}</button>`).join("");
   if (keepScroll) scrollEl.scrollTop = y;
   keep();
+  const pushEl = document.getElementById("kzPush");          // 設定：スマホへの 通知（/static/push.js）
+  if (pushEl && window.KZPUSH) KZPUSH.mount(pushEl, { app: "kakeibo", askName: true,
+    topics: [["sub", "サブスクの 支払日の 前の日（朝8時）"], ["budget", "予算を こえた とき"], ["server", "サーバー（iMac）が 止まった・もどった とき"]] });
 }
 function go(v) { S.view = v; S.budEdit = false; S.catDraft = null; S.inDraft = null; S.calPick = null; render(); scrollEl.scrollTop = 0; }
 

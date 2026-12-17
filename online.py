@@ -23,6 +23,7 @@ import time
 
 import datastore
 import history
+import kzctx
 
 GAMES = {   # 人数と 手番の 決まり（ルールの 中身は games.js）
     "janken": {"name": "じゃんけん", "min": 2, "max": 6, "turns": "none"},
@@ -341,10 +342,14 @@ def act(me, a):
             return None, ""
         if op == "invite":
             names = a.get("names") if isinstance(a.get("names"), list) else [a.get("name")]
+            new = []
             for name in [str(n or "")[:40] for n in names[:12]]:
                 if name and name not in room["players"] and name not in room.setdefault("invited", []):
                     room["invited"].append(name)
+                    new.append(name)
             _touch(room, save=False)
+            if new:                                  # 招待した 人の スマホに 通知（通知を 受ける 設定の 人だけ）
+                kzctx.notify("invite", names=new, game=GAMES[room["game"]]["name"], room=rid)
             return rid, ""
         if op == "cpu" and room["host"] == me and room["status"] == "wait" and GAMES[room["game"]].get("cpu"):
             cpus = room.setdefault("cpus", [])

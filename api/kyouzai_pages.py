@@ -101,7 +101,7 @@ def _ctx_for(s, query=None, client=""):
     if age is None and p["種類"] == "大人":
         age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
     c = kzctx.Ctx(name=p["元の名前"] or p["名前"], age=age, admin=_is_page_admin(s.family, p), state=state, query=query,
-                   client=client[:40])
+                   client=client[:40], family=s.family.id)
     return c, lock
 
 

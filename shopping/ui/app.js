@@ -496,6 +496,8 @@ const App = {
     });
     watch(() => S.view, v => { if (v === "input") centerGenre(false); });
     watch(() => S.phase, v => { if (v === "app" && S.view === "input") centerGenre(false); });
+    // メニュー：スマホへの 通知の 設定（/static/push.js）
+    watch(() => S.phase === "app" && S.view === "menu", v => { if (v) nextTick(() => { const el = document.getElementById("kzPush"); if (el && window.KZPUSH && !el.dataset.m) { el.dataset.m = "1"; KZPUSH.mount(el, { app: "kaimono", askName: true, topics: [["add", "家族が 品を 足した"]] }); } }); }, { immediate: true });
     function addItem() {
       const name = S.name.trim();
       if (!name) { toast("品名を入れてください"); return; }
@@ -1393,6 +1395,7 @@ const App = {
       <button class="tile" @click="go('tidy')"><span v-html="svg('tag')"></span>品名を そろえる</button>
       <button class="tile" @click="openReview"><span v-html="svg('calendar')"></span>月の ふりかえり</button>
     </div>
+    <div class="card" id="kzPush" style="margin-top:14px"></div>
     <div class="card small" style="margin-top:14px">{{ S.sheets ? '保存先：データベース（毎日 バックアップ）' : '⚠️ いまは試し用の保存です（データベースに つながって いません）' }}</div>
     <button v-if="S.password" class="btn danger" @click="logout">ログアウト</button>
   </template>

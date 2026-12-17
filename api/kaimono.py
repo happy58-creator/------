@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import config, realtime
+from . import config, push, realtime
 from .appauth import AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
@@ -99,14 +99,18 @@ def post_state(val: dict, request: Request):
     if isinstance(req, dict) and req.get("id") and req["id"] not in done:       # AI（ふりかえり・品名を そろえる・献立から 材料）
         done.append(req["id"])
         s["ai"] = kb_ai.handle(req, [g["名前"] for g in genres()])
-    saved = 0
+    saved, added = 0, []
     with _LOCK:
         for a in val.get("queue") or []:
             if not isinstance(a, dict) or a.get("id") in done:
                 continue
             try:
                 if a.get("type") == "patch" and a.get("table") in TABLES:         # 1行ずつの 変化（ふつうは こちら）
-                    store.save(a["table"], patch(a["table"], store.load(a["table"]), a))
+                    rows = store.load(a["table"])
+                    if a["table"] == "買い物":                                      # 新しく 足された 品（ほかの スマホに 通知）
+                        have = {str(r.get("ID")) for r in rows}
+                        added += [str(r.get("品名") or "") for r in a.get("add") or [] if isinstance(r, dict) and str(r.get("ID")) not in have]
+                    store.save(a["table"], patch(a["table"], rows, a))
                 elif a.get("type") == "save_table" and a.get("table") in TABLES:   # 表ごと 書きかえる（キーの ない 行が ある とき）
                     store.save(a["table"], [{c: r.get(c, "") for c in store.TABLES[a["table"]]} for r in a.get("rows") or []])
             except Exception as e:
@@ -117,6 +121,8 @@ def post_state(val: dict, request: Request):
             saved += 1
     if saved:                                    # ほかの 端末（家族の スマホ）に すぐ 知らせる
         realtime.publish("kb", by=request.headers.get("x-kz-client", ""))
+    if added:                                    # 足した 品を スマホに 通知（足した スマホ 以外。少し まとめて）
+        push.kaimono_added(added, key)
     if val.get("logout"):
         return AUTH.logout(key)
     out = _args(key)

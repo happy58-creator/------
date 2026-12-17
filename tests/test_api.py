@@ -14,6 +14,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("KZ_SQLITE", str(tmp_path / "t.db"))
     monkeypatch.setenv("KZ_INSECURE_COOKIE", "1")
     monkeypatch.setenv("GEMINI_API_KEY", "test-dummy")       # AI を 使う ページを 開く ため（AI には 送らない）
+    for k, f in (("KZ_PUSH_KEY_FILE", "vapid.pem"), ("KZ_PUSH_ADMIN_FILE", "push_admin.json"), ("KZ_PUSH_STATE_FILE", "push_state.json")):
+        monkeypatch.setenv(k, str(tmp_path / f))             # 通知の 鍵などは テスト用の 場所に
     import importlib
 
     import sqlstore

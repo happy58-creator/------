@@ -14,7 +14,7 @@ from pydantic import BaseModel
 import kzctx
 import sqlstore
 
-from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, realtime, security
+from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, push, realtime, security
 from .pages import HOME_APPS, _app_meta, _head
 
 
@@ -22,6 +22,7 @@ from .pages import HOME_APPS, _app_meta, _head
 async def _lifespan(app):
     sqlstore.configure(config.db_config())
     db.init()
+    push.start_daily(lambda: kakeibo.store.load("サブスク"))     # 毎朝 8時：明日が 支払日の サブスクを 通知
     yield
 
 
@@ -31,6 +32,8 @@ app.include_router(kaimono.router)      # 買い物リスト（教材・家計�
 app.include_router(kyouzai_pages.router)  # 教材の アプリ（kz_apps/〇〇.py）
 app.include_router(realtime.router)      # 常時接続（realtime/server.js）の 札
 kzctx.publisher = realtime.publish       # 教材の アプリ（オンライン対戦）が「変わった」を 知らせる 先
+app.include_router(push.router)          # スマホへの 通知（Web プッシュ）
+kzctx.notifier = push.on_event           # 教材の アプリ（オンライン対戦の 招待）の 通知
 
 
 # ---------------------------------------------------------------------------

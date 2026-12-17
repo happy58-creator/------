@@ -5,7 +5,7 @@
 //   （保存した ものを 出す ときは x-kz-offline: 1 を 付ける。画面は それを 見て「オフライン」に する）
 // ・ほかの /api/ と 常時接続（/rt）は さわらない（ネットが ないと エラーの まま）
 // ・ログインの 画面（x-kz-nocache）は 保存しない
-const VER = "v1";
+const VER = "v2";
 const PAGES = "kz-pages-" + VER, DATA = "kz-data";
 const MAX_ITEMS = 500;
 const WAIT_PAGE = 5000, WAIT_DATA = 6000;
@@ -86,5 +86,30 @@ self.addEventListener("fetch", (e) => {
       if (nav) return new Response(OFFLINE_HTML, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "x-kz-offline": "1" } });
       return Response.error();
     }
+  })());
+});
+
+// ---------------------------------------------------------------- スマホへの 通知（api/push.py が 送る）
+self.addEventListener("push", (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch (x) { m = { body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(m.title || "きょうざい", {
+    body: m.body || "", tag: m.tag || undefined, icon: m.icon || "/icons/kyouzai-192.png", badge: "/icons/kyouzai-192.png",
+    data: { url: m.url || "/" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || "/", location.origin).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {                                // もう 開いて いる 画面が あれば それを 使う
+      if (new URL(w.url).pathname.split("/")[1] === new URL(url).pathname.split("/")[1] && "focus" in w) {
+        await w.focus();
+        if ("navigate" in w && w.url !== url) await w.navigate(url).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(url);
   })());
 });
