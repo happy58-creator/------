@@ -454,7 +454,15 @@ const lastDay = (y, m) => new Date(y, m + 1, 0).getDate();     // m は 0 はじ
 // ===== データ（サーバーのデータ ＋ まだ保存が終わっていない操作） =====
 let SERVER = { shopping: false, records: [], budgets: [], cats: [], tsumi: [], tlog: [], inames: [], sheets: false, password: false, stores: [], branches: [], rmemo: [], units: {}, ocr: false };
 let D = SERVER;
-let QUEUE = [];          // サーバーにまだ届いていない操作
+let QUEUE = [];          // サーバーにまだ届いていない操作（端末にも 残す：閉じても・オフラインでも 消えない）
+try { QUEUE = JSON.parse(localStorage.getItem("kb_queue") || "[]").filter(a => a && a.id); } catch (e) { QUEUE = []; }
+function keepQueue() { try { localStorage.setItem("kb_queue", JSON.stringify(QUEUE)); } catch (e) {} }
+let OFFLINE = false;     // サーバーに つながって いない（前に 保存した データを 見て いる）
+function showSync() {
+  const el = document.getElementById("sync");
+  el.textContent = OFFLINE ? `📴 この 端末に 保存（${QUEUE.length}件・つながったら 送ります）` : "保存中…";
+  el.style.display = QUEUE.length ? "block" : "none";
+}
 let firstRender = true;
 
 function applyOp(d, a) {
@@ -479,12 +487,22 @@ function applyOp(d, a) {
   return d;
 }
 function rebuild() { D = QUEUE.reduce(applyOp, SERVER); }
+// オフラインの ときに できるのは「記録を 足す」ことだけ（足した 記録を その場で 消すのは できる）。
+// ほかの 操作（予算・積立・カテゴリ・記録の 直し）は、家族の 変更と ぶつかるので つながって いる ときだけ
 function act(a) {
+  if (OFFLINE && a.type !== "add_record") {
+    const mine = a.type === "delete_record" && QUEUE.some(q => q.type === "add_record" && q.rec && q.rec.ID === a.rid);
+    if (!mine) { toast("📴 オフラインでは 記録の 追加だけ できます"); rebuild(); render(true); return; }
+    QUEUE = QUEUE.filter(q => !(q.type === "add_record" && q.rec && q.rec.ID === a.rid));   // まだ 送って いない 記録 → 端末の 中で 消すだけ
+    keepQueue(); rebuild(); showSync(); render(); return;
+  }
   a.id = uid();
+  if (a.type === "add_record" && a.rec && !a.rec.ID) a.rec.ID = "r" + a.id;        // 2回 届いても 1件に なる ように
   QUEUE.push(a);
+  keepQueue();
   rebuild();
   SL.value({ queue: QUEUE });
-  document.getElementById("sync").style.display = "block";
+  showSync();
   render();
 }
 
@@ -1176,7 +1194,7 @@ document.addEventListener("click", e => {
       if (!rows.some(r => r["種類"] === EXP) || !rows.some(r => r["種類"] === INC)) { toast("支出と収入に1つずつは必要です"); return; }
       act({ type: "save_cats", rows }); S.catDraft = null; toast("カテゴリーを保存しました"); render(true); break;
     }
-    case "logout": TOKEN.clear(); SL.value({ queue: QUEUE, logout: uid() }); break;
+    case "logout": TOKEN.clear(); SL.value({ queue: QUEUE, logout: uid() }); try { localStorage.removeItem("kb_queue"); } catch (e) {} break;
   }
 });
 document.addEventListener("input", e => {
@@ -1217,12 +1235,19 @@ window.addEventListener("message", e => {
     return;
   }
   if (args.token) TOKEN.set(args.token);
+  OFFLINE = !!args.offline;
+  if (args.nodata) {                                         // オフラインで、この 端末に まだ データが ない
+    if (firstRender) { document.getElementById("app").innerHTML = '<p style="text-align:center;padding:30vh 24px 0;line-height:1.8">📴 オフラインです。<br>この 端末で 一度 ネットに つながった 状態で 開くと、<br>つぎからは オフラインでも 記録を 足せます。</p>'; }
+    return;
+  }
   SERVER = args.data || SERVER;
   const done = new Set(args.done || []);
   QUEUE = QUEUE.filter(a => !done.has(a.id));
-  document.getElementById("sync").style.display = QUEUE.length ? "block" : "none";
+  keepQueue();
+  showSync();
   rebuild();
-  if (!window.__fillClean && SERVER.records.length) {       // 補填は収入に入れなくなったので、前に入れた分を消す
+  if (QUEUE.length && !OFFLINE && !window.__resent) { window.__resent = true; SL.value({ queue: QUEUE }); }   // 前に 開いた ときに 送れなかった 分
+  if (!window.__fillClean && SERVER.records.length && !OFFLINE) {       // 補填は収入に入れなくなったので、前に入れた分を消す
     window.__fillClean = true;
     SERVER.records.filter(r => String(r.ID).startsWith("fill-")).forEach(r => act({ type: "delete_record", rid: r.ID }));
   }

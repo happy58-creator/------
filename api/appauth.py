@@ -151,7 +151,7 @@ class AppAuth:
         if not self.session(request):
             html = (_LOGIN_HTML.replace("__HEAD__", head).replace("__APP__", self.app).replace("__NAME__", self.name)
                     .replace("__BG__", HOME_APPS[self.app]["bg"]).replace("__COLOR__", self.color))
-            return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+            return HTMLResponse(html, headers={"Cache-Control": "no-store", "x-kz-nocache": "1"})     # ログインの 画面は オフライン用に 保存しない
         html = (ui_dir / "index.html").read_text(encoding="utf-8")
         html = re.sub(r"<title>.*?</title>", "", html, count=1)
         inject = f'<base href="/{self.app}/ui/">\n{head}\n<script src="/static/rt.js"></script>\n<script src="/static/bridge.js" data-app="{self.app}"></script>'

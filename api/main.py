@@ -259,6 +259,13 @@ def static_file(name: str):
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/sw.js", include_in_schema=False)
+def service_worker():
+    """オフラインの しくみ（api/static/sw.js）。ページ ぜんぶが 対象なので いちばん 上の 場所から 出す"""
+    return FileResponse(config.ROOT / "api" / "static" / "sw.js", media_type="text/javascript",
+                        headers={"Cache-Control": "no-cache", "Service-Worker-Allowed": "/"})
+
+
 @app.get("/icons/{name}")
 def icon_file(name: str):
     return FileResponse(_static("icons", name), headers={"Cache-Control": "public, max-age=86400"})

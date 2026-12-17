@@ -4,15 +4,20 @@
 //
 // 画面からの メッセージは window.postMessage を 横どりして その場で 受ける（イベントを 待たない）。
 // こう しないと、画面を 閉じる ときの 最後の 保存が、送る 前に 消えて しまう。
+//
+// オフライン：読みこみは /sw.js が 前の データを 返す（x-kz-offline）。その ときは args.offline = true を 付けて わたし、
+// 右上に「📴 オフライン」を 出す（offline.js の KZOFF）。送れなかった 値は 待たせて、つながったら 送る。
+// 画面の ほうは まだ 届いて いない 操作を 端末に 残して おく（閉じても 消えない）。
 (() => {
   "use strict";
   const APP = document.currentScript.dataset.app;       // kakeibo / kaimono（<script data-app="…">）
   const API = "/api/" + APP, HOME = "/" + APP;
   const sendQueue = [];        // 画面から 来た 値（順番に 1つずつ 送る）
-  let busy = false;
+  let busy = false, retryT = null;
 
   const origPost = window.postMessage.bind(window);
   const render = (args) => origPost({ type: "kz:render", args }, location.origin);
+  const setOff = (flag) => { if (window.KZOFF) KZOFF.set(flag); };
 
   function request(method, body, keepalive) {
     return fetch(API + "/state", {
@@ -24,11 +29,23 @@
     });
   }
 
+  // 最新の データを オフライン用に 残す（保存の 返事の ほうが 読みこみより 新しい ことが ある ので、ここでも 書く）
+  function remember(args) {
+    if (!window.caches || !args || !args.data) return;
+    const body = JSON.stringify({ ...args, offline: undefined });
+    caches.open("kz-data").then((c) => c.put(API + "/state", new Response(body, { headers: { "content-type": "application/json" } }))).catch(() => {});
+  }
+
   async function call(method, body) {
     const res = await request(method, body);
     if (res.status === 401) { location.replace(HOME); throw new Error("login"); }
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
+    const args = await res.json();
+    const off = res.headers.get("x-kz-offline") === "1";
+    if (off) args.offline = true;
+    else remember(args);
+    setOff(off);
+    return args;
   }
 
   function notice(text) {
@@ -42,6 +59,7 @@
   async function flush() {
     if (busy || !sendQueue.length) return;
     busy = true;
+    clearTimeout(retryT);
     const v = sendQueue[0];
     try {
       const args = await call("POST", v);
@@ -51,9 +69,9 @@
       render(args);
     } catch (e) {
       if (String(e.message) === "login") return;
-      notice("保存できませんでした。つながったら もう一度 送ります");
+      setOff(true);                                  // つながらない → 待って、つながったら 送る（画面の 操作は 端末に 残って いる）
       busy = false;
-      setTimeout(flush, 4000);
+      retryT = setTimeout(flush, 5000);
       return;
     }
     busy = false;
@@ -77,12 +95,26 @@
     }, 150);
   }
 
+  const onlyQueue = (v) => v && Object.keys(v).length === 1 && Array.isArray(v.queue);
+
   function onMessage(m) {
     if (m.type === "kz:ready") {
       if (window.KZRT && !rt) { rt = KZRT.connect(APP, () => refreshSoon()); rt.sub(["kb"]); }
-      call("GET").then(render).catch(() => notice("よみこめませんでした。ページを 開きなおしてください"));
+      call("GET").then(render).catch((e) => {
+        if (String(e.message) === "login") return;
+        setOff(true);
+        render({ offline: true, nodata: true });        // 前の データも ない（はじめて 開いた 端末）
+      });
     } else if (m.type === "kz:value") {
-      sendQueue.push(m.value || {});
+      const v = m.value || {};
+      if (v.logout && window.caches) {                 // ログアウト：端末に 残した データも 消す
+        caches.delete("kz-data").catch(() => {});
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("kz:clear-data");
+      }
+      // 「まだ 届いて いない 操作ぜんぶ」の 値は、まだ 送って いない 前の ものと 入れかえる（オフラインで たまらない ように）
+      const last = sendQueue.length > (busy ? 1 : 0) ? sendQueue[sendQueue.length - 1] : null;
+      if (last && onlyQueue(last) && onlyQueue(v)) sendQueue[sendQueue.length - 1] = v;
+      else sendQueue.push(v);
       if (document.visibilityState === "hidden") sendNow();
       flush();
     }
@@ -94,9 +126,15 @@
   };
 
   window.addEventListener("pagehide", sendNow);
+  window.addEventListener("online", () => { if (sendQueue.length) flush(); else if (!busy) call("GET").then(render).catch(() => {}); });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") sendNow();
     // しばらく ぶりに 開いたら 最新に する
-    else if (!busy && !sendQueue.length) call("GET").then(render).catch(() => {});
+    else if (sendQueue.length) flush();
+    else if (!busy) call("GET").then(render).catch(() => {});
   });
+  // オフラインの あいだは ときどき 確かめる（つながったら 最新に もどす）
+  setInterval(() => {
+    if (window.KZOFF && KZOFF.on && !busy && !sendQueue.length && document.visibilityState === "visible") call("GET").then(render).catch(() => {});
+  }, 15000);
 })();

@@ -35,4 +35,6 @@ def _head(group, title):
             f'<meta name="theme-color" content="{h["bg"]}">\n'
             # スマホの「ダブルタップで 拡大」を 止める（月送りなどを タンタンと 続けて 押すと 拡大して しまう）。
             # 2本指で 広げる 拡大は そのまま 使える。* は 強さ 0 なので、ゲームの 画面などで 別に 決めて いれば そちらが 勝つ
-            f'<style>*{{touch-action:manipulation}}</style>')
+            f'<style>*{{touch-action:manipulation}}</style>\n'
+            # オフラインでも 開ける ように（/sw.js）。つながって いない ときは 右上に「📴 オフライン」
+            f'<script src="/static/offline.js"></script>')

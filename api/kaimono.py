@@ -52,6 +52,33 @@ def data():
             "sheets": store.using_sheets(), "password": True, "reviews": store.load("ふりかえり")}
 
 
+def key_col(table):
+    """行を 見分ける 列：ID（ない 表は 1列目。買い物ジャンル＝名前・買い物の記憶＝キー・ふりかえり＝月）"""
+    cols = store.TABLES[table]
+    return "ID" if "ID" in cols else cols[0]
+
+
+def patch(table, rows, a):
+    """いまの 表に、画面で 変えた 分だけを 当てる（家族が 同時に 変えても、オフラインで 変えても、ほかの 行・列は そのまま）。
+    a = {add: [行], up: {キー: {列: 値}}, del: [キー]}。もう 消された 行への up は 何も しない。同じ キーの add は 上書き（2回 届いても 1行）"""
+    cols, k = store.TABLES[table], key_col(table)
+    clean = lambda r: {c: "" if r.get(c) is None else str(r.get(c)) for c in cols if c in r}
+    gone = {str(x) for x in a.get("del") or []}
+    up = {str(key): clean(ch) for key, ch in (a.get("up") or {}).items() if isinstance(ch, dict)}
+    out = [{**r, **up.get(str(r.get(k, "")), {})} for r in rows if str(r.get(k, "")) not in gone]
+    where = {str(r.get(k, "")): i for i, r in enumerate(out)}
+    for r in a.get("add") or []:
+        if not isinstance(r, dict) or not str(r.get(k) or ""):
+            continue
+        row = {c: "" for c in cols} | clean(r)
+        if row[k] in where:
+            out[where[row[k]]] = {**out[where[row[k]]], **clean(r)}
+        else:
+            where[row[k]] = len(out)
+            out.append(row)
+    return out
+
+
 def _args(key):
     s = AUTH.state(key)
     return {"data": data(), "done": list(s["done"])[-200:], "token": "", "ai": s["ai"]}
@@ -78,7 +105,9 @@ def post_state(val: dict, request: Request):
             if not isinstance(a, dict) or a.get("id") in done:
                 continue
             try:
-                if a.get("type") == "save_table" and a.get("table") in TABLES:     # 表ごと 書きかえる
+                if a.get("type") == "patch" and a.get("table") in TABLES:         # 1行ずつの 変化（ふつうは こちら）
+                    store.save(a["table"], patch(a["table"], store.load(a["table"]), a))
+                elif a.get("type") == "save_table" and a.get("table") in TABLES:   # 表ごと 書きかえる（キーの ない 行が ある とき）
                     store.save(a["table"], [{c: r.get(c, "") for c in store.TABLES[a["table"]]} for r in a.get("rows") or []])
             except Exception as e:
                 print(f"[買い物] 保存できませんでした：{type(e).__name__}: {e}", flush=True)

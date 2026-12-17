@@ -230,7 +230,7 @@ const ICON_FOOT = { home: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor"/
 const App = {
   setup() {
     const S = reactive({
-      phase: "loading", password: false,
+      phase: "loading", password: false, offline: false,
       view: "input", items: [], stores: [], branches: [], prices: [], genres: [], memory: [], history: [], sheets: false, autoGenre: false,
       ai: { pending: "", busy: "", err: "" }, mtext: "", mpeople: 2, mres: null, tidy: null, tidySure: false, rvMonth: (d => { d.setDate(1); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })(new Date()), rvGot: {},
       calMonth: "", calDay: "", hereAt: 0, branchDraft: null, suggest: [], dismissed: {},
@@ -253,18 +253,64 @@ const App = {
 
     // ---- 読み込み・保存（保存は Python に送る。届くまでは画面の中で先に変えておく） ----
     const KEY = { 買い物: "items", 店舗: "stores", 支店: "branches", 価格記録: "prices", 買い物ジャンル: "genres", 買い物の記憶: "memory", 購入記録: "history" };
-    let QUEUE = [];           // Python にまだ届いていない保存
+    // 保存は「1品ずつの 変化」（patch）で 送る。表ごと 書きかえると、家族が 同時に 変えた 分や、オフラインで 変えた 分が 消えるため。
+    //   add：新しい 行（まるごと）・up：{キー: 変えた 列だけ}・del：消した 行の キー
+    // サーバー（api/kaimono.py）は いまの 表に この 変化だけを 当てる。キーは ID（ない 表は 1列目：名前・キー・月）
+    const COLS = { 買い物: ["ID", "品名", "ジャンル", "メモ", "店舗ID", "済", "登録日時", "優先"], 店舗: ["ID", "店名", "緯度", "経度", "並び", "別名"],
+      価格記録: ["ID", "品名", "店舗ID", "店名", "値段", "量", "単位", "入数", "単価", "基準", "基準量", "日付", "メモ"], 支店: ["ID", "店舗ID", "支店名", "緯度", "経度", "規模"],
+      買い物ジャンル: ["名前", "アイコン", "並び"], 買い物の記憶: ["キー", "品名", "ジャンル", "更新"], 購入記録: null };
+    const keyOf = table => (COLS[table] && !COLS[table].includes("ID") ? COLS[table][0] : "ID");
+    const str = v => (v === undefined || v === null ? "" : String(v));
+    function diff(table, before, after) {
+      const k = keyOf(table), old = new Map(), seen = new Set();
+      for (const r of before) old.set(str(r[k]), r);
+      const p = { add: [], up: {}, del: [] };
+      for (const r of after) {
+        const key = str(r[k]);
+        if (!key || seen.has(key)) return null;               // キーが ない・重なる → 表ごと 送る
+        seen.add(key);
+        const o = old.get(key);
+        if (!o) { p.add.push(r); continue; }
+        const ch = {};
+        for (const c of new Set([...Object.keys(r), ...Object.keys(o)])) if (str(r[c]) !== str(o[c])) ch[c] = r[c];
+        if (Object.keys(ch).length) p.up[key] = ch;
+      }
+      for (const key of old.keys()) if (!seen.has(key)) p.del.push(key);
+      return p;
+    }
+    function patchRows(table, rows, a) {                       // 画面の 中でも 同じ ように 当てる（サーバーの 返事が 来る までの 見た目）
+      const k = keyOf(table), del = new Set(a.del || []);
+      let out = rows.filter(r => !del.has(str(r[k]))).map(r => (a.up || {})[str(r[k])] ? { ...r, ...a.up[str(r[k])] } : r);
+      for (const r of a.add || []) {
+        const i = out.findIndex(x => str(x[k]) === str(r[k]));
+        if (i >= 0) out[i] = { ...out[i], ...r }; else out.push(r);
+      }
+      return out;
+    }
+    let QUEUE = [];           // Python にまだ届いていない保存（端末にも 残す：閉じても・オフラインでも 消えない）
+    try { QUEUE = JSON.parse(localStorage.getItem("sh_queue") || "[]").filter(a => a && a.id); } catch (e) { QUEUE = []; }
+    const keepQueue = () => { try { localStorage.setItem("sh_queue", JSON.stringify(QUEUE)); } catch (e) {} };
     let SERVER = null;
     function apply() {        // サーバーのデータ ＋ まだ届いていない保存
       if (!SERVER) return;
       const d = { items: SERVER.items, stores: SERVER.stores, branches: SERVER.branches || [], prices: SERVER.prices || [], genres: SERVER.genres, memory: SERVER.memory || [], history: SERVER.history || [] };
-      for (const a of QUEUE) d[KEY[a.table]] = a.rows;
+      for (const a of QUEUE) {
+        const f = KEY[a.table];
+        if (!f) continue;
+        d[f] = a.type === "patch" ? patchRows(a.table, d[f] || [], a) : a.rows;
+      }
       Object.assign(S, d, { sheets: SERVER.sheets, password: SERVER.password });
       if (!S.genre && S.genres[0]) S.genre = S.genres[0]["名前"];
     }
     function save(table, rows) {
-      QUEUE = QUEUE.filter(a => a.table !== table);         // 同じ表は、最後のものだけ送る
-      QUEUE.push({ id: uid(), type: "save_table", table, rows });
+      const p = diff(table, S[KEY[table]] || [], rows);
+      if (p && !p.add.length && !p.del.length && !Object.keys(p.up).length) { S[KEY[table]] = rows; return; }   // 変わって いない
+      if (p) QUEUE.push({ id: uid(), type: "patch", table, ...p });
+      else {
+        QUEUE = QUEUE.filter(a => a.table !== table);           // 表ごと 送る ときは、その 表の 前の 分は いらない
+        QUEUE.push({ id: uid(), type: "save_table", table, rows });
+      }
+      keepQueue();
       S[KEY[table]] = rows; S.saving = QUEUE.length;
       clearTimeout(sendTimer);                                // 続けて押したときは、最後に押してから3秒たってまとめて1回送る
       sendTimer = setTimeout(flush, SEND_WAIT);
@@ -291,7 +337,7 @@ const App = {
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(true); });
     window.addEventListener("pagehide", () => flush(true));
     try { parent.addEventListener("pagehide", () => flush(true)); } catch (e) { }
-    function logout() { TOKEN.clear(); clearTimeout(sendTimer); SL.value({ queue: QUEUE, logout: uid() }); }
+    function logout() { TOKEN.clear(); clearTimeout(sendTimer); SL.value({ queue: QUEUE, logout: uid() }); try { localStorage.removeItem("sh_queue"); } catch (e) {} }
     window.addEventListener("message", e => {
       const m = e.data;
       if (!m || m.type !== "kz:render") return;
@@ -301,12 +347,18 @@ const App = {
         return;
       }
       if (args.token) TOKEN.set(args.token);
+      S.offline = !!args.offline;
+      if (args.nodata && !SERVER) {                          // オフラインで、この 端末に まだ データが ない
+        S.phase = "nodata"; return;
+      }
       SERVER = args.data || SERVER;
       const ai = args.ai;
       if (ai && ai.id && ai.id === S.ai.pending) aiDone(ai);
       const done = new Set(args.done || []);
       QUEUE = QUEUE.filter(a => !done.has(a.id));
+      keepQueue();
       S.saving = QUEUE.length;
+      if (QUEUE.length && !args.offline && !sendTimer) sendTimer = setTimeout(flush, 800);   // 前に 開いた ときに 送れなかった 分
       apply();
       S.phase = "app";
       SL.height();
@@ -1047,6 +1099,7 @@ const App = {
   },
   template: `
 <div v-if="S.phase === 'loading'" class="loading">読み込み中…</div>
+<div v-else-if="S.phase === 'nodata'" class="loading">📴 オフラインです。<br>この 端末で 一度 ネットに つながった 状態で 開くと、<br>つぎからは オフラインでも 使えます。</div>
 
 <template v-else>
 <div class="wrap">
@@ -1533,7 +1586,7 @@ const App = {
   <div class="row2"><button class="btn" @click="S.confirm = null">やめる</button><button class="btn pri" style="background:var(--red);border-color:var(--red)" @click="S.confirm.fn(); S.confirm = null">{{ S.confirm.ok }}</button></div>
 </div></div>
 
-<div v-if="S.saving" class="sync">保存中…</div>
+<div v-if="S.saving" class="sync">{{ S.offline ? '📴 この 端末に 保存（' + S.saving + '件・つながったら 送ります）' : '保存中…' }}</div>
 </template>
 <div class="toast" :class="{ show: S.toastOn }">{{ S.toast }}</div>
 `,
