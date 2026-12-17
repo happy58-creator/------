@@ -79,6 +79,23 @@ def patch(table, rows, a):
     return out
 
 
+def _log_change(a, rows):
+    """何を かえたかを サーバーの ログに 残す（品が 消えた などの とき、あとで 何が あったか わかる ように）"""
+    try:
+        k = key_col(a["table"])
+        name = {str(r.get(k, "")): str(r.get("品名") or r.get("店名") or r.get("名前") or r.get(k, "")) for r in rows}
+        parts = []
+        if a.get("add"):
+            parts.append("足す " + "・".join(str(r.get("品名") or r.get("店名") or r.get(k, "")) for r in a["add"] if isinstance(r, dict)))
+        if a.get("up"):
+            parts.append("かえる " + "・".join(f"{name.get(str(x), x)}{dict(v)}" for x, v in a["up"].items()))
+        if a.get("del"):
+            parts.append("消す " + "・".join(name.get(str(x), str(x)) for x in a["del"]))
+        print(f"[買い物] {a['table']}：" + "／".join(parts)[:500], flush=True)
+    except Exception:
+        pass
+
+
 def _args(key):
     s = AUTH.state(key)
     return {"data": data(), "done": list(s["done"])[-200:], "token": "", "ai": s["ai"]}
@@ -107,11 +124,13 @@ def post_state(val: dict, request: Request):
             try:
                 if a.get("type") == "patch" and a.get("table") in TABLES:         # 1行ずつの 変化（ふつうは こちら）
                     rows = store.load(a["table"])
+                    _log_change(a, rows)
                     if a["table"] == "買い物":                                      # 新しく 足された 品（ほかの スマホに 通知）
                         have = {str(r.get("ID")) for r in rows}
                         added += [str(r.get("品名") or "") for r in a.get("add") or [] if isinstance(r, dict) and str(r.get("ID")) not in have]
                     store.save(a["table"], patch(a["table"], rows, a))
                 elif a.get("type") == "save_table" and a.get("table") in TABLES:   # 表ごと 書きかえる（キーの ない 行が ある とき）
+                    print(f"[買い物] {a['table']}：表ごと 書きかえ {len(store.load(a['table']))} 行 → {len(a.get('rows') or [])} 行", flush=True)
                     store.save(a["table"], [{c: r.get(c, "") for c in store.TABLES[a["table"]]} for r in a.get("rows") or []])
             except Exception as e:
                 print(f"[買い物] 保存できませんでした：{type(e).__name__}: {e}", flush=True)

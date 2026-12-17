@@ -544,6 +544,9 @@ const App = {
       const out = Object.entries(n).map(([k, c]) => ({ k, c, name: k === "-" ? "お店未定" : storeName(k) })).sort((a, b) => (a.k === "-") - (b.k === "-") || b.c - a.c);
       return out.length > 1 ? out : [];
     });
+    // 選んで いる お店が しぼりの 列から 消えたら（その お店で まだの 品が なくなった・ほかの お店が なくなって 列ごと
+    // かくれた など）、「ぜんぶ」に もどす。もどさないと、列が かくれて しぼりを 外す ボタンが なくなり、ほかの 品が 出ない ままに なる
+    watch(listStores, v => { if (S.listStore && !v.some(x => x.k === S.listStore)) S.listStore = ""; });
     const listMeta = (it, inPrio) => [inPrio ? it["ジャンル"] : "", it["店舗ID"] && storeOf(it["店舗ID"]) && S.listStore !== it["店舗ID"] ? storeName(it["店舗ID"]) : "", it["メモ"]].filter(Boolean).join("・");
     function tick(it) {
       if (!it["済"]) { fresh[it.ID] = true; setTimeout(() => { delete fresh[it.ID]; }, 1100); }
@@ -1191,7 +1194,7 @@ const App = {
       <div class="lh-r"><div class="lh-bar"><i :style="{ width: (S.items.length ? (S.items.length - todo.length) / S.items.length * 100 : 0) + '%' }"></i></div>
         <small>買った {{ S.items.length - todo.length }} / {{ S.items.length }}</small></div>
     </div>
-    <div v-if="listStores.length" class="lfilt">
+    <div v-if="listStores.length || S.listStore" class="lfilt">
       <button class="lf" :class="{ on: !S.listStore }" @click="S.listStore = ''">ぜんぶ <small>{{ todo.length }}</small></button>
       <button v-for="x in listStores" :key="x.k" class="lf" :class="{ on: S.listStore === x.k }" @click="S.listStore = S.listStore === x.k ? '' : x.k">{{ x.name }} <small>{{ x.c }}</small></button>
     </div>
