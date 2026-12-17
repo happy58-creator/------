@@ -397,3 +397,8 @@ body.kbd .addhint{display:none}
 .lempty b{font-size:40px}
 .lhint{margin:14px 4px 0;text-align:center;line-height:1.6}
 .lempty .btn{width:auto;padding:0 22px;margin-top:6px}
+
+/* フッターに ない 画面の 左上の「‹ もどる」 */
+.pageback{display:inline-flex;align-items:center;gap:2px;margin:2px 0 -6px;padding:6px 12px 6px 8px;border-radius:999px;border:0;background:#fff;
+  color:#5b6270;font:inherit;font-size:14px;font-weight:700;box-shadow:0 1px 4px rgba(40,50,70,.08);cursor:pointer}
+.pageback:active{transform:scale(.97)}

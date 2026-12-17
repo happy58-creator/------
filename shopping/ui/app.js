@@ -547,6 +547,8 @@ const App = {
     // 選んで いる お店が しぼりの 列から 消えたら（その お店で まだの 品が なくなった・ほかの お店が なくなって 列ごと
     // かくれた など）、「ぜんぶ」に もどす。もどさないと、列が かくれて しぼりを 外す ボタンが なくなり、ほかの 品が 出ない ままに なる
     watch(listStores, v => { if (S.listStore && !v.some(x => x.k === S.listStore)) S.listStore = ""; });
+    // 店舗別：選んで いる お店が 消された（ほかの スマホで 消した など）→「全店舗」に
+    watch(() => S.stores.map(s => s.ID).join(","), () => { if (S.storeSel && !S.stores.some(s => s.ID === S.storeSel)) { S.storeSel = ""; keep(); } });
     const listMeta = (it, inPrio) => [inPrio ? it["ジャンル"] : "", it["店舗ID"] && storeOf(it["店舗ID"]) && S.listStore !== it["店舗ID"] ? storeName(it["店舗ID"]) : "", it["メモ"]].filter(Boolean).join("・");
     function tick(it) {
       if (!it["済"]) { fresh[it.ID] = true; setTimeout(() => { delete fresh[it.ID]; }, 1100); }
@@ -1077,8 +1079,21 @@ const App = {
       toast("ジャンルを保存しました"); S.genreDraft = null; S.view = "menu";
     }
 
+    // フッターに ない 画面（カレンダー・お店の登録・献立・品名を そろえる・ふりかえり・ジャンル・お店の 編集）の 左上の「‹ もどる」。
+    // フッターの 帯から もどる ことは 思いつかない ので、どの 画面にも もどる ボタンを 出す
+    const FOOT_VIEWS = FOOT.map(f => f[2]);
+    const backTo = computed(() => {
+      if (FOOT_VIEWS.includes(S.view)) return null;
+      if (S.view === "branchEdit") return { label: "お店", fn: backToStore };
+      if (S.view === "storeEdit") return { label: "お店の登録", fn: () => go("storeList") };
+      if (S.view === "genres") return { label: "やめる", fn: () => go(S.backView || "menu") };
+      const v = S.backView && S.backView !== S.view ? S.backView : "menu";
+      const name = (FOOT.find(f => f[2] === v) || [])[0] || "メニュー";
+      return { label: name, fn: () => go(v) };
+    });
     function go(v) {
       if (map) { map.remove(); map = null; marker = null; }
+      if (FOOT_VIEWS.includes(S.view) && !FOOT_VIEWS.includes(v)) S.backView = S.view;    // どこから 来たか（もどる 先）
       S.view = v; S.storeDraft = null; S.branchDraft = null; S.genreDraft = null; keep(); const sc = document.getElementById("app"); if (sc) sc.scrollTop = 0;
       if (v === "stores" && S.storeMode === "here") findHere();
     }
@@ -1142,7 +1157,7 @@ const App = {
 
     keyboardHelper(() => document.getElementById("app"));
     SL.ready(); SL.height();
-    return { S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, listDone, listStores, listMeta, tick, fresh, storeGroups, nearStores,
+    return { backTo, S, svg, gsvg, gIcon, yen, distText, NEAR, SIZES, SIZE_NEXT, sizeOf, radiusOf, FOOT, footOn, footIcon, sortedGenres, sortedStores, todo, recent, listGroups, listDone, listStores, listMeta, tick, fresh, storeGroups, nearStores,
       taxRate, calcTotal, storeName, calMonth, calShift, calCells, calList, dayLabel, removeHist, openHist, saveHist, histPrice, pickGenre, memOf, onDial, cands, onName, pickCand, MAYBE, maybeGroups, searchAddr, pickAddr, prio, cyclePrio, top2, PRIO_KEY, prioStore, UNIT_LIST, LETTERS, cmpResult, unitInfo, perText, addCmp, clearCmp, isCount, fmtPer, recInfo, priceBook, priceNames, rowHint, openSave, savePrice, removePrice, groupIds, openRecStore, setRecStore, recDetail, num, normName, genreFor, cmpCands, cmpFocus, cmpBlur, cmpName, pickCmpName, cancelBlur, saveBlur, compareFromRec, addRecToCmp, cmpLabel, cycleTax, taxLabel, taxCalc, iconKey, CAT_ICON,
       logout, addItem, toggle, removeItem, clearDone, doUndo, swStart, swMove, swEnd, swStyle, swSide, setStoreMode, findHere, addLine, clearLines,
       askAI, menuAdd, tidyApply, tidyCount, rvMonths, rvOf, openReview, thisMonth,
@@ -1160,6 +1175,7 @@ const App = {
   </button>
 
   <!-- ===== 入力 ===== -->
+  <button v-if="backTo" class="pageback" @click="backTo.fn()">‹ {{ backTo.label }}</button>
   <template v-if="S.view === 'input'">
     <div class="title">買い物リスト</div>
     <div class="card" style="padding:4px 16px">

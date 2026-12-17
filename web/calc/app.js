@@ -4,7 +4,7 @@
      start（10問ほしい）・check（答え合わせ）・ai（AI先生の解説）・learned（学んだ ✓）・example（数字を変えた例題）
    Python から来るもの：args（単元の一覧・学ぶの教材・学んだ ✓・ベスト）と reply（送ったものへの返事） */
 "use strict";
-const { createApp, reactive, computed, nextTick } = Vue;
+const { createApp, reactive, computed, nextTick, watch } = Vue;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MIX = "__mix__";
@@ -160,6 +160,9 @@ createApp({
     const isOpen = h => S.open[h.head] ?? (h.head === myHead.value);
     function toggle(h) { S.open[h.head] = !isOpen(h); }
     function pickStage(k) { S.stage = k; }
+    // 選んで いる 段階に 単元が ない（ボタンが 1つ だけで かくれて いる ときも）→ 単元の ある 段階に する。
+    // しないと 一覧が からっぽの まま、切りかえる ボタンも 出ない
+    watch(stages, v => { if (v.length && !v.some(([k]) => k === S.stage)) S.stage = (v.find(([k]) => k === stageOf(myHeadGrade())) || v[0])[0]; }, { immediate: true });
     const learnAll = computed(() => heads.value.reduce((a, h) => a + h.items.length, 0));
     const learnDone = computed(() => heads.value.reduce((a, h) => a + h.done, 0));
     const reviewUnits = computed(() => units.value.filter(u => !nowUnits.value.includes(u)));

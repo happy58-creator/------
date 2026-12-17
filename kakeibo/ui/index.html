@@ -297,6 +297,8 @@ body.kbd #app, body.kbd .wrap { padding-bottom:55vh !important; }
 .cic .pi{width:38px;height:38px}
 .ipick button{padding:4px}
 .ipick .pi{width:100%;height:100%}
+/* フッターに ない 画面の 左上の「‹ もどる」 */
+.pageback{display:inline-block;margin:0 0 2px;padding:6px 10px 6px 4px;font-size:14px}
 </style>
 </head>
 <body>
@@ -1028,7 +1030,14 @@ V.settings = () => `<div class="title">設定</div>
 const appEl = document.getElementById("app"), scrollEl = document.getElementById("scroll");
 function render(keepScroll) {
   const y = scrollEl.scrollTop;
-  appEl.innerHTML = (V[S.view] || V.home)();
+  const html = (V[S.view] || V.home)();
+  // フッターに ない 画面（積立・記録の一覧・カテゴリ・設定・撮影入力 など）の 左上の「‹ もどる」。
+  // フッターの 帯から もどる ことは 思いつかない ので（読み取り結果の 画面のように 自分の もどるが ある 画面は そのまま）
+  const sub = S.view !== "home" && !FOOT.some(f => f[1] === S.view) && !html.includes('class="rback"')
+    && !(S.view === "receipt" && typeof R !== "undefined" && R.step === "edit");
+  const backTo = S.view === "inames" ? "cats" : (S.backView && S.backView !== S.view ? S.backView : "home");
+  const backName = { cats: "カテゴリ", home: "メニュー" }[backTo] || (FOOT.find(f => f[1] === backTo) || ["メニュー"])[0];
+  appEl.innerHTML = (sub ? `<button class="rback pageback" data-go="${backTo}">‹ ${backName}</button>` : "") + html;
   document.body.classList.toggle("rc-edit", S.view === "receipt" && typeof R !== "undefined" && R.step === "edit");
   document.getElementById("foot").innerHTML = FOOT.map(([l, v]) => `<button class="${(S.view === v || (v === "home" && !FOOT.some(f => f[1] === S.view))) ? "on" : ""}" data-go="${v}">${ICON[v]}${l}</button>`).join("");
   if (keepScroll) scrollEl.scrollTop = y;
@@ -1037,7 +1046,9 @@ function render(keepScroll) {
   if (pushEl && window.KZPUSH) KZPUSH.mount(pushEl, { app: "kakeibo", askName: true,
     topics: [["sub", "サブスクの 支払日の 前の日（朝8時）"], ["budget", "予算を こえた とき"], ["server", "サーバー（iMac）が 止まった・もどった とき"]] });
 }
-function go(v) { S.view = v; S.budEdit = false; S.catDraft = null; S.inDraft = null; S.calPick = null; render(); scrollEl.scrollTop = 0; }
+function go(v) {
+  if ((S.view === "home" || FOOT.some(f => f[1] === S.view)) && !FOOT.some(f => f[1] === v) && v !== "home") S.backView = S.view;   // どこから 来たか
+  S.view = v; S.budEdit = false; S.catDraft = null; S.inDraft = null; S.calPick = null; render(); scrollEl.scrollTop = 0; }
 
 let toastT;
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("show"), 2000); }
