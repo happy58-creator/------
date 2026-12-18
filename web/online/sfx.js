@@ -91,6 +91,9 @@
     flip: () => { noise(0.07, { freq: 3000, q: 0.8, vol: 0.12 }); tone(1400, 0.04, { at: 0.03, vol: 0.05 }); },
     card: () => { noise(0.12, { freq: 2600, q: 0.6, vol: 0.16 }); },
     nope: () => tone(330, 0.18, { f2: 260, type: "triangle", vol: 0.12 }),
+    // みらいすごろく：自分の 番（ポロン♪）・へんじが いる（ピンポン）
+    myturn: () => notes([[784, 0, 0.12], [988, 0.1, 0.12], [1319, 0.2, 0.4]], { type: "sine", vol: 0.2 }),
+    askme: () => notes([[1047, 0, 0.12], [784, 0.14, 0.25]], { type: "sine", vol: 0.16 }),
   };
   // 時間の かかる 音（くりかえし）。止める 関数を かえす
   const loop = (fn, every, ms) => { if (!on) return () => {}; let n = 0; const id = setInterval(() => { fn(n++); }, every); const tm = setTimeout(() => clearInterval(id), ms); return () => { clearInterval(id); clearTimeout(tm); }; };

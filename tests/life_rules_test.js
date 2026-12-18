@@ -24,8 +24,8 @@ const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b
 assert(R && R.lifeState, "ルールが 読めない");
 
 const players = ["A", "B", "C"];
-let PHASE = 1, SETUP = {};
-const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE, rv: 2 }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: SETUP, prev: [] });
+let PHASE = 1, SETUP = {}, RV = 3;
+const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE, rv: RV }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: SETUP, prev: [] });
 const st = (moves, seed) => R.lifeState(room(moves, seed));
 const mv = (by, d) => ({ by, d, t: 0 });
 const ready = s => s.pend.gate.need.filter(q => !s.pend.gate.ok.includes(q)).map(q => mv(q, { k: "ready" }));   // みんなで「読んだ！」
@@ -173,5 +173,34 @@ function findSeed(want) {
   assert.strictEqual(after.P[found.s.pend.p].job.n, "見習い");
   SETUP = {}; PHASE = save;
   console.log("2期で しごとを つづける OK");
+}
+// ---------------------------------------------------------------- 版 3：部活で スキル・誕生日会は 友だちから 本人へ
+{
+  PHASE = 1;
+  let club = null;
+  for (let seed = 1; seed < 40 && !club; seed++) {
+    const moves = []; let s;
+    for (let k = 0; k < 300; k++) { s = st(moves, seed); if (s.over) break;
+      const e = s.ev.find(x => /部活/.test(x.msg || "") && !/大会で 入賞|全国大会/.test(x.msg)); if (e) { club = e; break; }
+      if (s.pend && s.pend.gate && !s.pend.gate.open) { moves.push(...ready(s)); continue; }
+      if (s.pend && s.pend.kind === "nego") { moves.push(mv(s.pend.p, { k: "nego", a: "cancel" })); continue; }
+      if (s.pend) { moves.push(mv(s.pend.p, { k: "pick", i: s.pend.kind === "fork" ? 1 : s.pend.opts.length - 1 })); continue; }
+      moves.push(mv(s.turn, { k: "spin" })); }
+  }
+  assert(club && /スキル\+1/.test(club.msg) && !/たのしさ/.test(club.msg), "部活は スキル+1：" + (club && club.msg));
+  console.log("部活で スキル OK");
+  const { moves, s, seed } = findSeed(p => p.kind === "nego" && p.what === "gift");
+  const bd = s.pend.p, [g1, g2] = s.pend.to;
+  const m1 = [...moves, ...ready(s), mv(g1, { k: "reply", r: 1, yes: true, amt: 5 }), mv(g2, { k: "reply", r: 1, yes: false })];
+  const b0 = st(m1, seed), s2 = st([...m1, mv(bd, { k: "nego", a: "decide" })], seed);
+  assert.strictEqual(s2.P[bd].money - b0.P[bd].money, 5, "本人は もらう だけ");
+  assert.strictEqual(s2.P[g1].money - b0.P[g1].money, -5);
+  assert.strictEqual(s2.P[g2].money - b0.P[g2].money, 0, "あげない 人は そのまま");
+  assert.strictEqual(s2.P[bd].fun - b0.P[bd].fun, 1, "本人は あげた 人数だけ");
+  assert.strictEqual(s2.P[g1].fun - b0.P[g1].fun, 1);
+  // 前の 版（2）の 回は プレゼント交換の まま
+  RV = 2; const o = st([...m1, mv(bd, { k: "nego", a: "decide" })], seed); RV = 3;
+  assert(/プレゼント交換/.test(o.ev.filter(x => !x.quiet).pop().msg), "版 2 は 前の ルール");
+  console.log("誕生日会 OK");
 }
 console.log("life rules OK");

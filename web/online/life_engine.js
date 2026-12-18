@@ -20,7 +20,8 @@
   const canApply = (me, j) => me.edu >= j.edu || (!j.lic && j.edu - me.edu === 1 && me.study >= j.need + 6);
   const poolFor = me => JOBS.filter(j => canApply(me, j));
   // 内定率：学問が ほしい 学問より 高いほど 上がる（スキルも 少し）
-  const offerRate = (me, j) => Math.max(10, Math.min(95, Math.round(55 + (me.study - j.need) * 4 + me.skill * 0.5 + (me.edu - j.edu) * 4)));
+  // 版 3 から：内定率は 学問と 学歴だけ（スキルは 給料と 出世に）
+  const offerRate = (me, j, nw) => Math.max(10, Math.min(95, Math.round(55 + (me.study - j.need) * 4 + (nw ? 0 : me.skill * 0.5) + (me.edu - j.edu) * 4)));
   // 肩書きの 並びは しごとごと。公務員の 道を えらんだ ときは 公務員の 肩書き（消防・警察・先生 などは その まま）
   const ladderOf = me => { const l = (me.job && me.job.lad) || "company"; return me.civil && !(pack.PUBLIC_LADDERS || []).includes(l) ? LADDER.civil : LADDER[l] || LADDER.company; };
   const titleOf = me => me.retired || !me.job || me.free || me.job.n === "見習い" || me.job.n === "新人" ? "" : ladderOf(me)[me.rank || 0];
@@ -190,6 +191,8 @@
   // ---------------------------------------------------------------- ルール（手を はじめから 並べなおす）
   function lifeState(room) {
     const ph = phaseOf(room), BOARD = BOARDS[ph].nodes;
+    // ルールの 版 3：学問＝入れるか・スキル＝給料と 出世・名声＝声が かかる・幸福度＝遊びと 旅行・趣味の 数・誕生日会（前から つづいて いる 回は 前の まま）
+    const NEW = +((room.opts || {}).rv) >= 3;
     const players = room.players.map(p => p.name), n = players.length, seed = room.seed || 1;
     const info = Object.fromEntries(room.players.map(p => [p.name, p]));
     const used = new Set(Object.values(room.chars || {}).map(Number));
@@ -270,7 +273,10 @@
       addTo(me.partner.q, sh); addTo(p, d - sh);
       if (sh) say(`（共同経営：${me.partner.q} さんが ${d > 0 ? `${sh}${U} うけとる` : `${-sh}${U} 負担`}）`);
     }
-    const jobOpt = (me, j) => { const s = salFor(me, j), r = offerRate(me, j); return { l: `${j.e} ${j.n}`, sub: `給料 ${s}${U}${me.sal ? (s > me.sal ? "（アップ）" : "（ダウン）") : ""}・内定率 ${r}%`, job: j, s, rate: r }; };
+    const sgn = x => (x >= 0 ? "+" : "−") + Math.abs(x);
+    const jobOpt = (me, j) => { const s = salFor(me, j), r = offerRate(me, j, NEW);
+      const why = NEW ? `（学問 ${sgn((me.study - j.need) * 4)}・学歴 ${sgn((me.edu - j.edu) * 4)}）` : "";
+      return { l: `${j.e} ${j.n}`, sub: `給料 ${s}${U}${me.sal ? (s > me.sal ? "（アップ）" : "（ダウン）") : ""}${NEW && me.skill ? `（うち スキル +${me.skill * 3}）` : ""}・内定率 ${r}%${why}`, job: j, s, rate: r }; };
     const loanLimit = me => me.job ? me.sal * LOAN_X : 0;
     const bankLeft = me => Math.max(0, loanLimit(me) - me.loan);
     // 学生（1期で しごとが ない 人）の 学費は 奨学金（あとで 給料から かえす）
@@ -300,14 +306,18 @@
           if (v < 0 && /学費|教科書/.test(node.l) && tuition(p, -v, out)) { say(`${node.x.replace(/ −\d+万円/, "")}（🎓 奨学金で はらった・のこり ${me.sch}${U}）`); out.tip = "shogaku"; break; }
           add(p, v); say(node.x); if (node.l === "奨学金") out.tip = "shogaku"; if (node.l === "年金") out.tip = "nenkin"; break;
         case "fun":
-          if (v[0] >= 5 && others(p).length) {       // お金の かかる あそび・旅行は 友だちを さそえる（行く 人で わりかん）
-            const cost = v[0] * 2;
-            pend = { kind: "trip", p, node: node.id, cost, f: v[1], ask: `${node.l}！（${cost}${U}・たのしさ+${v[1]}）どうする？`,
-                     opts: [{ l: "🧳 ひとりで 行く", sub: `${cost}${U}` }, { l: "👫 友だちを さそう", sub: `行く 人で わりかん（2人なら ${Math.ceil(cost / 2)}${U}ずつ）。たのしさは みんな +${v[1]}` }] };
+          if (NEW && /部活|合宿/.test(node.l)) {           // 部活は スキルが 身につく
+            if (v[0]) add(p, -v[0]); me.skill++; say(`${node.l}！ スキル+1（スキル ${me.skill}）${v[0] ? `・−${v[0]}${U}` : ""}`); break;
+          }
+          const fv = NEW && node.l === "サークル" ? [v[0], 1] : v;   // サークルは 遊び（たのしさ+1）
+          if (fv[0] >= 5 && others(p).length) {       // お金の かかる あそび・旅行は 友だちを さそえる（行く 人で わりかん）
+            const cost = fv[0] * 2;
+            pend = { kind: "trip", p, node: node.id, cost, f: fv[1], hob: NEW && /趣味/.test(node.x) ? me.hobbies.length : 0, ask: `${node.l}！（${cost}${U}・たのしさ+${fv[1]}）どうする？`,
+                     opts: [{ l: "🧳 ひとりで 行く", sub: `${cost}${U}` }, { l: "👫 友だちを さそう", sub: `行く 人で わりかん（2人なら ${Math.ceil(cost / 2)}${U}ずつ）。たのしさは みんな +${fv[1]}` }] };
             say(node.l + "！"); return true;
           }
-          if (v[0]) add(p, -v[0]); me.fun += v[1]; say(node.x);
-          if (!me.job && v[1] >= 3) { me.play++; say(`たのしすぎて あそび+1（あそび ${me.play}）`); } break;
+          if (fv[0]) add(p, -fv[0]); me.fun += fv[1]; say(node.x);
+          if (!me.job && fv[1] >= 3) { me.play++; say(`たのしすぎて あそび+1（あそび ${me.play}）`); } break;
         case "promo": {
           // 進級チェック：あそびが 学問より 多すぎると 留年
           // あそびが 学問の 半分より 多いと 留年の きけん（多いほど 高い）
@@ -357,7 +367,8 @@
           say(`🎉 ${lad[me.rank - 1]} → ${lad[me.rank]} に 昇格！ 給料 +${up}${U}（給料 ${me.sal}${U}）` + (me.rank >= 3 ? "・名声+1" : "") + (node.t === "mgr" ? "・いそがしくて たのしさ−1" : ""));
           break;
         }
-        case "hbonus": { const k = me.hobbies.length; add(p, k * v); say(k ? `${node.l}！ 趣味 ${k}つで +${k * v}${U}` : `${node.l}… 趣味が ないので なにも なし`); break; }
+        case "hbonus": { const k = me.hobbies.length; add(p, k * v); if (NEW) me.fun += k;              // 版 3：趣味の 数だけ たのしさも
+          say(k ? `${node.l}！ 趣味 ${k}つで +${k * v}${U}${NEW ? `・たのしさ+${k}` : ""}` : `${node.l}… 趣味が ないので なにも なし`); break; }
         case "kids": { const k = me.kids; if (k) add(p, -k * v); say(k ? `子どもの 学費 ${k}人分 −${k * v}${U}` : "学費… 子どもが いないので なし"); break; }
         case "retire": {
           if (me.retired) { me.fun += 1; say("のんびり すごす たのしさ+1"); break; }
@@ -377,7 +388,7 @@
         }
         case "gift": {          // 誕生日会：プレゼント交換
           if (me.cpu || !others(p).length) { me.fun++; say("家族で 誕生日を お祝い たのしさ+1"); break; }
-          pend = { node: node.id }; return startNego(p, "gift", {}, others(p), out, `${p} さんの 誕生日会！ プレゼント交換に 参加する？（出した 額の プレゼントを くじで 交換）`);
+          pend = { node: node.id }; return startNego(p, "gift", {}, others(p), out, NEW ? `${p} さんの 誕生日会！ プレゼントを あげる？（あげた 額は ${p} さんへ。あげた 人も ${p} さんも たのしさ アップ）` : `${p} さんの 誕生日会！ プレゼント交換に 参加する？（出した 額の プレゼントを くじで 交換）`);
         }
         case "home": {          // 家の できごと（家が ない 人は 友だちの 家へ）
           if (me.house < 0 || !HOME_EVENTS.length) { me.fun++; say("友だちの 家で ホームパーティ たのしさ+1（家が あると いろんな ことが おきるよ）"); break; }
@@ -405,10 +416,10 @@
           else { add(p, -5); say(`${node.l}は 不合格… 受験料 −5${U}（スキルを みがくと 合格しやすい）`); }
           break;
         }
-        case "freework": { const d = Math.round((v * (me.free ? 1.6 : 0.6) + pSkill(me) * 5 + me.fame * 2 + rnd(seed, mi, 8) * 15) * econAt().m); biz(p, d, out, say); say(`${node.l}：+${d}${U}${me.free ? "（フリーランスは 多め）" : ""}（スキル・名声で 上がる）`); break; }
+        case "freework": { const d = Math.round((v * (me.free ? 1.6 : 0.6) + pSkill(me) * 5 + me.fame * 2 + rnd(seed, mi, 8) * 15) * econAt().m); biz(p, d, out, say); say(`${node.l}：+${d}${U}${me.free ? "（フリーランスは 多め）" : ""}（スキル・名声で 上がる。名声で +${me.fame * 2}${U}）`); break; }
         case "fame": { const [fa, f, k, m] = v; me.fame += fa; if (f) me.fun += f; if (k) me.study += k; if (m) add(p, m); say(`🌟 ${node.x}`); break; }
         case "baito": add(p, v); me.skill++; say(`${node.l} +${v}${U}・スキル+1（スキル ${me.skill}）`); break;
-        case "koen": { const d = 5 + me.fame * 4; biz(p, d, out, say); if (me.fame >= 5) me.fun++; say(`🎤 講演の 依頼！ +${d}${U}（名声 ${me.fame}）`); break; }
+        case "koen": { const d = 5 + me.fame * 4; biz(p, d, out, say); if (me.fame >= 5 && !NEW) me.fun++; say(`🎤 講演の 依頼！ +${d}${U}（うち 名声で +${me.fame * 4}${U}）`); break; }
         case "baby":
           if (me.married) { me.kids++; for (const q of others(p)) { add(q, -3); add(p, 3); } say(`赤ちゃんが 生まれた！ みんなから お祝い 3${U}ずつ（子ども ${me.kids}人）`); }
           else { me.pets++; me.fun += 2; say("ペットを 家族に むかえた！ たのしさ+2"); }
@@ -426,8 +437,9 @@
           if (me.retired) { say("引退して いるので 引きぬきは なし"); break; }
           if (!me.job || me.skill < 3) { say(me.job ? `声は かからなかった…（スキル ${me.skill}／3いじょう 必要）` : "まだ しごとが ないので 声は かからない"); break; }
           { const jobs = pickJobs(mi, 60, JOBS.filter(j => j.n !== me.job.n && (j.lic ? j.edu <= me.edu : j.edu <= me.edu + 1)), 2);
-            const boost = 4 + me.skill * 3 + me.fame;          // スキルが 高いほど 好条件
-            pend = { kind: "offer", p, node: node.id, opts: [...jobs.map(j => { const s = Math.max(salFor(me, j), me.sal) + boost; return { l: `${j.e} ${j.n} に うつる`, sub: `給料 ${s}${U}（いい 条件！）`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}${U}` }] };
+            // 版 3：上のせは 少なめ（2）＋ 名声×2（給料の 土台は スキル）。前は スキル×3 も 上のせ して いて 破格だった
+            const boost = NEW ? 2 + me.fame * 2 : 4 + me.skill * 3 + me.fame;
+            pend = { kind: "offer", p, node: node.id, opts: [...jobs.map(j => { const s = Math.max(salFor(me, j), me.sal) + boost; return { l: `${j.e} ${j.n} に うつる`, sub: NEW ? `給料 ${s}${U}（いまより +${s - me.sal}${U}。うち 名声で +${me.fame * 2}${U}）` : `給料 ${s}${U}（いい 条件！）`, job: j, s }; }), { l: "いまの しごとを つづける", sub: `給料 ${me.sal}${U}` }] };
             say(`スキル ${me.skill} が みとめられて 引きぬきの 話が きた！`); return true; }
         case "start": case "goal": case "auto": break;
         case "chance": {
@@ -544,8 +556,8 @@
             me.money -= pay; out.delta[p] -= pay; if (me.house < 0) out.home = (out.home || 0) + pay; else out.rent = (out.rent || 0) + pay;
           }
         }
-        // 昇格マスは 通りすぎても 35% で 昇格（会社員・公務員）
-        if ((BOARD[cur].t === "promote" || BOARD[cur].t === "mgr") && left > 0 && me.job && !me.free && titleOf(me) && (me.rank || 0) < ladderOf(me).length - 1 && rnd(seed, mi, 70 + cur) < 0.35) {
+        // 昇格マスは 通りすぎても 35% で 昇格（会社員・公務員）。版 3：スキルが 高いほど 上がりやすい（20%＋スキル×3%・60%まで）
+        if ((BOARD[cur].t === "promote" || BOARD[cur].t === "mgr") && left > 0 && me.job && !me.free && titleOf(me) && (me.rank || 0) < ladderOf(me).length - 1 && rnd(seed, mi, 70 + cur) < (NEW ? Math.min(0.6, 0.2 + me.skill * 0.03) : 0.35)) {
           me.rank++; const up = RAISE[me.rank]; me.sal += up; out.promo = (out.promo ? out.promo + "・" : "") + `${ladderOf(me)[me.rank]}に 昇格（+${up}${U}）`;
         }
         if (BOARD[cur].stop && !examSkip(BOARD[cur], me)) break;
@@ -697,8 +709,8 @@
         else if (i === 3) return startNego(p, "share", { house: pend.house, price: hPrice(pend.house) }, others(p).filter(q => P[q].house < 1), out, `🏘️ ${p} さんが ${HOUSES[pend.house].e} ${HOUSES[pend.house].n}を いっしょに 買わないかって（${Math.ceil(hPrice(pend.house) / 2)}${U}ずつ。2人で 住める）`);
         else out.msg = "やっぱり 家は 買わない";
       } else if (k === "trip") {
-        if (i === 0) { add(p, -pend.cost); me.fun += pend.f; out.msg = `ひとりで ${BOARD[pend.node].l}！ −${pend.cost}${U}・たのしさ+${pend.f}`; if (!me.job && pend.f >= 3) me.play++; }
-        else return startNego(p, "trip", { cost: pend.cost, f: pend.f, l: BOARD[pend.node].l }, others(p), out, `${BOARD[pend.node].l}に いっしょに 行かない？（行く 人で わりかん・たのしさ+${pend.f}）`);
+        if (i === 0) { add(p, -pend.cost); me.fun += pend.f + (pend.hob || 0); out.msg = `ひとりで ${BOARD[pend.node].l}！ −${pend.cost}${U}・たのしさ+${pend.f}` + (pend.hob ? `（趣味 ${pend.hob}つで さらに +${pend.hob}）` : ""); if (!me.job && pend.f >= 3) me.play++; }
+        else return startNego(p, "trip", { cost: pend.cost, f: pend.f, l: BOARD[pend.node].l, hob: pend.hob || 0 }, others(p), out, `${BOARD[pend.node].l}に いっしょに 行かない？（行く 人で わりかん・たのしさ+${pend.f}）`);
       } else if (k === "hobbyhow") {
         const h = pend.h, v = pend.cost, to = others(p).filter(q => !P[q].hobbies.includes(h));
         if (i === 0 || !to.length) { me.hobbies.push(h); me.fun += 2; add(p, -v); out.msg = `趣味 ${HOBBIES[h].e} ${HOBBIES[h].n} を はじめた！ たのしさ+2`; if (!me.job) me.play++; }
@@ -799,6 +811,7 @@
         P[w].money += amt; P[l2].money -= amt; if (key === "fame") P[w].fame += 1; else P[w].fun += 1;
         out.delta[w] = (out.delta[w] || 0) + amt; out.delta[l2] = (out.delta[l2] || 0) - amt;
         out.ok = win; out.msg = `⚔️ ${node.l}！ ${p} ${a} 対 ${q} ${b} → ${w} さんの 勝ち（+${amt}${U}）`;
+        if (NEW && /趣味/.test(node.l) && me.hobbies.length) { me.fun += me.hobbies.length; out.msg += `／趣味 ${me.hobbies.length}つで たのしさ+${me.hobbies.length}`; }
       } else if (k === "joint") {
         if (o.who) return startNego(p, "partner", {}, [o.who], out, `${p} さんから 業務を 手伝って ほしいと 連絡が きたよ！（${me.job.e} ${me.job.n}）`);
         if (!o.who) out.msg = "共同経営は やめておく";
@@ -965,7 +978,8 @@
                     wedding: "家族だけで 結婚式を した", fund: "出資は 募らずに 挑戦！", shop: "開店セールは 中止", vote: "立候補は やめた", gift: "誕生日会は 家族だけで", lotto: "宝くじは ひとりで 3" + U + " 買う" }[ng.what];
         if (ng.what === "fund") { doAdv(p, BOARD[ng.ctx.node], mi, out, t => { out.msg += "／" + t; }, []); }
         if (ng.what === "lotto") { const r = Math.floor(rnd(seed, mi, 91) * 10) + 1, mul = r <= 7 ? 0 : r <= 9 ? 2 : 3; add(p, 3 * mul - 3); out.msg += `／ルーレット ${r} → ${mul ? mul + "倍！" : "はずれ…"}`; }
-        if (ng.what === "trip") { add(p, -ng.ctx.cost); me.fun += ng.ctx.f; }
+        if (ng.what === "trip") { add(p, -ng.ctx.cost); me.fun += ng.ctx.f + (ng.ctx.hob || 0); }
+        if (ng.what === "gift" && NEW) { me.fun++; out.msg = "🎂 家族で 誕生日を お祝い たのしさ+1"; }
         if (ng.what === "hobby") { me.hobbies.push(ng.ctx.h); me.fun += 2; add(p, -ng.ctx.cost); }
         return "done";
       }
@@ -1038,9 +1052,10 @@
         return "done";
       }
       if (ng.what === "vote") {
-        const n = ng.to.length, win = yes.length * 2 >= n && yes.length > 0;
-        if (win) { me.fame += 3; for (const q of yes) { add(p, -2); add(q, 2); } out.msg = `🗳️ ${ng.ctx.l}：${yes.length}/${n}票で 当選！ 名声+3（投票して くれた 人に お礼 2${U}）`; }
-        else { me.fame += 1; out.msg = `🗳️ ${ng.ctx.l}：${yes.length}/${n}票… おしくも 落選（立候補した ので 名声+1）`; }
+        const n = ng.to.length, bonus = NEW ? Math.floor(me.fame / 3) : 0, votes = yes.length + bonus;   // 版 3：名声 3ごとに 1票（人気者は 勝ちやすい）
+        const win = NEW ? votes > 0 && votes * 2 >= n : yes.length * 2 >= n && yes.length > 0, vt = bonus ? `${yes.length}票＋名声 ${bonus}票` : `${yes.length}/${n}票`;
+        if (win) { me.fame += 3; for (const q of yes) { add(p, -2); add(q, 2); } out.msg = `🗳️ ${ng.ctx.l}：${vt}で 当選！ 名声+3（投票して くれた 人に お礼 2${U}）`; }
+        else { me.fame += 1; out.msg = `🗳️ ${ng.ctx.l}：${vt}… おしくも 落選（立候補した ので 名声+1）`; }
         out.ok = win; return "done";
       }
       if (ng.what === "lotto") {
@@ -1049,6 +1064,14 @@
         for (const x of ps) add(x.q, Math.round(x.a * mul) - x.a);
         out.roll2 = r; out.tip = "gamble";
         out.msg = `🎟️ みんなで ${pool}${U}ぶん 買った（${ps.map(x => `${x.q} ${x.a}`).join("・")}）→ ルーレット ${r}：` + (mul ? `${mul}倍！ 出した 額の わりあいで わけた` : "はずれ…");
+        return "done";
+      }
+      if (ng.what === "gift" && NEW) {    // 版 3：本人は 出さない。あげた 人から 本人へ。あげた 人 たのしさ+1・本人は あげた 人数だけ
+        const gv = yes.map(q => ({ q, a: Math.min(amtOf(q), Math.max(0, P[q].money)) })).filter(x => x.a > 0);
+        if (!gv.length) { me.fun++; out.msg = "🎂 家族で 誕生日を お祝い たのしさ+1"; return "done"; }
+        for (const x of gv) { add(x.q, -x.a); add(p, x.a); P[x.q].fun += 1; }
+        me.fun += gv.length;
+        out.msg = `🎁 ${gv.map(x => `${x.q} さん（${x.a}${U}）`).join("・")}から プレゼント！ ${p} さん たのしさ+${gv.length}・あげた 人も たのしさ+1`;
         return "done";
       }
       if (ng.what === "gift") {
@@ -1069,7 +1092,8 @@
       if (ng.what === "trip") {
         const go = [p, ...yes], share = Math.ceil(ng.ctx.cost / go.length);
         for (const q of go) { add(q, -share); P[q].fun += ng.ctx.f; }
-        out.msg = go.length > 1 ? `👫 ${go.join("・")} で ${ng.ctx.l}！ わりかん ${share}${U}ずつ・みんな たのしさ+${ng.ctx.f}` : `だれも 来られなかった… ひとりで ${ng.ctx.l}（−${share}${U}・たのしさ+${ng.ctx.f}）`;
+        if (ng.ctx.hob) me.fun += ng.ctx.hob;                // 趣味の 仲間と 旅行：言いだした 人は 趣味の 数だけ さらに
+        out.msg = (go.length > 1 ? `👫 ${go.join("・")} で ${ng.ctx.l}！ わりかん ${share}${U}ずつ・みんな たのしさ+${ng.ctx.f}` : `だれも 来られなかった… ひとりで ${ng.ctx.l}（−${share}${U}・たのしさ+${ng.ctx.f}）`) + (ng.ctx.hob ? `／${p} さんは 趣味 ${ng.ctx.hob}つで さらに たのしさ+${ng.ctx.hob}` : "");
         return "done";
       }
       if (ng.what === "hobby") {
@@ -1819,7 +1843,10 @@
         const negoSel = reactive({});
         watch(() => ng.value && JSON.stringify(ng.value.replies), () => { if (ng.value) for (const q of ng.value.to) { const r = rp(q); if (r && r.yes && negoSel[q] === undefined) negoSel[q] = true; if (!r) delete negoSel[q]; } }, { immediate: true });
         const toggleSel = q => { const on = !negoSel[q]; if (ngc.value.single) for (const k in negoSel) negoSel[k] = false; negoSel[q] = on; };
-        const ngc = computed(() => ng.value ? NGC[ng.value.what] || {} : {});
+        const NEWR = computed(() => +((props.room.opts || {}).rv) >= 3);
+        // 版 3 の 誕生日会：本人は 出さない。友だちが プレゼントを あげるか どうか
+        const GIFT3 = { yes: "🎁 プレゼントを あげる", no: "あげない", noShow: "あげない", amts: [1, 3, 5], amtQ: "いくらの プレゼント？" };
+        const ngc = computed(() => ng.value ? (ng.value.what === "gift" && NEWR.value ? GIFT3 : NGC[ng.value.what] || {}) : {});
         const guarCalc = computed(() => { const g = ng.value; if (!g || g.what !== "guar") return null; const extra = g.to.filter(q => rp(q) && rp(q).yes && negoSel[q]).reduce((a, q) => a + rp(q).amt, 0); return { extra, ok: g.ctx.pre || g.ctx.need <= g.ctx.lim + extra }; });
         const loanCalc = computed(() => {
           const g = ng.value; if (!g || g.what !== "loan") return null;
@@ -1834,7 +1861,7 @@
           return { boss, helper, r, useStudy: Math.max(B.study, H.study), bossStudy: B.study, helpStudy: H.study, addSkill: Math.floor(H.skill / 2),
                    win: [100 - g, g], lose: [50 - l, l], job: B.job ? B.job.e + " " + B.job.n : "" };
         };
-        const negoTitle = computed(() => { const g = ng.value; if (!g) return ""; return { guar: () => g.ctx.pre ? `🖋️ 保証人を たのんだ（いまの 銀行の 上限 ${g.ctx.lim}${U}）` : `🖋️ 保証人を たのんだ（銀行の 上限 ${g.ctx.lim}${U}・必要 ${g.ctx.need}${U}）`, share: () => `🏘️ ${HOUSES[g.ctx.house].e} ${HOUSES[g.ctx.house].n}を いっしょに 買う 人`, wedding: () => "💐 結婚式に 招待した", fund: () => `💹 「${BOARD[g.ctx.node].l}」の 出資を 募集中`, shop: () => "🏪 開店セール！", vote: () => `🗳️ ${g.ctx.l}に 立候補`, lotto: () => "🎟️ 宝くじを みんなで 買う", gift: () => "🎂 誕生日会・プレゼント交換", race: () => `🏇 みんなで 競馬（あなたは ${HORSES[g.ctx.pick].e} ${HORSES[g.ctx.pick].n}）`, auction: () => "🔨 オークション", loan: () => g.ctx.pre ? "🏠 家を 買う お金：友だちの へんじ（いくらまで 貸せる？）" : g.ctx.back ? `💸 ${g.ctx.need}${U} 足りない… 友だちの へんじ` : `🏠 家を 買うのに ${g.ctx.need}${U} 足りない。友だちの へんじ`, partner: () => "🤝 共同経営の 相談", trip: () => `🧳 ${g.ctx.l}に さそった（${g.ctx.cost}${U}を わりかん）`, hobby: () => `🎨 ${HOBBIES[g.ctx.h].e} ${HOBBIES[g.ctx.h].n}に さそった` }[g.what](); });
+        const negoTitle = computed(() => { const g = ng.value; if (!g) return ""; return { guar: () => g.ctx.pre ? `🖋️ 保証人を たのんだ（いまの 銀行の 上限 ${g.ctx.lim}${U}）` : `🖋️ 保証人を たのんだ（銀行の 上限 ${g.ctx.lim}${U}・必要 ${g.ctx.need}${U}）`, share: () => `🏘️ ${HOUSES[g.ctx.house].e} ${HOUSES[g.ctx.house].n}を いっしょに 買う 人`, wedding: () => "💐 結婚式に 招待した", fund: () => `💹 「${BOARD[g.ctx.node].l}」の 出資を 募集中`, shop: () => "🏪 開店セール！", vote: () => `🗳️ ${g.ctx.l}に 立候補`, lotto: () => "🎟️ 宝くじを みんなで 買う", gift: () => NEWR.value ? "🎂 誕生日会：プレゼントを くれる 人" : "🎂 誕生日会・プレゼント交換", race: () => `🏇 みんなで 競馬（あなたは ${HORSES[g.ctx.pick].e} ${HORSES[g.ctx.pick].n}）`, auction: () => "🔨 オークション", loan: () => g.ctx.pre ? "🏠 家を 買う お金：友だちの へんじ（いくらまで 貸せる？）" : g.ctx.back ? `💸 ${g.ctx.need}${U} 足りない… 友だちの へんじ` : `🏠 家を 買うのに ${g.ctx.need}${U} 足りない。友だちの へんじ`, partner: () => "🤝 共同経営の 相談", trip: () => `🧳 ${g.ctx.l}に さそった（${g.ctx.cost}${U}を わりかん）`, hobby: () => `🎨 ${HOBBIES[g.ctx.h].e} ${HOBBIES[g.ctx.h].n}に さそった` }[g.what](); });
         const negoGo = (a) => {
           const g = ng.value; if (!g || g.p !== props.me) return;
           const sel = Object.keys(negoSel).filter(q => negoSel[q]);
@@ -2092,7 +2119,10 @@
         const legend = ref(false);
         // 自分の 番に なったら 画面の まん中に 大きく「あなたの 番！」
         const myTurnBig = ref(false); let mtT = 0;
-        watch(() => !intro.value && !busy.value && !pop.value && !anim.value && !st.value.over && !st.value.pend && st.value.turn === props.me, v => { clearTimeout(mtT); myTurnBig.value = v; if (v) mtT = setTimeout(() => { myTurnBig.value = false; }, 1600); });
+        // 自分の 番に なった（ほかの 人の 画面も 見おわって 回せる）とき：「あなたの 番」と 効果音
+        watch(() => !intro.value && !busy.value && !pop.value && !anim.value && !st.value.over && !st.value.pend && st.value.turn === props.me && !holdSpin.value, v => { clearTimeout(mtT); myTurnBig.value = v; if (v) { sfx("myturn"); mtT = setTimeout(() => { myTurnBig.value = false; }, 1600); } });
+        // 自分の へんじが いる とき（「読んだ！」・友だちからの 相談）：小さな 合図
+        watch(() => (gateCanGo.value ? "g" + props.room.moves.length : "") + (ng.value && ng.value.what !== "auction" && ng.value.to.includes(props.me) && !rp(props.me) ? "n" + ng.value.round + "|" + ng.value.what : ""), (v, o) => { if (v && v !== o) sfx("askme"); });
         // 全体マップ（右上）
         const mini = computed(() => {
           const Lv = L.value, w = Lv.vert ? 60 : 200, h = Lv.vert ? 200 : 60;
@@ -2141,7 +2171,7 @@
           <div>{{ jobText(st.P[detail]) }}・{{ EDU[st.P[detail].edu] }}</div>
           <div v-if="st.P[detail].partner">🤝 共同経営：{{ st.P[detail].partner.q }} さんが 手伝い中（取り分 {{ st.P[detail].partner.rate }}%）</div>
           <div v-for="b in st.players.filter(x => st.P[x].partner && st.P[x].partner.q === detail)" :key="'pt' + b">🤝 {{ b }} さんの 会社を 手伝い中（取り分 {{ st.P[b].partner.rate }}%）</div>
-          <div>📚学問 {{ st.P[detail].study }}　🛠️スキル {{ st.P[detail].skill }}　🌟名声 {{ st.P[detail].fame }}<template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
+          <div>📚学問 {{ st.P[detail].study }}<small class="lf-role">入れるか</small>　🛠️スキル {{ st.P[detail].skill }}<small class="lf-role">給料・出世</small>　🌟名声 {{ st.P[detail].fame }}<small class="lf-role">声が かかる</small><template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template><template v-if="st.P[detail].nest">　💤寝かせ中 {{ st.P[detail].nest }}${U}</template><template v-if="st.P[detail].sch">　🎓奨学金 のこり {{ st.P[detail].sch }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
           <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}<template v-if="!HOUSES[st.P[detail].house].rent">（いま {{ st.P[detail].hval }}${U}{{ st.P[detail].co ? '・' + st.P[detail].co + ' さんと 共同' : '' }}）</template></span><span v-else-if="PH > 1">🏡 実家ぐらし</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
         </div>
