@@ -203,4 +203,52 @@ function findSeed(want) {
   assert(/プレゼント交換/.test(o.ev.filter(x => !x.quiet).pop().msg), "版 2 は 前の ルール");
   console.log("誕生日会 OK");
 }
+
+// ---------------------------------------------------------------- ルールの 版 4：オークションで 買えなくても ほかの 手・入札は 家を 売った 分と 銀行ローンまで
+{
+  RV = 4;
+  const { moves, s, seed } = findSeed((p, st0) => p.kind === "hfund" && players.some(q => q !== p.p && st0.P[q].job));
+  const p = s.pend.p, o = players.filter(x => x !== p), ai = s.pend.opts.findIndex(x => x.m === "auction");
+  const m0 = [...moves, mv(p, { k: "pick", i: ai })], m1 = [...m0, ...ready(st(m0, seed))], s1 = st(m1, seed), c = s1.pend.ctx;
+  // 中止 → 家の お金の 用意に もどる（オークションは もう えらべない）
+  for (const end of [[mv(p, { k: "nego", a: "cancel" })], [mv(p, { k: "nego", a: "decide" })]]) {
+    const r = st([...m1, ...end], seed);
+    assert.strictEqual(r.pend && r.pend.kind, "hfund", "中止・入札なし → ほかの 手を えらべる");
+    assert.strictEqual(r.pend.p, p); assert(r.pend.opts.find(x => x.m === "auction").dis, "オークションは もう えらべない");
+    assert(!r.pend.opts[0].dis, "銀行で 買える");
+  }
+  // 現金より 高くても 上限（お金＋家を 売った 分＋銀行）までは 入札できる。落札すると 足りない 分は ローン
+  const q = o.find(x => s1.P[x].job), cap = s1.P[q].bidCap;
+  assert(cap > Math.max(0, s1.P[q].money), "銀行の 分だけ 上限が ふえる");
+  const a = Math.max(c.start, Math.min(c.start * 5, Math.floor(cap / 10) * 10));
+  const s2 = st([...m1, mv(q, { k: "bid", a })], seed);
+  assert.strictEqual(s2.pend.ctx.by, q, "上限までの 入札は 通る");
+  assert.strictEqual(st([...m1, mv(q, { k: "bid", a: cap + 10 })], seed).pend.ctx.by, "", "上限より 高い 入札は 無視");
+  const s3 = st([...m1, mv(q, { k: "bid", a }), mv(p, { k: "nego", a: "decide" })], seed);
+  assert.strictEqual(s3.P[q].house, c.house);
+  const cash = Math.min(a, Math.max(0, s2.P[q].money + s2.P[q].hval));
+  assert(s3.P[q].loan > s2.P[q].loan || a <= cash, "足りない 分は ローン");
+  assert.strictEqual(s3.pend && s3.pend.kind, "hfund", "ほかの 人が 落札 → 自分は ほかの 手で 買える");
+  RV = 3;
+  console.log("オークション 版4 OK");
+}
+// ---------------------------------------------------------------- ルールの 版 4：独立の 道の 共同経営は 通っても 止まる・契約で スキル+2
+{
+  RV = 4;
+  const { moves, s, seed } = findSeed((p, st0) => p.kind === "joint" && st0.P[p.p].job);
+  const p = s.pend.p, q = s.pend.opts.find(x => x.who).who, i = s.pend.opts.findIndex(x => x.who === q);
+  const m0 = [...moves, mv(p, { k: "pick", i })], m1 = [...m0, ...ready(st(m0, seed))];
+  const b0 = st(m1, seed);
+  const s2 = st([...m1, mv(q, { k: "reply", r: 1, yes: true, rate: 10 }), mv(p, { k: "nego", a: "decide", sel: [q] })], seed);
+  assert(s2.P[p].partner && s2.P[p].partner.q === q, "契約");
+  assert.strictEqual(s2.P[p].skill - b0.P[p].skill, 2, "契約で スキル+2");
+  RV = 3;
+  // 通りかかっただけ（のこりが ある）でも 止まる。前の 版の 回は 通りすぎる
+  RV = 4;
+  const f = findSeed(pd => pd.kind === "joint" && pd.remain > 0);
+  RV = 3;
+  const old = st(f.moves, f.seed);
+  assert(!(old.pend && old.pend.kind === "joint"), "版 3 では 通りすぎる");
+  console.log("共同経営 版4 OK");
+}
 console.log("life rules OK");
