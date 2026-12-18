@@ -231,6 +231,7 @@
       return { money, happy: h, fame: me.fame, total: money + (h + me.fame) * 10 };
     };
     const base = Object.fromEntries(players.map(p => [p, score(p).total]));     // この 期の はじめの ポイント（期の 順位は ここからの のび）
+    const base3 = Object.fromEntries(players.map(p => [p, score(p)]));         // うちわけ（期の おわりの ふり返り用）
     const order = [];
     let turn = players[0], pend = null, ev = [], evN = 0;
     const others = p => players.filter(q => q !== p);
@@ -275,6 +276,9 @@
     // スキルが ふえる：しごとを して いれば 今の 職種に（版 5）、そうで なければ フリー
     const gainSk = (me, n) => { const c = V5 && curC(me); if (c) me.sk[c] = skC(me, c) + n; else me.skill += n; };
     const catName = c => CATS[c] ? `${CATS[c].e}${CATS[c].n}` : "";
+    // 求人カードの 見せ方（版 5）：職種の ラベル・大きな 給料・小さな 内わけ
+    const chipOf = j => V5 && CATS[j.c] ? { c: j.c, e: CATS[j.c].e, n: CATS[j.c].n } : null;
+    const bigSal = (me, s) => `給料 ${s}${U}` + (me.sal && me.job ? (s > me.sal ? ` ▲+${s - me.sal}` : s < me.sal ? ` ▼−${me.sal - s}` : "") : "");
     const skText = me => V5 && curC(me) ? `フリー ${me.skill}＋${CATS[curC(me)].n} ${skC(me, curC(me))}` : `${me.skill}`;
     const SK_BASE = 3, SK_PCT = 0.06;           // 版 5：スキル 3 で 中央値。1 ちがう ごとに ±6%
     const skPct = (me, j) => Math.round((effSk(me, j.c) - SK_BASE) * SK_PCT * 100);
@@ -311,7 +315,7 @@
     const jobOpt = (me, j) => { const s = salFor(me, j), r = offerRate(me, j, NEW);
       const why = NEW ? `（学問 ${sgn((me.study - j.need) * 4)}・学歴 ${sgn((me.edu - j.edu) * 4)}）` : "";
       if (V5) { const pc = skPct(me, j);
-        return { l: `${j.e} ${j.n}`, sub: `${catName(j.c)}・給料 ${s}${U}${me.sal ? (s > me.sal ? "（アップ）" : "（ダウン）") : ""}（ふつう ${j.s}${U}・スキル ${effSk(me, j.c)}で ${pc >= 0 ? "+" : ""}${pc}%）・内定率 ${r}%${why}`, job: j, s, rate: r }; }
+        return { l: `${j.e} ${j.n}`, chip: chipOf(j), big: bigSal(me, s), sub: `内定率 ${r}%${why}`, more: `ふつう ${j.s}${U}・スキル ${effSk(me, j.c)}で ${pc >= 0 ? "+" : ""}${pc}%`, job: j, s, rate: r }; }
       return { l: `${j.e} ${j.n}`, sub: `給料 ${s}${U}${me.sal ? (s > me.sal ? "（アップ）" : "（ダウン）") : ""}${NEW && me.skill ? `（うち スキル +${me.skill * 3}）` : ""}・内定率 ${r}%${why}`, job: j, s, rate: r }; };
     const loanLimit = me => me.job ? me.sal * LOAN_X : 0;
     const bankLeft = me => Math.max(0, loanLimit(me) - me.loan);
@@ -373,7 +377,7 @@
             if (ec.k === "flat") { add(p, 5); say(`${ec.e}景気は ふつう。ボーナス +5${U}`); break; }
             if (rnd(seed, mi, 31) < Math.min(0.35, dnP * 2.5 + (me.ceo ? 0.1 : 0))) {
               const jobs = pickJobs(mi, 90, poolOf(me).filter(x => x.n !== j.n), 3);
-              pend = { kind: "rehire", p, node: node.id, opts: jobs.map(x => { const s2 = Math.round(salFor(me, x) * 0.85); return { l: `${x.e} ${x.n}`, sub: `${catName(x.c)}・給料 ${s2}${U}（再就職は ちょっと 下がる）`, job: x, s: s2 }; }) };
+              pend = { kind: "rehire", p, node: node.id, opts: jobs.map(x => { const s2 = Math.round(salFor(me, x) * 0.85); return { l: `${x.e} ${x.n}`, chip: chipOf(x), big: bigSal(me, s2), sub: "再就職は ちょっと 下がる", job: x, s: s2 }; }) };
               say(`${ec.e}不景気で 会社が 倒産… あたらしい しごとを さがそう`); out.tip = "tousan"; return true;
             }
             const down = Math.max(1, Math.round(me.sal * dnP));
@@ -497,7 +501,7 @@
             const jobs = pool.filter(j => j.rk === rkNow || j.rk === nextRk).sort((a, b) => a.s - b.s);
             if (!jobs.length) { say(`声は かからなかった…（${catName(c)}で 同じか 少し 上の しごとが ない）`); break; }
             pend = { kind: "offer", p, node: node.id, opts: [...jobs.map(j => { const pc = skPct(me, j), s = Math.max(5, Math.round(j.s * 1.3 * (1 + pc / 100) * (me.free ? 0.7 : 1))) + me.fame * 2;
-              return { l: `${j.e} ${j.n} に うつる`, sub: `${catName(j.c)}・給料 ${s}${U}（いまより ${s >= me.sal ? "+" : "−"}${Math.abs(s - me.sal)}${U}。ふつう ${j.s}${U}の 3わり増し・スキル ${effSk(me, j.c)}で ${pc >= 0 ? "+" : ""}${pc}%・名声で +${me.fame * 2}${U}）`, job: j, s }; }),
+              return { l: `${j.e} ${j.n} に うつる`, chip: chipOf(j), big: bigSal(me, s), more: `ふつう ${j.s}${U}の 3わり増し・スキル ${effSk(me, j.c)}で ${pc >= 0 ? "+" : ""}${pc}%・名声で +${me.fame * 2}${U}`, job: j, s }; }),
               { l: "いまの しごとを つづける", sub: `給料 ${me.sal}${U}` }] };
             say(`${catName(c)}の スキル ${sk} が みとめられて 引きぬきの 話が きた！`); return true;
           }
@@ -544,7 +548,7 @@
             const jobs = pickJobs(mi, 80, poolOf(me).filter(j => j.n !== me.job.n), V5 ? 10 : Math.min(5, 3 + Math.floor(me.study / 10)));
             // 版 5：同じ 職種なら 給料は いま いじょう・肩書きも そのまま。ちがう 職種は その 職種の スキルから（肩書きは 1から）
             opts = [...jobs.map(j => { const o = jobOpt(me, j); if (!V5 || !curC(me) || j.c !== curC(me)) return o;
-                      const s = Math.max(o.s, me.sal); return { ...o, s, same: 1, sub: `${catName(j.c)}（同じ 職種：給料は いま いじょう・肩書きも そのまま）・給料 ${s}${U}・内定率 ${o.rate}%` }; }).sort((a, b) => V5 ? (b.same || 0) - (a.same || 0) || b.s - a.s : 0),
+                      const s = Math.max(o.s, me.sal); return { ...o, s, same: 1, big: bigSal(me, s), sub: `内定率 ${o.rate}%`, more: "同じ 職種：給料は いま いじょう・肩書きも そのまま" }; }).sort((a, b) => V5 ? (b.same || 0) - (a.same || 0) || b.s - a.s : 0),
                     { l: "いまの しごとを つづける", sub: `給料 ${me.sal}${U}`, keep: 1 }];
           } else if (kind === "exam") {
             if (examSkip(node, me)) { say(skipText(node, me)); return false; }
@@ -1326,7 +1330,7 @@
             const rate = civilRate(me), ok = rnd(seed, mi, 33) * 100 < rate, pubs = poolOf(me).filter(j => j.c === "pub");
             if (ok && pubs.length) {
               pend = { kind: "civiljob", p, node, remain, ask: `🏛️ 公務員試験に 合格！（合格率 ${rate}%）どの しごとに つく？`,
-                       opts: [...pubs.map(j => { const s = salFor(me, j); return { l: `${j.e} ${j.n}`, sub: `${catName(j.c)}・給料 ${s}${U}（ふつう ${j.s}${U}・スキル ${effSk(me, j.c)}で ${skPct(me, j) >= 0 ? "+" : ""}${skPct(me, j)}%）・景気に 左右されにくい`, job: j, s }; }).sort((a, b) => b.s - a.s),
+                       opts: [...pubs.map(j => { const s = salFor(me, j); return { l: `${j.e} ${j.n}`, chip: chipOf(j), big: bigSal(me, s), sub: "景気に 左右されにくい", more: `ふつう ${j.s}${U}・スキル ${effSk(me, j.c)}で ${skPct(me, j) >= 0 ? "+" : ""}${skPct(me, j)}%`, job: j, s }; }).sort((a, b) => b.s - a.s),
                               ...(me.job ? [{ l: `いまの しごとを つづける（${me.job.e} ${me.job.n}）`, sub: `給料 ${me.sal}${U}`, keep: 1 }] : [])] };
               out.msg = `🏛️ 公務員試験に 合格！（合格率 ${rate}%）`; ev.push(out); flushSkip(); return;
             }
@@ -1353,7 +1357,7 @@
       const grow = Object.fromEntries(players.map(p => [p, score(p).total - base[p]]));
       const ranks = [...players].sort((a, b) => grow[b] - grow[a] || score(b).total - score(a).total);
       const totalRanks = [...players].sort((a, b) => score(b).total - score(a).total);
-      over = { winners: [ranks[0]], ranks, totalRanks, grow, base, phase: ph, stopped: !!stopped,
+      over = { winners: [ranks[0]], ranks, totalRanks, grow, base, base3, phase: ph, stopped: !!stopped,
                text: (stopped ? "途中で おわり／" : "") + `第${ph}期 ${PHASES[ph].n}の 順位：` + ranks.map((p, i) => `${i + 1}位 ${p}（${grow[p] >= 0 ? "+" : ""}${grow[p]}ポイント）`).join("・")
                      + (ph > 1 ? "／通算：" + totalRanks.map(p => `${p} ${score(p).total}`).join("・") : "") };
     }
@@ -1977,6 +1981,37 @@
           if (!V5R.value) return String(x.skill);
           const cs = Object.entries(x.sk || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
           return `${x.skE}（フリー ${x.skill}` + cs.map(([c, v]) => `・${c === x.skCat ? "★" : ""}${CATS[c] ? CATS[c].n : c} ${v}`).join("") + "）"; };
+        // スキルの バー（版 5）：フリー と 職種ごと（★今の 職種）
+        // 期の おわりの ふり返り（あなた）：のびの うちわけ・いちばん もうかった／損した できごと・ひとこと
+        const review = computed(() => {
+          const s = st.value, o = s.over, me = props.me; if (!o || !o.base3 || !o.base3[me] || !s.score[me]) return null;
+          const a = o.base3[me], b = s.score[me];
+          const parts = [{ n: "💰 お金", v: b.money - a.money }, { n: "😊 幸福度×10", v: (b.happy - a.happy) * 10 }, { n: "🌟 名声×10", v: (b.fame - a.fame) * 10 }];
+          const mx = Math.max(1, ...parts.map(x => Math.abs(x.v)));
+          const ev = (s.ev || []).filter(e => e.delta && e.delta[me] && e.msg && !e.quiet);
+          const pick = f => ev.reduce((best, e) => (!best || f(e.delta[me], best.delta[me]) ? e : best), null);
+          const hi = pick((x, y) => x > y), lo = pick((x, y) => x < y);
+          const line = e => (e.by === me || !e.pub ? e.msg : e.pub).split("／")[0];
+          const weak = [...parts].sort((x, y) => x.v - y.v)[0];
+          const hint = weak.n.includes("幸福") ? "幸福度は 1つで 10。家族・ペット・趣味・家も 大事に しよう"
+                     : weak.n.includes("名声") ? "名声は 1つで 10。起業の 大成功や 表彰で ふえるよ"
+                     : "お金は しごと えらびと スキルが カギ。かけごとは 平均すると 損だよ";
+          return { parts: parts.map(x => ({ ...x, w: Math.round(Math.abs(x.v) / mx * 100) })), hi: hi && hi.delta[me] > 0 ? { t: line(hi), v: hi.delta[me] } : null,
+                   lo: lo && lo.delta[me] < 0 ? { t: line(lo), v: lo.delta[me] } : null, hint };
+        });
+        const skillBars = q => { const x = st.value.P[q]; if (!x) return [];
+          const rows = [{ k: "free", n: "フリー", v: x.skill, free: true }, ...Object.entries(x.sk || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([c, v]) => ({ k: c, n: (c === x.skCat ? "★" : "") + (CATS[c] ? CATS[c].e + CATS[c].n : c), v, cur: c === x.skCat }))];
+          const mx = Math.max(1, ...rows.map(r => r.v)); return rows.map(r => ({ ...r, w: Math.round(r.v / mx * 100) })); };
+        // できごとの 記録（見えて いる ところまで。新しい 順）
+        const logOpen = ref(false);
+        const logRows = computed(() => {
+          const ev = (vs.value.ev || []).filter(e => !e.quiet && (e.msg || e.pub));
+          return ev.slice(-60).reverse().map((e, k) => {
+            const mine = e.by === props.me, txt = String(mine || !e.pub ? e.msg : e.pub);
+            const d = e.delta || {}, dl = Object.keys(d).filter(p => d[p]).map(p => ({ p: p === props.me ? "あなた" : p, v: d[p] }));
+            return { k, by: mine ? "あなた" : e.by, chr: (st.value.P[e.by] || {}).chr, lines: txt.split("／").map(x => x.trim()).filter(Boolean), dl, sub: !!(props.room.moves[e.mi] || {}).proxy };
+          });
+        });
         const partnerInfo = (boss, helper, rate) => {
           const B = st.value.P[boss], H = st.value.P[helper]; if (!B || !H) return null;
           const r = +rate || 0, g = Math.round(100 * r / 100), l = Math.round(50 * r / 100);
@@ -2229,13 +2264,18 @@
         };
         const sqStyle = nd => { const q = L.value.pos(nd.id); return { left: q.x - SQ / 2 + "px", top: q.y - SQ / 2 + "px" }; };
         const jobText = me => me.retired ? `🎉年金ぐらし（${me.sal}万）` : (me.job ? `${me.job.e}${me.free ? "フリー" : me.civil ? "公務員" : ""}${me.job.n}${titleOf(me) && titleOf(me) !== me.job.n ? "・" + titleOf(me) : ""}（${me.sal}万）` : me.pos < 12 ? "🎒中学生" : "🎒学生");
+        const KIND_TXT = { job: "しごとを えらんで", change: "転職先を えらんで", offer: "引きぬきの 話を 考えて", civiljob: "公務員の しごとを えらんで", rehire: "再就職先を えらんで",
+          fork: "道を えらんで", exam: "受ける 学校を えらんで", house: "家を えらんで", hfund: "家の お金を 考えて", invest: "投資を 考えて", invest2: "投資の 額を 考えて",
+          casino: "カジノで 考えて", casino2: "カジノで 考えて", lottery: "宝くじを 考えて", horse: "馬を えらんで", hobby: "趣味を 考えて", marry: "結婚を 考えて", chance: "チャンスカードを えらんで",
+          rival: "対決の 相手を えらんで", joint: "共同経営の 相手を えらんで", trip: "旅行を 考えて", juku: "塾を 考えて", gfund: "お金の 用意を 考えて" };
+        const thinkTxt = p => { const k = st.value.pend && st.value.pend.kind; return (KIND_TXT[k] || "えらんで") + "いる…"; };
         const turnText = computed(() => {
           const s = st.value;
           if (s.over) return "全員 ゴール！";
           if (busy.value) return "…";
-          const who = s.turn === props.me ? "あなた" : s.turn + " さん";
+          const who = (s.pend ? s.pend.p : s.turn) === props.me ? "あなた" : (s.pend ? s.pend.p : s.turn) + " さん";
           if (s.pend) return s.pend.p === props.me ? (s.pend.kind === "quiz" ? "クイズに こたえてね" : s.pend.kind === "fork" ? "どっちの 道に すすむ？" : s.pend.kind === "exam" ? "どこを 受ける？" : "えらんでね")
-                                                   : s.pend.kind === "quiz" ? `${who}が クイズに 挑戦中…` : `${who}が えらんでいます…`;
+                                                   : s.pend.kind === "quiz" ? `${who}が クイズに 挑戦中…` : `${who}が ${KIND_TXT[s.pend.kind] || "えらんで"}います…`;
           return s.turn === props.me ? "" : `${who}の 番`;
         });
         const detail = ref("");
@@ -2275,7 +2315,21 @@
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => { resave(); props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`); };
         const openGuide = () => window.dispatchEvent(new Event("lf-guide"));
-        return { openGuide, V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        // はじめての 人への 案内（この 端末で 1回だけ）。対象の ボタンを 光らせて 1つずつ 説明
+        const COACH = [
+          { t: "🎡 あなたの 番に なったら、右下の ルーレットを 押して 回そう！", sel: ".lf-spinbtn" },
+          { t: "🟥 赤い 枠の マスは 通りかかるだけでも 止まるよ。マスの 色の 意味は「？」で 見られる", sel: ".lf-zoom button[title='マスの 色']" },
+          { t: "👤 上の 名前を 押すと、お金・学問・スキル などが 見られるよ", sel: ".lf-p" },
+          { t: "📜 で できごとの 記録、📋 で ルールと 攻略法が いつでも 見られるよ", sel: ".lf-bar [title='できごとの 記録'], .lf-zoom [title='ルールと 攻略法']" },
+        ];
+        const coach = ref(-1);
+        let coachSeen = false; try { coachSeen = localStorage.getItem("lf-coach1") === "1"; } catch (e) { coachSeen = false; }
+        watch(() => !intro.value && !watching.value && !busy.value && !pop.value && !st.value.over, ok => { if (ok && !coachSeen && coach.value < 0) { coachSeen = true; coach.value = 0; } }, { immediate: true });
+        const coachEnd = () => { coach.value = -1; try { localStorage.setItem("lf-coach1", "1"); } catch (e) { /* 保存 できない ときは この 画面だけ */ } };
+        const coachNext = () => { if (coach.value < COACH.length - 1) coach.value++; else coachEnd(); };
+        watch(coach, v => { document.querySelectorAll(".lf-coachhi").forEach(e => e.classList.remove("lf-coachhi")); if (v >= 0) nextTick(() => document.querySelectorAll(COACH[v].sel).forEach(e => e.classList.add("lf-coachhi"))); });
+        const msgLines = m => String(m || "").split("／").map(x => x.trim()).filter(Boolean);
+        return { COACH, coach, coachEnd, coachNext, review, thinkTxt, skillBars, logOpen, logRows, msgLines, openGuide, V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ, IH };
@@ -2296,6 +2350,7 @@
           <div v-if="st.P[detail].partner">🤝 共同経営：{{ st.P[detail].partner.q }} さんが 手伝い中（取り分 {{ st.P[detail].partner.rate }}%）</div>
           <div v-for="b in st.players.filter(x => st.P[x].partner && st.P[x].partner.q === detail)" :key="'pt' + b">🤝 {{ b }} さんの 会社を 手伝い中（取り分 {{ st.P[b].partner.rate }}%）</div>
           <div>📚学問 {{ st.P[detail].study }}<small class="lf-role">入れるか</small>　🛠️スキル {{ skillLine(detail) }}<small class="lf-role">給料・出世</small>　🌟名声 {{ st.P[detail].fame }}<small class="lf-role">声が かかる</small><template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
+          <div v-if="V5R && skillBars(detail).length > 1" class="lf-skbars"><div v-for="b in skillBars(detail)" :key="b.k" class="sb" :class="{ cur: b.cur, free: b.free }"><span>{{ b.n }}</span><i><u :style="{ width: b.w + '%' }"></u></i><b>{{ b.v }}</b></div></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template><template v-if="st.P[detail].nest">　💤寝かせ中 {{ st.P[detail].nest }}${U}</template><template v-if="st.P[detail].sch">　🎓奨学金 のこり {{ st.P[detail].sch }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
           <div class="lf-tags"><span v-if="st.P[detail].married"><i v-html="IH('💍')"></i>結婚</span><span v-if="st.P[detail].kids"><i v-html="IH('👶')"></i>×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets"><i v-html="IH('🐶')"></i>×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}<template v-if="!HOUSES[st.P[detail].house].rent">（いま {{ st.P[detail].hval }}${U}{{ st.P[detail].co ? '・' + st.P[detail].co + ' さんと 共同' : '' }}）</template></span><span v-else-if="PH > 1">🏡 実家ぐらし</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
         </div>
@@ -2332,7 +2387,7 @@
                 <div v-for="p in st.players" :key="'pc' + p" class="lf-piece" :class="{ turn: st.turn === p && !st.over, fly: !!fly[p] }" :style="pieceStyle(p)">
                   <i class="lf-shd"></i>
                   <span v-if="say[p]" class="lf-say">{{ say[p] }}</span>
-                  <span v-else-if="thinkOf(p)" class="lf-think">🤔<i>えらんでいる…</i></span>
+                  <span v-else-if="thinkOf(p)" class="lf-think">🤔<i>{{ thinkTxt(p) }}</i></span>
                   <div class="chr" :class="[mood[p], 'h' + ((hop[p] || 0) % 2)]" v-html="chrSvg(st.P[p].chr)"></div>
                   <span class="lf-tag" :style="{ background: colorOf(p) }">{{ p === me ? 'あなた' : p.replace('🤖', '') }}</span>
                 </div>
@@ -2352,7 +2407,7 @@
             <button @click="setZoom(zoom * 1.2)" title="大きく">＋</button><button @click="setZoom(zoom / 1.2)" title="小さく">−</button>
             <button @click="fitAll" title="全体を 見る">⤢</button><button @click="camera(st.P[me] ? (disp[me] ?? 0) : 0)" title="自分の 場所へ">◎</button>
             <button @click="legend = !legend" title="マスの 色">？</button>
-            <button @click="openGuide" title="ルールと 攻略法">📖</button>
+            <button @click="openGuide" title="ルールと 攻略法">📋</button>
           </div>
           <div v-if="legend" class="lf-legend" @click="legend = false"><span v-for="g in LEGEND" :key="g[0]" class="lg" :class="'c-' + g[0]">{{ g[1] }}</span><small>赤い 枠は 止まる マス</small></div>
 
@@ -2394,10 +2449,12 @@
           </div>
           <div v-if="pop || anim" class="lf-popcatch" @click="anim ? skipAnim() : closePop(true)"></div>
           <div v-if="myTurnBig" class="lf-myturn"><span>あなたの 番！</span></div>
+          <div v-if="coach >= 0 && !intro" class="lf-coach"><div class="cc"><small>はじめての 人へ {{ coach + 1 }} / {{ COACH.length }}</small><p>{{ COACH[coach].t }}</p>
+            <div class="btns"><button class="linkb" @click="coachEnd">とばす</button><button class="btn pri" @click="coachNext">{{ coach === COACH.length - 1 ? 'はじめる！' : 'つぎへ' }}</button></div></div></div>
           <div v-if="pop" class="lf-pop" @click="closePop(true)" :class="{ good: (pop.delta[pop.by] || 0) > 0, bad: (pop.delta[pop.by] || 0) < 0 }">
             <div class="lf-pop-who"><span class="lf-av sm" v-html="chrSvg(st.P[pop.by].chr)"></span>{{ pop.by === me ? 'あなた' : pop.by }}</div>
             <div v-if="pop.q" class="lf-q">Q. {{ pop.q }}</div>
-            <div class="lf-pop-msg">{{ pop.msg }}</div>
+            <div class="lf-pop-msg"><div v-for="(l, k) in msgLines(pop.msg)" :key="k" class="ml" :class="{ first: k === 0 }">{{ l }}</div></div>
             <small class="lf-pop-tap">{{ pop.by === me ? '画面を タップで つぎへ' : pop.by + ' さんが タップすると すすむよ（自分でも とじられる）' }}</small>
             <button v-if="pop.tip && TIPS[pop.tip]" class="lf-tipbtn" @click.stop="tipOpen = pop.tip">📖 まめちしき：{{ TIPS[pop.tip].t }}</button>
             <div class="lf-deltas"><span v-for="(d, p) in pop.delta" :key="p" :class="d > 0 ? 'up' : 'down'">{{ p === me ? 'あなた' : p }} {{ d > 0 ? '+' : '' }}{{ fmt(d) }}</span></div>
@@ -2518,9 +2575,12 @@
               <div class="lf-cards">
                 <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ dis: o.dis, peek: lookOf === i }" :disabled="!pendMine || o.dis" @click="pick(i)">
                   <span v-if="lookOf === i" class="lf-peekmark">👀</span>
+                  <span v-if="o.chip" class="lf-chip" :class="'cat-' + o.chip.c">{{ o.chip.e }} {{ o.chip.n }}</span>
                   <b v-html="IH(o.l)"></b>
+                  <span v-if="o.big" class="lf-big">{{ o.big }}</span>
                   <span v-if="o.rate !== undefined && o.base < 100 && !o.dis" class="lf-rate"><i :style="{ width: o.rate + '%', background: o.rate >= 70 ? '#2aa267' : o.rate >= 40 ? '#e0a800' : '#e0533d' }"></i><em>合格率 {{ o.rate }}%</em></span>
                   <small v-if="o.sub">{{ o.sub }}</small>
+                  <small v-if="o.more" class="lf-more">{{ o.more }}</small>
                 </button>
               </div>
               <button v-if="pendMine" class="lf-peek" @click="hideSheet = true">地図を 見る</button>
@@ -2583,6 +2643,15 @@
             <div v-if="cere.shown >= cere.n" class="lfi-conf"><i v-for="k in 24" :key="k" :style="{ left: (k * 4.2) + '%', animationDelay: ((k % 8) * 0.1) + 's', background: ['#ff7a59', '#ffd23f', '#4fc3f7', '#7bd88f', '#c792ea'][k % 5] }"></i></div>
             <small class="lfi-skip">{{ cere.shown < cere.n ? 'タップで ぜんぶ 見る' : 'タップで とじる' }}</small>
           </div>
+          <!-- できごとの 記録 -->
+          <div v-if="logOpen" class="lf-tipbox" @click.self="logOpen = false">
+            <div class="lf-tipcard lf-log"><b>📜 できごとの 記録</b><small>新しい じゅん（さいごの 60こ）</small>
+              <div class="lf-logl"><div v-if="!logRows.length" class="muted">まだ なにも ないよ</div>
+                <div v-for="r in logRows" :key="r.k" class="lr"><div class="lw"><span v-if="r.chr" class="lf-av sm" v-html="chrSvg(r.chr)"></span><b>{{ r.by }}</b><em v-if="r.sub">🤖代打</em></div>
+                  <div class="lm"><div v-for="(l, j) in r.lines" :key="j">{{ l }}</div>
+                    <div v-if="r.dl.length" class="ld"><span v-for="x in r.dl" :key="x.p" :class="x.v > 0 ? 'up' : 'down'">{{ x.p }} {{ x.v > 0 ? '+' : '' }}{{ fmt(x.v) }}</span></div></div></div></div>
+              <div class="btns"><button class="btn pri" @click="logOpen = false">とじる</button></div></div>
+          </div>
           <!-- まめちしき -->
           <div v-if="tipOpen && TIPS[tipOpen]" class="lf-tipbox" @click.self="tipOpen = ''">
             <div class="lf-tipcard"><b>📖 {{ TIPS[tipOpen].t }}</b><p>{{ kidText ? TIPS[tipOpen].k : TIPS[tipOpen].a }}</p>
@@ -2599,6 +2668,11 @@
             <small class="muted">この 期の 順位は、この 期で ふやした ポイント（資産＋（幸福度＋名声）×10${U}）で きまるよ。資産＝お金＋家の 値段−ローン</small>
             <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
               <small><span v-if="GOALS[st.P[p].goal]" v-html="IH(GOALS[st.P[p].goal].e)"></span>{{ GOALS[st.P[p].goal] ? ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（資産 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
+            <div v-if="review" class="lf-review"><b>📈 あなたの ふり返り（この 期の のび）</b>
+              <div v-for="x in review.parts" :key="x.n" class="rv"><span>{{ x.n }}</span><i><u :class="x.v >= 0 ? 'up' : 'down'" :style="{ width: x.w + '%' }"></u></i><em :class="x.v >= 0 ? 'up' : 'down'">{{ x.v >= 0 ? '+' : '' }}{{ x.v }}</em></div>
+              <div v-if="review.hi" class="rvx up">👍 いちばん もうかった：{{ review.hi.t }}（+{{ fmt(review.hi.v) }}）</div>
+              <div v-if="review.lo" class="rvx down">👎 いちばん 損した：{{ review.lo.t }}（{{ fmt(review.lo.v) }}）</div>
+              <div class="rvh">💡 {{ review.hint }}</div></div>
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
@@ -2611,6 +2685,7 @@
         <div class="lf-bar">
           <span class="lf-stagechip">{{ '①②③④'[PH - 1] }} {{ stageName }}</span><span class="lf-econ" :class="st.econ.k"><span v-html="IH(st.econ.e)"></span><span class="lf-econ-n"> {{ st.econ.n }}</span></span>
           <b class="lf-turn">{{ turnText }}</b>
+          <button class="lf-iconbtn" title="できごとの 記録" @click="logOpen = true" v-html="IH('📜')"></button>
           <button class="lf-iconbtn" title="まめちしき" @click="tipList = true" v-html="IH('📖')"></button>
           <button class="lf-iconbtn" :class="{ off: !bgmOn }" :title="bgmOn ? 'BGMを けす' : 'BGMを ながす'" @click="toggleBgm" v-html="IH('🎵')"></button>
           <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx" v-html="IH(sfxOn ? '🔊' : '🔇')"></button>

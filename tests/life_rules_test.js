@@ -266,7 +266,7 @@ function findSeed(want) {
   for (const o of s.pend.opts.filter(o => o.job)) {
     const eff = me.skill + ((me.sk || {})[o.job.c] || 0);
     assert.strictEqual(o.s, Math.max(5, Math.round(o.job.s * (1 + (eff - 3) * 0.06 / 1) * (me.free ? 0.7 : 1))) , "給料の 式 " + o.job.n);
-    assert(/内定率/.test(o.sub) && o.sub.includes(PK.CATS[o.job.c].n), "職種が 出る");
+    assert(/内定率/.test(o.sub) && o.chip && o.chip.n === PK.CATS[o.job.c].n && o.big.includes(String(o.s)), "職種と 給料が 出る");
   }
   assert(s.pend.opts.filter(o => o.job).length <= 10);
   // しごとに ついて から の スキルは 職種へ

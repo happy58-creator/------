@@ -138,6 +138,13 @@
       watch(() => !!(S.full && S.room && GAMES[S.room.game] && GAMES[S.room.game].overlay), on => document.body.classList.toggle("ovl", on), { immediate: true });
       const shrink = () => { if (S.room) S.small[S.room.id + "-" + S.room.no] = 1; exitFull(); };
       // 部屋を 出る：ゲームが おわって いれば そのまま 出る（負けの 注意は 出さない）
+      // ロビーの 一覧から 部屋を 閉じる（自分だけ・ロボだけ・おわった 部屋は 閉じる。ほかの 人が いる 対戦中は ぬける＝ロボが ひきつぐ）
+      const others = r => r.players.filter(p => p !== S.me && !/^🤖/.test(p)).length;
+      const closeWord = r => r.status === "play" && others(r) ? "ぬける" : "閉じる";
+      const closeRoom = r => {
+        const msg = r.status === "play" && others(r) ? `部屋 ${r.id} から ぬけますか？（あなたの 席は ロボが ひきついで、ゲームは つづきます）` : `部屋 ${r.id} を 閉じますか？（もう もどれません）`;
+        S.confirm = { msg, y: visibleMid(), go: () => send({ op: "leave", room: r.id }) };
+      };
       const leave = () => {
         if (S.room.watching) { act("unwatch", {}); return; }
         const r = S.room, over = r.status === "end" || !!(st.value && st.value.over);
@@ -258,11 +265,12 @@
       const stampOpen = ref(false);
       // ルール表・攻略法（みらいすごろく）：部屋の 上の ボタン・ゲーム中の 📖 ボタン（lf-guide の 合図）から 開く
       const guide = reactive({ open: false, tab: "rules" });
+      watch(() => !!S.room, on => document.documentElement.classList.toggle("kz-inroom", on), { immediate: true });
       const openGuide = () => { guide.open = true; };
       window.addEventListener("lf-guide", openGuide);
       const stampSvg = e => (window.LIFE_ICONS ? window.LIFE_ICONS.stamp(e) : "");
 
-      return { guide, openGuide, mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
+      return { closeRoom, closeWord, guide, openGuide, mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
     },
     template: `
     <div class="wrap">
@@ -279,7 +287,8 @@
         <div v-if="S.lobby && S.lobby.mine.length" class="card">
           <div class="h3">参加中の 部屋</div>
           <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="send({ op: r.left ? 'join' : 'open', room: r.id })">
-            <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.left ? 'ロボが 代わりに あそんでいます（押すと もどれる）' : r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span></button>
+            <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.left ? 'ロボが 代わりに あそんでいます（押すと もどれる）' : r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span>
+            <span v-if="!r.left" class="rmclose" role="button" :title="'部屋 ' + r.id + ' を ' + closeWord(r)" @click.stop="closeRoom(r)">✕</span></button>
         </div>
 
         <div class="card">

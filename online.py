@@ -45,6 +45,7 @@ CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖�
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
+END_KEEP_SEC = 12 * 3600      # おわった 部屋は 12時間で 消す（ロビーの「参加中の 部屋」に たまらない ように）
 TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番は、ロボが 代わりに 指して よい（画面は 30秒 待ってから）
 RULES_V = 5          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
                      # 3：学問＝入れるか・スキル＝給料と 出世（部活で 身につく）・名声＝声が かかる・幸福度＝遊びと 旅行・趣味の 数・誕生日会
@@ -192,7 +193,8 @@ def lobby(me):
     now = time.time()
     with s["lock"]:
         _load(s)
-        for rid in [k for k, r in s["rooms"].items() if now - r.get("updated", 0) > KEEP_SEC]:
+        for rid in [k for k, r in s["rooms"].items()
+                    if now - r.get("updated", 0) > (END_KEEP_SEC if r.get("status") == "end" else KEEP_SEC)]:
             s["rooms"].pop(rid, None)
         rooms = list(s["rooms"].values())
         short = lambda r: {"id": r["id"], "game": r["game"], "host": r["host"], "players": r["players"], "max": r["max"],
