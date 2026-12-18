@@ -256,9 +256,13 @@
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
       const stampOpen = ref(false);
+      // ルール表・攻略法（みらいすごろく）：部屋の 上の ボタン・ゲーム中の 📖 ボタン（lf-guide の 合図）から 開く
+      const guide = reactive({ open: false, tab: "rules" });
+      const openGuide = () => { guide.open = true; };
+      window.addEventListener("lf-guide", openGuide);
       const stampSvg = e => (window.LIFE_ICONS ? window.LIFE_ICONS.stamp(e) : "");
 
-      return { mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
+      return { guide, openGuide, mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
     },
     template: `
     <div class="wrap">
@@ -289,6 +293,7 @@
               <div class="chips"><button v-for="c in o.choices" :key="c[0]" class="chip" :class="{ on: S.opts[o.key] == c[0] }" @click="S.opts[o.key] = c[0]">{{ c[1] }}</button></div></div>
             <div v-if="S.meta[S.pick] && S.meta[S.pick].max > S.meta[S.pick].min" class="opt"><span>何人まで？</span>
               <div class="chips"><button v-for="n in S.meta[S.pick].max - S.meta[S.pick].min + 1" :key="n" class="chip" :class="{ on: S.max === n + S.meta[S.pick].min - 1 }" @click="S.max = n + S.meta[S.pick].min - 1">{{ n + S.meta[S.pick].min - 1 }}人</button></div></div>
+            <button v-if="S.pick === 'life' && window.LIFE_GUIDE" class="btn wide guidebtn2" @click="openGuide">📖 ルールと 攻略法を 見る</button>
             <button class="btn pri wide" :disabled="S.busy" @click="create">部屋を 作る</button>
           </div>
         </div>
@@ -323,6 +328,7 @@
           <span v-for="n in S.room.invited" :key="'i' + n" class="pl inv">✉ {{ n }}（招待中）</span>
           <span v-if="S.room.watching" class="pl watchme">👀 観戦中（スタンプと 応援が できるよ）</span>
           <span v-else-if="S.room.watchers && S.room.watchers.length" class="pl inv">👀 {{ S.room.watchers.join('・') }}</span>
+          <button v-if="S.room.game === 'life' && window.LIFE_GUIDE" class="guidebtn" @click="openGuide">📖 ルール・攻略法</button>
         </div>
 
         <div v-if="S.room.status === 'wait'" class="card waitbox" :class="{ compact: twoStep }">
@@ -388,6 +394,11 @@
 
       <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet confirm" :style="{ top: S.confirm.y + 'px' }"><p>{{ S.confirm.msg }}</p>
         <div class="btns"><button class="btn" @click="S.confirm = null">やめる</button><button class="btn pri" @click="S.confirm.go(); S.confirm = null">はい</button></div></div></div>
+      <div v-if="guide.open && window.LIFE_GUIDE" class="modal guidem" @click.self="guide.open = false"><div class="sheet guide">
+        <div class="gh"><b>{{ window.LIFE_GUIDE.title }}</b><button class="gx" @click="guide.open = false">✕ とじる</button></div>
+        <div class="gtabs"><button v-for="t in window.LIFE_GUIDE.tabs" :key="t.k" :class="{ on: guide.tab === t.k }" @click="guide.tab = t.k">{{ t.n }}</button></div>
+        <div class="gbody" v-html="(window.LIFE_GUIDE.tabs.find(t => t.k === guide.tab) || window.LIFE_GUIDE.tabs[0]).html"></div>
+        <button class="btn wide" @click="guide.open = false">ゲームに もどる</button></div></div>
       <div v-if="S.toast" class="toast">{{ S.toast }}</div>
     </div>`,
   });

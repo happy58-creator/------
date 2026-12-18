@@ -643,6 +643,7 @@
       if ((node.t === "fin" || node.t === "goal") && me.nest) {
         const r = Math.floor(rnd(seed, mi, 77) * 10) + 1, m = r <= 2 ? 1 : r <= 7 ? 1.25 : r <= 9 ? 1.4 : 1.6, got = Math.round(me.nest * m);
         out.msg = (out.msg ? out.msg + "／" : "") + `💤 寝かせて いた ${me.nest}${U}が ${got}${U}に（${m}倍）`;
+        if (!out.anim) out.anim = { k: "nest", base: me.nest, got, m };
         me.money += got; out.delta[p] = (out.delta[p] || 0) + got; me.nest = 0;
       }
       if ((node.t === "fin" || node.t === "goal") && me.guar && me.guar.length) {
@@ -808,11 +809,7 @@
           const res = mul ? `${mul}倍！ +${yen(b * mul - b)}` : `はずれ… −${yen(b)}`;
           if (k === "lottery") {
             // 当せん番号と じぶんの 番号（はずれでも だいたい おしく 見える）
-            const num = Array.from({ length: 6 }, (_, j) => Math.floor(rnd(seed, mi, 120 + j) * 10)), mine = num.slice();
-            const keep = mul === 3 ? 4 : mul === 2 ? 3 : 0;
-            if (!mul) { const j = Math.floor(rnd(seed, mi, 127) * 6); mine[j] = (mine[j] + 1 + Math.floor(rnd(seed, mi, 128) * 8)) % 10; }
-            else for (let j = 0; j < 6 - keep; j++) mine[j] = (mine[j] + 3 + j) % 10;
-            out.anim = { k: "lotto", num: num.join(""), mine: mine.join(""), mul };
+            out.anim = lottoAnim(mi, mul);
             out.msg = `🎟️ ${res}／` + (mul ? gag(GAGS.lottoWin, 130) : `1等と 1けた ちがい！ ${gag(GAGS.lottoLose, 131)}`);
           } else {
             out.anim = { k: "slot", mul, r };
@@ -956,11 +953,20 @@
       out.msg = { loan: "友だちに お金を 貸して くれるか 聞いて いる…", partner: `${to[0]} さんに 共同経営を たのんで いる…` }[what] || "友だちに 声を かけて いる…";
       return true;
     }
+    // 宝くじの 演出：当せん番号と 自分の 番号（はずれでも だいたい おしく 見える）。見せる だけで 結果は 変わらない
+    function lottoAnim(mi, mul, who) {
+      const num = Array.from({ length: 6 }, (_, j) => Math.floor(rnd(seed, mi, 120 + j) * 10)), mine = num.slice();
+      const keep = mul === 3 ? 4 : mul === 2 ? 3 : 0;
+      if (!mul) { const j = Math.floor(rnd(seed, mi, 127) * 6); mine[j] = (mine[j] + 1 + Math.floor(rnd(seed, mi, 128) * 8)) % 10; }
+      else for (let j = 0; j < 6 - keep; j++) mine[j] = (mine[j] + 3 + j) % 10;
+      return { k: "lotto", num: num.join(""), mine: mine.join(""), mul, who };
+    }
     function doAdv(p, node, mi, out, say, inv) {
       const me = P[p], sum = inv.reduce((a, x) => a + x.amt, 0), bonus = Math.min(0.15, Math.floor(sum / 50) * 0.05);
       const rate = Math.min(0.95, chance(me, me.ceo ? 0.45 : 0.4) + bonus), r = rnd(seed, mi, 3), ok = r < rate, big = ok && r < rate * 0.3;
       const d = !ok ? -50 : reward(me, big ? 150 : 60) * (econAt().k === "up" ? 1.2 : 1) | 0;
       if (big) me.fame++;
+      if (!out.anim) out.anim = { k: "meter", l: node.l, rate: Math.round(rate * 1000) / 10, r: Math.round(r * 1000) / 10, ok, big, d };   // 針が 止まった 所で 決まる（見せる だけ）
       say(`${node.l}！ 成功率 ${pct(rate)}%${bonus ? `（出資で +${pct(bonus)}%）` : ""} → ${ok ? (big ? "大成功！ 名声+1" : "成功！") : "失敗…"} ${d > 0 ? "+" : ""}${yen(d)}`); biz(p, d, out, say); out.ok = ok;
       const add = (w, x) => { P[w].money += x; out.delta[w] = (out.delta[w] || 0) + x; };
       if (inv.length) {
@@ -1066,7 +1072,7 @@
         out.msg = { loan: "やっぱり 家は 買わない", guar: "やっぱり 家は 買わない", share: "やっぱり 家は 買わない", partner: "共同経営は やめておく", trip: "やっぱり ひとりで 行く", hobby: "ひとりで はじめる",
                     wedding: "家族だけで 結婚式を した", fund: "出資は 募らずに 挑戦！", shop: "開店セールは 中止", vote: "立候補は やめた", gift: "誕生日会は 家族だけで", lotto: "宝くじは ひとりで 3" + U + " 買う" }[ng.what];
         if (ng.what === "fund") { doAdv(p, BOARD[ng.ctx.node], mi, out, t => { out.msg += "／" + t; }, []); }
-        if (ng.what === "lotto") { const r = Math.floor(rnd(seed, mi, 91) * 10) + 1, mul = r <= 7 ? 0 : r <= 9 ? 2 : 3; add(p, 3 * mul - 3); out.msg += `／ルーレット ${r} → ${mul ? mul + "倍！" : "はずれ…"}`; }
+        if (ng.what === "lotto") { const r = Math.floor(rnd(seed, mi, 91) * 10) + 1, mul = r <= 7 ? 0 : r <= 9 ? 2 : 3; add(p, 3 * mul - 3); out.anim = lottoAnim(mi, mul); out.msg += `／ルーレット ${r} → ${mul ? mul + "倍！" : "はずれ…"}`; }
         if (ng.what === "trip") { add(p, -ng.ctx.cost); me.fun += ng.ctx.f + (ng.ctx.hob || 0); }
         if (ng.what === "gift" && NEW) { me.fun++; out.msg = "🎂 家族で 誕生日を お祝い たのしさ+1"; }
         if (ng.what === "hobby") { me.hobbies.push(ng.ctx.h); me.fun += 2; add(p, -ng.ctx.cost); }
@@ -1151,7 +1157,7 @@
         const ps = [{ q: p, a: 3 }, ...yes.map(q => ({ q, a: Math.min(amtOf(q), Math.max(0, P[q].money)) })).filter(x => x.a > 0)];
         const pool = ps.reduce((a, x) => a + x.a, 0), r = Math.floor(rnd(seed, mi, 91) * 10) + 1, mul = r <= 7 ? 0 : r <= 9 ? 2 : 3;
         for (const x of ps) add(x.q, Math.round(x.a * mul) - x.a);
-        out.roll2 = r; out.tip = "gamble";
+        out.roll2 = r; out.tip = "gamble"; out.anim = lottoAnim(mi, mul, ps.length > 1 ? "みんなの 番号" : "");
         out.msg = `🎟️ みんなで ${pool}${U}ぶん 買った（${ps.map(x => `${x.q} ${x.a}`).join("・")}）→ ルーレット ${r}：` + (mul ? `${mul}倍！ 出した 額の わりあいで わけた` : "はずれ…");
         return "done";
       }
@@ -1678,7 +1684,7 @@
         // ギャンブル・投資の 演出（結果は もう きまって いる。見せるだけ。タップで とばせる）
         const say = reactive({}), anim = ref(null);
         let animDone = null, animK = 0;
-        const ANIM_MS = { slot: 2600, race: 4600, lotto: 3900, chart: 2900 };
+        const ANIM_MS = { slot: 2600, race: 4600, lotto: 3900, chart: 2900, meter: 3300, nest: 3300 };
         const SLOT = ["🍒", "🔔", "💎", "🍋", "⭐", "7️⃣"];
         function slotReels(a) {
           const R = k => Math.floor(((a.r * 37 + k * 53) % 97) / 97 * SLOT.length);
@@ -1713,7 +1719,13 @@
           if (a.k === "race") { stopLoop = window.SFX ? window.SFX.loop("hoof", 240, 3800) : stopLoop; T(3900, () => sfx(a.win === a.pick ? "bigwin" : "fanfare")); }
           if (a.k === "lotto") { stopLoop = window.SFX ? window.SFX.loop("snare", 80, 2400) : stopLoop; T(2450, () => sfx("crash")); T(2750, () => sfx(a.mul ? "bigwin" : "buzz")); }
           if (a.k === "chart") { sfx("sweep", a.mul >= 1, 2.1); T(2300, () => sfx(a.mul >= 1 ? "coin" : "lose")); }
+          if (a.k === "meter") { stopLoop = window.SFX ? window.SFX.loop("reel", 90, 2300) : stopLoop; T(2450, () => sfx(a.big ? "bigwin" : a.ok ? "win" : "lose")); }
+          if (a.k === "nest") { [300, 800, 1300, 1800].forEach(ms => T(ms, () => sfx("coin"))); T(2300, () => sfx(a.m >= 1.4 ? "bigwin" : "win")); }
           nextTick(() => {
+            if (a.k === "meter") {        // 針：左右に ゆれてから 止まる
+              const el = document.querySelector(".lf-anim .meter .needle"), r = a.r;
+              if (el && el.animate) el.animate([0, 92, 15, 78, Math.min(100, r + 18), Math.max(0, r - 8), r].map(x => ({ left: x + "%" })), { duration: 2400, easing: "ease-in-out", fill: "forwards" });
+            }
             if (a.k === "race") {
               const els = document.querySelectorAll(".lf-anim .rh"), F = raceFrames(a);
               els.forEach((el, h) => el.animate(F[h].map(x => ({ left: `calc(${x}% * 0.86)` })), { duration: 3800, easing: "linear", fill: "forwards" }));
@@ -2262,7 +2274,8 @@
         watch(() => props.room.status, (v, old) => { if (v === "end" && old && old !== "end") resave(); });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => { resave(); props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`); };
-        return { V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        const openGuide = () => window.dispatchEvent(new Event("lf-guide"));
+        return { openGuide, V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ, IH };
@@ -2339,6 +2352,7 @@
             <button @click="setZoom(zoom * 1.2)" title="大きく">＋</button><button @click="setZoom(zoom / 1.2)" title="小さく">−</button>
             <button @click="fitAll" title="全体を 見る">⤢</button><button @click="camera(st.P[me] ? (disp[me] ?? 0) : 0)" title="自分の 場所へ">◎</button>
             <button @click="legend = !legend" title="マスの 色">？</button>
+            <button @click="openGuide" title="ルールと 攻略法">📖</button>
           </div>
           <div v-if="legend" class="lf-legend" @click="legend = false"><span v-for="g in LEGEND" :key="g[0]" class="lg" :class="'c-' + g[0]">{{ g[1] }}</span><small>赤い 枠は 止まる マス</small></div>
 
@@ -2356,13 +2370,25 @@
             </template>
             <template v-else-if="anim.k === 'lotto'">
               <div class="lotto"><div class="row"><small>当せん番号</small><span v-for="(d, j) in anim.num" :key="j" class="dg" :class="{ on: anim.step > j }">{{ anim.step > j ? d : '?' }}</span></div>
-                <div class="row"><small>あなたの 番号</small><span v-for="(d, j) in anim.mine" :key="j" class="dg mine" :class="{ on: anim.step > 6, hit: anim.step > 6 && d === anim.num[j], miss: anim.step > 6 && d !== anim.num[j] }">{{ anim.step > 6 ? d : '?' }}</span></div></div>
+                <div class="row"><small>{{ anim.who || 'あなたの 番号' }}</small><span v-for="(d, j) in anim.mine" :key="j" class="dg mine" :class="{ on: anim.step > 6, hit: anim.step > 6 && d === anim.num[j], miss: anim.step > 6 && d !== anim.num[j] }">{{ anim.step > 6 ? d : '?' }}</span></div></div>
               <div class="lever">{{ anim.step <= 6 ? '🎟️ 抽せん中…' : anim.mul ? '🎉 当たり！' : '😱 おしい！ 1けた ちがい…' }}</div>
             </template>
             <template v-else-if="anim.k === 'chart'">
               <div class="chart"><div class="nm">{{ anim.e }} {{ anim.n }}</div>
                 <svg viewBox="0 0 280 120"><line x1="10" :y1="anim.base" x2="270" :y2="anim.base" stroke="#ccc" stroke-dasharray="4 4"/><polyline :points="anim.pts" fill="none" :stroke="anim.mul >= 1 ? '#2aa267' : '#e0533d'" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" class="line"/></svg>
                 <div class="res" :class="{ up: anim.mul >= 1 }" :style="{ opacity: anim.step >= 6 ? 1 : 0 }">×{{ anim.mul }}<small>{{ anim.head }}</small></div></div>
+            </template>
+            <template v-else-if="anim.k === 'meter'">
+              <div class="meter"><div class="nm">🚀 {{ anim.l }}</div>
+                <div class="bar"><i class="big" :style="{ width: anim.rate * 0.3 + '%' }"></i><i class="ok" :style="{ left: anim.rate * 0.3 + '%', width: anim.rate * 0.7 + '%' }"></i><i class="ng" :style="{ left: anim.rate + '%', width: 100 - anim.rate + '%' }"></i><b class="needle" :style="{ left: '0%' }"></b></div>
+                <div class="key"><span class="big">大成功</span><span class="ok">成功 {{ Math.round(anim.rate) }}%</span><span class="ng">失敗</span></div></div>
+              <div class="lever">{{ anim.step < 7 ? '🎯 どこで 止まる…？' : anim.big ? '🎉 大成功！' : anim.ok ? '✨ 成功！' : '💥 失敗…' }}<b v-if="anim.step >= 7" :class="anim.d > 0 ? 'up' : 'down'"> {{ anim.d > 0 ? '+' : '' }}{{ fmt(anim.d) }}</b></div>
+            </template>
+            <template v-else-if="anim.k === 'nest'">
+              <div class="nest"><div class="tree" :style="{ transform: 'scale(' + (0.6 + Math.min(1, anim.step / 6) * 0.5 * anim.m) + ')' }">{{ anim.step < 3 ? '🌱' : anim.step < 5 ? '🌿' : '🌳' }}<span v-if="anim.step >= 5" class="coins">💰</span></div>
+                <div class="num">{{ fmt(Math.round(anim.base + (anim.got - anim.base) * Math.min(1, anim.step / 6))) }}</div>
+                <div class="mul">×{{ (1 + (anim.m - 1) * Math.min(1, anim.step / 6)).toFixed(2) }}</div></div>
+              <div class="lever">{{ anim.step < 6 ? '💤 寝かせた お金が そだって いる…' : '🎉 ' + fmt(anim.base) + ' → ' + fmt(anim.got) + '（' + anim.m + '倍）' }}</div>
             </template>
             <div class="skip">タップで とばす</div>
           </div>
