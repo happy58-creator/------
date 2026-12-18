@@ -139,6 +139,16 @@ CSS = """
   background:#2a2030; border:1px solid rgba(255,255,255,.15); }
 .sg-card .chip img { width:16px; height:16px; border-radius:50%; }
 .sg-card .gray { filter:grayscale(1) brightness(.5); }
+.sg-det { margin:0 0 8px; border-radius:12px; border:1px solid rgba(233,214,166,.22); background:#1a151f; overflow:hidden; }
+.sg-det .sg-card { margin:0; border:0; border-top:1px solid rgba(233,214,166,.15); border-radius:0; }
+.sg-sum { list-style:none; display:flex; align-items:center; gap:10px; padding:8px 10px; cursor:pointer; color:#f4ecda; }
+.sg-sum::-webkit-details-marker { display:none; }
+.sg-sum .ic { width:40px; height:40px; border-radius:8px; object-fit:cover; flex:none; background:#0c0b10; }
+.sg-sum .ic.gray { filter:grayscale(1) brightness(.5); }
+.sg-sum .st { flex:1; min-width:0; font-weight:700; font-size:15px; color:#e9d6a6; }
+.sg-sum .tg { font-size:12px; color:#b9ab90; white-space:nowrap; }
+.sg-sum .ar { font-style:normal; font-size:22px; color:#e9d6a6; transition:transform .2s; }
+.sg-det[open] .sg-sum .ar { transform:rotate(90deg); }
 </style>
 """
 
@@ -171,12 +181,15 @@ def esc(text):
     return html.escape(str(text))
 
 
-def card(pic, title, sub, body, chips="", small=False, gray=False):
+def card(pic, title, sub, body, chips="", small=False, gray=False, tag=""):
+    """1つの 説明。はじめは 見出し（小さな 絵・名前）だけで、押すと 開く（長い 文が 画面を うめない ように）"""
     cls = "pic" + (" small" if small else "") + (" gray" if gray else "")
     img = f'<img class="{cls}" src="{pic}" alt="">' if pic else ""
-    return (f'<div class="sg-card">{img}<div class="body"><div class="ttl">{title}</div>'
+    head = (f'<summary class="sg-sum">' + (f'<img class="ic{" gray" if gray else ""}" src="{pic}" alt="">' if pic else "")
+            + f'<span class="st">{title}</span>' + (f'<span class="tg">{tag}</span>' if tag else "") + '<i class="ar">›</i></summary>')
+    return (f'<details class="sg-det">{head}<div class="sg-card">{img}<div class="body">'
             f'<div class="sub">{sub}</div><div>{body}</div>'
-            + (f'<div class="chips">{chips}</div>' if chips else "") + "</div></div>")
+            + (f'<div class="chips">{chips}</div>' if chips else "") + "</div></div></details>")
 
 
 def status_chips(ids):
@@ -232,7 +245,7 @@ def section_allies(profile):
         else:
             mark = "🔒 まだ仲間ではない"
         parts.append(card(story_assets.ally_thumb(lv), esc(ally["name"]), f"{stats}　／　{mark}", body,
-                          gray=lv not in owned))
+                          gray=lv not in owned, tag=f"✅ Lv.{L.ally_level(profile, lv)}" if lv in owned else "🔒"))
     ui.markdown(CSS + "".join(parts), unsafe_allow_html=True)
 
 

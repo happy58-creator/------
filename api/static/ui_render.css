@@ -1,6 +1,7 @@
 /* ボタンで できた ページ（ui_render.js）の 見た目。
    ページ（ストーリーモード など）の CSS が この 上に 重なる */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* タブの 見えない ほう（stVerticalBlock の display:flex に 負けない ように） */
 /* 色：primary #ff7a59・背景 #fffaf3・文字 #3a2e39 */
 html, body { margin: 0; background: #fffaf3; color: #3a2e39; font-family: "Zen Maru Gothic", "Source Sans Pro", "Hiragino Sans", sans-serif; font-size: 16px; line-height: 1.6; }
 .stApp { min-height: 100vh; }

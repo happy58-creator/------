@@ -352,33 +352,42 @@ def ally_panel_parts(lv, split=False):
     points = L.ability_points(profile, lv)
     level, progress = L.level_progress(lv, points)
     base, now = L.base_stats(lv, level), L.ally_stats(lv, profile)      # （+）はアビリティと装備のぶん
+    # ステータスは アイコンつきで 2列（カードが スマホの 1画面に おさまる ように）
+    icons = {"hp": "❤️", "atk": "⚔️", "def": "🛡️", "mp": "💧", "mag": "🔮"}
     stats = []
     for stat in ("hp", "atk", "def", "mp", "mag"):
         extra = now[stat] - base[stat]
-        stats.append(f"{STAT_NAMES[stat]} <b>{now[stat]:g}</b>" + (f"<span style='color:#7fd8a0'>（+{extra:g}）</span>" if extra else ""))
-    stats.append(f"会心率 <b>{now['crit']:.0%}</b>")
-    exp = ("<div style='font-size:12px;margin-top:4px'>"
-           + ("レベル最大！" if level >= story_data.LEVEL_MAX else f"次のレベルまで")
-           + "<div style='height:7px;border-radius:4px;background:#2a2228;overflow:hidden'>"
-           f"<div style='height:100%;width:{progress * 100:.0f}%;background:linear-gradient(90deg,#4aa3c9,#8fe0ff)'></div></div></div>")
+        stats.append(f"<span title='{STAT_NAMES[stat]}'>{icons[stat]} {STAT_NAMES[stat]} <b>{now[stat]:g}</b>"
+                     + (f"<i style='color:#7fd8a0;font-style:normal'>+{extra:g}</i>" if extra else "") + "</span>")
+    stats.append(f"<span>💥 会心 <b>{now['crit']:.0%}</b></span>")
+    bar = lambda w, c, h=8: (f"<div style='height:{h}px;border-radius:{h}px;background:rgba(255,255,255,.14);overflow:hidden;margin-top:2px'>"
+                             f"<div style='height:100%;width:{max(w * 100, 3 if w > 0 else 0):.0f}%;background:{c};border-radius:{h}px'></div></div>")
+    if level >= story_data.LEVEL_MAX:
+        exp = "<div style='font-size:12px;margin-top:6px;color:#8fe0ff'>🌟 レベル最大！</div>"
+    else:
+        left_pt = max(0.0, L.level_threshold(lv, level + 1) - points)
+        exp = (f"<div style='font-size:12px;margin-top:6px'>次の レベルまで <b style='color:#8fe0ff'>あと {left_pt:.1f}pt</b>"
+               f"<small style='opacity:.7'>（ステージを クリアすると たまる）</small>{bar(progress, 'linear-gradient(90deg,#4aa3c9,#8fe0ff)')}</div>")
     skill = ally["skill"]
-    skill_html = (f"<div style='font-size:12px;margin-top:6px;color:#ffe28a'>✨ 必殺技：<b>{skill['name']}</b>"
-                  f"（コンボ{skill['charge']}でチャージ）<div style='color:#d8ccb0'>{L.skill_target_tag(lv) + skill['text']}</div></div>")
+    skill_html = (f"<div style='font-size:13px;margin-top:8px;color:#ffe28a'>✨ 必殺技：<b>{skill['name']}</b>"
+                  f"<small style='color:#e9d6a6'>（コンボ{skill['charge']}でチャージ）</small>"
+                  f"<div style='color:#efe6d3;font-size:12px;line-height:1.5'>{L.skill_target_tag(lv) + skill['text']}</div></div>")
     gauges = []
-    for i, (ability, gauge) in enumerate(zip(ally["abilities"], L.ability_gauges(L.ability_points(profile, lv))), start=1):
-        mark = "✅" if gauge >= 1 else "🔒"
-        gauges.append(f"<div style='font-size:12px;margin-top:4px'>{mark} アビリティ{i}：{ability_text(ability)}"
-                      f"<div style='height:6px;border-radius:3px;background:#2a2228;overflow:hidden'>"
-                      f"<div style='height:100%;width:{gauge * 100:.0f}%;background:linear-gradient(90deg,#c9a24a,#ffe28a)'></div></div></div>")
+    for i, (ability, gauge, need) in enumerate(zip(ally["abilities"], L.ability_gauges(points), story_data.ABILITY_THRESHOLDS), start=1):
+        rest = "" if gauge >= 1 else f"<small style='opacity:.75'>（あと {max(0.0, need - points):.1f}pt）</small>"
+        gauges.append(f"<div style='font-size:12px;margin-top:5px'>{'✅' if gauge >= 1 else '🔒'} アビリティ{i}：{ability_text(ability)}{rest}"
+                      + ("" if gauge >= 1 else bar(gauge, "linear-gradient(90deg,#c9a24a,#ffe28a)", 6)) + "</div>")
     gear, acc = L.split_equipped(profile, lv)
     by_uid = L.equipment_by_uid(profile)
-    def icon_row(uids, slots):
-        """装備のアイコンを1行に3つ（空いているわくは点線）"""
+    def icon_row(uids, slots, label=""):
+        """装備の アイコンを 1行に 3つ（空いて いる わくは「＋」。押すと 装備の 画面）"""
         cells = [f"<img src='{story_assets.equipment_thumb(by_uid[u]['id'])}' title='{L.get_equipment(by_uid[u]['id'])['name']}' "
                  "style='width:100%;aspect-ratio:1;border-radius:7px;object-fit:cover;display:block'>" for u in uids[:slots]]
-        cells += ["<div style='aspect-ratio:1;border-radius:7px;border:1px dashed rgba(233,214,166,.3)'></div>"] * (slots - len(cells))
-        return f"<div style='display:grid;grid-template-columns:repeat({slots},1fr);gap:3px;margin-top:4px'>{''.join(cells)}</div>"
-    icons = icon_row(gear, story_data.MAX_GEAR_SLOTS) + icon_row(acc, story_data.MAX_ACCESSORY_SLOTS)
+        cells += ["<div style='aspect-ratio:1;border-radius:7px;border:1px dashed rgba(233,214,166,.4);display:flex;align-items:center;"
+                  "justify-content:center;color:rgba(233,214,166,.6);font-size:16px;font-weight:700'>＋</div>"] * (slots - len(cells))
+        head = f"<div style='font-size:11px;color:#b9ab90;margin-top:5px;line-height:1.2'>{label}</div>" if label else ""
+        return head + f"<div style='display:grid;grid-template-columns:repeat({slots},1fr);gap:3px;margin-top:2px'>{''.join(cells)}</div>"
+    slots_html = icon_row(gear, story_data.MAX_GEAR_SLOTS, "🛡️ 装備") + icon_row(acc, story_data.MAX_ACCESSORY_SLOTS, "💍 アクセサリ")
     # 剣の属性は、キャラの絵の下のほうに小さく重ねて出す
     attrs = [a for u in gear for a in (by_uid[u].get("attrs") or {})]
     overlay = "".join(
@@ -392,12 +401,13 @@ def ally_panel_parts(lv, split=False):
                    + "・".join(story_data.STATUS_EFFECTS[r]["name"] for r in resist) + "</div>") if resist else ""
     pic = (f"<div style='position:relative'>"
            f"<img src='{story_assets.ally_thumb(lv)}' style='width:100%;border-radius:12px;display:block'>{overlay_html}</div>")
-    left = pic + f"<div style='margin-top:2px'>{icons}</div>"
-    right = (f"<div style='font-weight:700;font-size:17px'>{ally['name']}"
+    left = pic + f"<div style='margin-top:2px'>{slots_html}</div>"
+    right = (f"<div style='font-weight:700;font-size:17px;line-height:1.3'>{ally['name']}"
              f"<span style='margin-left:8px;color:#8fe0ff'>Lv.{level}</span></div>"
-             f"<div style='font-size:14px;margin-top:4px;line-height:1.6'>{''.join(f'<div>{x}</div>' for x in stats)}</div>{resist_html}{exp}{skill_html}{''.join(gauges)}")
+             f"<div style='display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;font-size:13px;margin-top:4px;line-height:1.6'>{''.join(stats)}</div>"
+             f"{resist_html}{exp}{skill_html}{''.join(gauges)}")
     if split:      # ホーム用：画像・装備品の行・アクセサリの行を別々に（それぞれ押せるようにする）
-        return pic, icon_row(gear, story_data.MAX_GEAR_SLOTS), icon_row(acc, story_data.MAX_ACCESSORY_SLOTS), right
+        return pic, icon_row(gear, story_data.MAX_GEAR_SLOTS, "🛡️ 装備"), icon_row(acc, story_data.MAX_ACCESSORY_SLOTS, "💍 アクセサリ"), right
     return left, right
 
 
@@ -459,7 +469,7 @@ def view_ally_detail():
 
     with ui.container(key="story_detail_btns"):              # ボタンは上（説明は下の箱の中でスクロール）
         col_back, col_pick = ui.columns(2)
-        if col_back.button("◀ 一覧にもどる", key="_story_detail_back", width="stretch"):
+        if col_back.button("‹ もどる", key="_story_detail_back", width="stretch"):
             back()
         if have and not in_run and col_pick.button("このキャラにする", key="_story_detail_pick", type="primary", width="stretch"):
             choose_ally(lv)
@@ -608,6 +618,58 @@ header[data-testid="stHeader"] { display: none !important; }
 .st-key-story_ready { max-width: 560px; margin: 0 auto; width: 100%; }
 .st-key-story_ready button { min-height: 48px !important; font-size: 15px !important; }
 .st-key-story_quests button { min-height: 52px !important; font-size: 15px !important; }
+/* ホーム：マニー・小さめの メニュー・下に 大きな「冒険に出る」（スクロールしても 画面の 下に のこる） */
+.st-money { text-align: right; font-size: 14px; margin: -6px 0 -4px; color: #ffe9a8; }
+.st-key-story_menu button { min-height: 38px !important; font-size: 13px !important; padding: 4px 6px !important; white-space: nowrap !important; }
+.st-key-story_menu [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 8px !important; }
+.st-key-story_menu [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0 !important; }
+.stElementContainer:has(> .st-key-story_cta), .st-key-story_cta { position: sticky; bottom: max(10px, env(safe-area-inset-bottom)); z-index: 50; }
+.st-key-story_cta button { min-height: 56px !important; font-size: 18px !important; border-radius: 16px !important; box-shadow: 0 6px 20px rgba(0,0,0,.5), 0 0 0 2px rgba(255,226,138,.35); }
+/* パーティの わく：文字が はみ出さない */
+.pslot small, .pslot span { overflow: hidden; text-overflow: ellipsis; }
+.pslot { padding: 5px 5px; gap: 5px; }
+.pslot img, .pslot .pempty { width: 32px !important; height: 32px !important; }
+.pslot small { font-size: 11px !important; letter-spacing: -.02em; }
+/* キャラの カード：印と 矢印 */
+.st-cardnav { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 4px; }
+.st-cardnav button { width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(233,214,166,.35); background: #221b2b; color: #ffe9a8; font-size: 20px; line-height: 1; cursor: pointer; }
+.st-cardnav .cn-dots { display: flex; gap: 6px; }
+.st-cardnav .cn-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(233,214,166,.3); cursor: pointer; }
+.st-cardnav .cn-dots i.on { background: #ffe28a; width: 18px; border-radius: 4px; }
+/* クエストの カード（背景の 絵・難易度ごとの クリア・押すと モードを えらぶ） */
+[class*="st-key-story_tap_q_"] { position: relative !important; gap: 0 !important; cursor: pointer; }
+.qcard { position: relative; border-radius: 16px; padding: 14px 40px 12px 14px; min-height: 128px; background-size: cover; background-position: center;
+  border: 1px solid rgba(233,214,166,.3); box-shadow: 0 6px 18px rgba(0,0,0,.45); display: flex; flex-direction: column; gap: 4px; }
+.qcard b { font-size: 19px; color: #ffe9a8; } .qcard .qc-sub { font-size: 13px; line-height: 1.5; color: #efe6d3; }
+.qcard .qc-ds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.qcard .qc-d { font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: rgba(0,0,0,.45); color: #b9ab90; border: 1px solid rgba(233,214,166,.2); }
+.qcard .qc-d.on { color: #c3f1d3; border-color: rgba(127,216,160,.5); }
+.qcard .qc-meta { font-size: 12px; color: #b9ab90; }
+.qcard .qc-go { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 30px; color: #ffe28a; }
+[class*="st-key-story_tap_q_"]:hover .qcard { filter: brightness(1.12); }
+/* ===== 世界観を そろえる：ストーリーモードの 画面は ぜんぶ 暗い ファンタジーの 色（戦闘・持ち物の 画面と 同じ） ===== */
+html, body { background: #141019 !important; color: #efe6d3 !important; }
+.kz-btn { background: #221b2b; border-color: rgba(233,214,166,.28); color: #efe6d3; }
+.kz-btn:hover:not(:disabled) { border-color: #e9c46a; color: #ffe9a8; }
+.kz-btn.primary { background: linear-gradient(180deg, #f6d27a, #d9a441); border-color: #d9a441; color: #2a1d08; font-weight: 800; }
+.kz-btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #ffe08f, #e2ae4b); color: #2a1d08; }
+.kz-btn:disabled { opacity: .4; }
+.kz-border { border-color: rgba(233,214,166,.22) !important; background: rgba(255,255,255,.03); }
+.stCaption, .stCaption p { color: rgba(239,230,211,.66) !important; }
+.kz-tablist { border-color: rgba(233,214,166,.2); } .kz-tablist button { color: #d8ccb0; } .kz-tablist button.on { border-color: #e9c46a; color: #ffe28a; }
+.kz-exp { border-color: rgba(233,214,166,.22); } .kz-exp summary { color: #ffe9a8; }
+.kz-alert.info { background: rgba(90,150,230,.15); color: #cfe3ff; } .kz-alert.success { background: rgba(80,200,120,.15); color: #c3f1d3; }
+.kz-alert.warning { background: rgba(255,190,70,.16); color: #ffe2a6; } .kz-alert.error { background: rgba(255,90,90,.15); color: #ffcaca; }
+.kz-pbar { background: rgba(255,255,255,.14); } .kz-pbar div { background: linear-gradient(90deg, #c9a24a, #ffe28a); }
+.stMarkdown hr { border-color: rgba(233,214,166,.2); }
+.stMarkdown table th, .stMarkdown table td { border-color: rgba(233,214,166,.2); }
+a.kz-back { background: #221b2b !important; color: #ffe9a8 !important; border-color: rgba(233,214,166,.3) !important; }
+/* 見出しの 行：左に「‹ ホーム／‹ もどる」、右に 見出し（どの 画面も 同じ 場所） */
+.st-key-story_head [data-testid="stHorizontalBlock"] { align-items: center; }
+.st-key-story_head [data-testid="stColumn"]:first-child { flex: 0 0 auto !important; width: auto !important; min-width: 0 !important; }
+.st-key-story_head [data-testid="stColumn"]:last-child { flex: 1 1 0 !important; }
+.st-key-_story_head_back button { min-height: 36px !important; padding: 4px 12px !important; border-radius: 999px !important; font-weight: 700 !important; }
+.st-hsub { font-size: 13px; color: rgba(239,230,211,.66); margin: -4px 0 2px; }
 </style>"""
 ui.html(HOME_CSS)          # <style> だけの ui.html は場所をとらない（上に余白ができない）
 
@@ -629,18 +691,22 @@ def box(height=BOX_H, key=None, offset=None):
     return ui.container(height=height, border=True, key=key)
 
 
-def story_header(title="⚔️ ストーリーモード", back=None):
-    """いちばん上の1行：見出しと、右に「トップへ」（back を渡すと、そのボタンに変える）"""
+def story_header(title="⚔️ ストーリーモード", back=None, sub=""):
+    """いちばん上の1行：左に もどる ボタン（どの 画面も 同じ 場所・同じ 形）、右に 見出し。
+    back：もどる 先の 画面（"home" なら「‹ ホーム」、ほかは「‹ もどる」）。ホームは ボタン なし
+    （ホームから 教材の トップへは ページの いちばん上の「トップにもどる」）"""
+    if isinstance(back, tuple):          # 前の 書き方（"◀ もどる", 画面）
+        back = back[1]
     with ui.container(key="story_head"):
-        if back is None:                 # トップへは ページの いちばん上の「トップにもどる」（ほかの アプリと 同じ）
+        if back is None:
             ui.markdown(f"### {title}")
-            return
-        col_title, col_btn = ui.columns([7, 3], vertical_alignment="center")
-        col_title.markdown(f"### {title}")
-        if True:
-            label, view = back
-            if col_btn.button(label, key="_story_head_back", width="stretch"):
-                go(view)
+        else:
+            col_btn, col_title = ui.columns([1, 4], vertical_alignment="center")
+            if col_btn.button("‹ ホーム" if back == "home" else "‹ もどる", key="_story_head_back"):
+                go(back)
+            col_title.markdown(f"### {title}")
+    if sub:
+        ui.markdown(f"<div class='st-hsub'>{sub}</div>", unsafe_allow_html=True)
 
 
 
@@ -648,13 +714,13 @@ def party_slots_html(party):
     """ホームの上：リーダー・サブ・サブのわく（押すと、そのキャラのカードへ）"""
     cells = []
     for i in range(L.MAX_PARTY):
-        role = "👑 リーダー" if i == 0 else "サブ"
+        role = "👑リーダー" if i == 0 else "サブ"
         if i < len(party):
             p_lv = party[i]
             cells.append(f"<div class='pslot on' data-lv='{p_lv}'><img src='{story_assets.ally_icon_uri(p_lv)}'>"
                          f"<div><small>{role}</small><b>{short_name(p_lv)}</b><span>Lv.{L.ally_level(profile, p_lv)}</span></div></div>")
         else:
-            cells.append(f"<div class='pslot'><div class='pempty'>＋</div><div><small>{role}</small><b>あき</b><span>カードで追加</span></div></div>")
+            cells.append(f"<div class='pslot'><div class='pempty'>＋</div><div><small>{role}</small><b>あき</b><span>下で 追加</span></div></div>")
     return "<div class='pslots'>" + "".join(cells) + "</div>"
 
 
@@ -743,30 +809,44 @@ def scroll_cards(lv):
   }};
   let k = 0; const t = setInterval(() => {{ if (go(want, false) || ++k > 40) clearInterval(t); }}, 60);
   doc.querySelectorAll('.pslot[data-lv]').forEach((el) => {{ el.onclick = () => go(+el.dataset.lv, true); }});
+  // カードの 下に ●○○ の 印、左右に 矢印（何枚 あって 今 どこか、ひと目で わかる）
+  const s0 = strip(); if (!s0) return;
+  const cols = () => [...s0.children];
+  let nav = doc.querySelector('.st-cardnav');
+  if (!nav) {{ nav = doc.createElement('div'); nav.className = 'st-cardnav'; s0.after(nav); }}
+  const n0 = cols().length;
+  if (n0 < 2) {{ nav.innerHTML = ''; return; }}
+  nav.innerHTML = '<button class="cn-l" aria-label="前の キャラ">‹</button><span class="cn-dots">' + cols().map(() => '<i></i>').join('') + '</span><button class="cn-r" aria-label="次の キャラ">›</button>';
+  const cur = () => {{ const sr = s0.getBoundingClientRect(); let best = 0, bd = 1e9;
+    cols().forEach((c, i) => {{ const r = c.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - (sr.left + sr.width / 2)); if (d < bd) {{ bd = d; best = i; }} }}); return best; }};
+  const mark = () => {{ const i = cur(); nav.querySelectorAll('.cn-dots i').forEach((d, j) => d.classList.toggle('on', j === i)); }};
+  const to = i => {{ const c = cols()[Math.max(0, Math.min(n0 - 1, i))]; if (!c) return; const sr = s0.getBoundingClientRect(), cr = c.getBoundingClientRect();
+    s0.scrollTo({{ left: s0.scrollLeft + cr.left - sr.left - (sr.width - cr.width) / 2, behavior: 'smooth' }}); }};
+  nav.querySelector('.cn-l').onclick = () => to(cur() - 1);
+  nav.querySelector('.cn-r').onclick = () => to(cur() + 1);
+  nav.querySelectorAll('.cn-dots i').forEach((d, j) => {{ d.onclick = () => to(j); }});
+  s0.addEventListener('scroll', () => requestAnimationFrame(mark), {{ passive: true }});
+  setTimeout(mark, 500);
 }})();
 </script><!-- {ui.state.story_scroll_n} -->""", height=0)
 
 
 def view_home():
+    run = profile["run"]
     story_header()
-    # 上のメニュー：クエスト（画面の約20%）・称号・攻略（約10%ずつ）を横に並べる
+    # 見出しの 下：持って いる マニーと、ショップ・称号・攻略（小さめ）。いちばん 大事な「冒険に出る」は 下に 大きく
+    ui.markdown(f"<div class='st-money'>{story_data.MONEY_ICON} <b>{profile.get('money', 0):,}</b> {story_data.MONEY_NAME}</div>",
+                unsafe_allow_html=True)
     with ui.container(key="story_menu"):
-        col_quest, col_shop, col_title, col_guide, _ = ui.columns([2, 1.3, 1, 1, 4.7])
-        if col_quest.button("クエスト", key="_story_quest", type="primary", width="stretch"):
-            ui.state.story_confirm_new = False
-            go("quest")
-        if col_shop.button("ショップ", key="_story_shop", width="stretch"):
+        col_shop, col_title, col_guide = ui.columns(3)
+        if col_shop.button("🏪 ショップ", key="_story_shop", width="stretch"):
             ui.state.story_shop_back = "home"
             go("shop")
-        if col_title.button("称号", key="_story_titles", width="stretch"):
+        if col_title.button("🏅 称号", key="_story_titles", width="stretch"):
             go("titles")
-        if col_guide.button("攻略", key="_story_guide", width="stretch"):
+        if col_guide.button("📖 攻略", key="_story_guide", width="stretch"):
             go("guide")
-    ui.markdown(f"<div style='text-align:right;font-size:14px;margin:-4px 0 2px'>{story_data.MONEY_ICON} "
-                f"<b>{profile.get('money', 0):,}</b> {story_data.MONEY_NAME}</div>", unsafe_allow_html=True)
     show_notice()
-
-    run = profile["run"]
     owned = L.owned_allies(profile)
     if run:
         ui.state.story_ally = run["ally"]
@@ -780,13 +860,16 @@ def view_home():
     focus = ui.state.get("story_card_focus")
     if focus not in cards:
         focus = lv
-    ui.markdown("<div style='text-align:center;font-size:12px;opacity:.75;margin:2px 0'>◀ 左右にスライドして、キャラを見る・パーティを組む ▶</div>",
-                unsafe_allow_html=True)
     with ui.container(key="story_cards"):
         for col, c_lv in zip(ui.columns(len(cards)), cards):
             with col:
                 ally_card(c_lv, party, run)
     scroll_cards(focus)
+    with ui.container(key="story_cta"):
+        label = f"▶ つづきから（{stage_label(run)}）" if run else "⚔️ 冒険に出る"
+        if ui.button(label, key="_story_quest", type="primary", width="stretch"):
+            ui.state.story_confirm_new = False
+            go("quest")
     if run:
         ui.caption(f"📌 挑戦中：{run_title(run)} {stage_label(run)}"
                    "（「クエスト」から続きを遊べるよ。挑戦中はパーティを変えられないよ）")
@@ -858,13 +941,23 @@ def view_quest_list():
     if ui.state.story_ally not in owned:
         ui.state.story_ally = 1
     compact_title("クエスト一覧", "遊ぶクエストをえらんでね")
+    lead_lv = L.ally_level(profile, ui.state.story_ally)
     with ui.container(key="story_quests"):
-        for q, label, sub in (("main", "🏰 闇の回廊", "はじまりのクエスト。迷宮の奥に、終焉の創造主が待つ"),
-                              (L.KZ, f"{story_data.KZ_QUEST['icon']} {story_data.KZ_QUEST['name']}", story_data.KZ_QUEST["sub"])):
+        for q, label, sub, bg in (("main", "🏰 闇の回廊", "はじまりのクエスト。迷宮の奥に、終焉の創造主が待つ", "bg_corridor.webp"),
+                                  (L.KZ, f"{story_data.KZ_QUEST['icon']} {story_data.KZ_QUEST['name']}", story_data.KZ_QUEST["sub"], "bg_kz_forest.webp")):
+            chips = "".join(
+                f"<span class='qc-d{' on' if L.mode_key(q, d['id']) in profile['cleared_modes'] else ''}'>"
+                f"{'✅' if L.mode_key(q, d['id']) in profile['cleared_modes'] else '・'}{d['name']}</span>" for d in story_data.DIFFICULTIES)
             done = sum(1 for d in story_data.DIFFICULTIES if L.mode_key(q, d["id"]) in profile["cleared_modes"])
-            if ui.button(f"{label}　―　{sub}" + (f"　🏆{done}/4" if done else ""), key=f"_story_q_{q}", width="stretch"):
-                ui.state.story_quest = q
-                go("quest_modes")
+            img = story_assets.thumb_uri(f"backgrounds/{bg}", size=640) or ""
+            with ui.container(key=f"story_tap_q_{q}"):
+                ui.markdown(f"<div class='qcard' style=\"background-image:linear-gradient(90deg,rgba(10,8,14,.92) 35%,rgba(10,8,14,.35)),url('{img}')\">"
+                            f"<b>{label}</b><span class='qc-sub'>{sub}</span><div class='qc-ds'>{chips}</div>"
+                            f"<span class='qc-meta'>🏆 クリア {done} / {len(story_data.DIFFICULTIES)}・あなたの リーダー Lv.{lead_lv}</span><i class='qc-go'>›</i></div>",
+                            unsafe_allow_html=True)
+                if ui.button(label, key=f"_story_tap_q_{q}"):
+                    ui.state.story_quest = q
+                    go("quest_modes")
     ui.caption("負けても、そのステージの最初から何度でもやり直せるよ。進み具合は自動で保存されるよ。")
 
 
@@ -875,11 +968,16 @@ def view_quest_modes():
     name = f"{story_data.KZ_QUEST['icon']} {story_data.KZ_QUEST['name']}" if q == L.KZ else "🏰 闇の回廊"
     compact_title(name, "1ステージに敵が何体も出るよ。強い敵ほど、仲間と協力しよう")
     rec = {"easy": "推奨Lv.1〜3", "normal": "推奨Lv.3〜5", "hard": "推奨Lv.5〜8", "very_hard": "推奨Lv.8〜10"}
+    rec_min = {"easy": 1, "normal": 3, "hard": 5, "very_hard": 8}
+    lead_lv = L.ally_level(profile, ui.state.story_ally)
+    ui.markdown(f"<div class='st-hsub'>あなたの リーダー：{short_name(ui.state.story_ally)} Lv.{lead_lv}</div>", unsafe_allow_html=True)
     with ui.container(key="story_quests"):
         for diff in story_data.DIFFICULTIES:
             label = f"{diff['name']}（{L.stage_count(diff['id'], q)}ステージ・{rec[diff['id']]}）"
             if L.mode_key(q, diff["id"]) in profile["cleared_modes"]:
                 label += "　🏆クリア"
+            elif lead_lv < rec_min[diff["id"]]:
+                label += "　⚠️ Lvが 足りないかも"
             if ui.button(label, key=f"_story_mode_{q}_{diff['id']}", width="stretch"):
                 ui.state.story_difficulty = diff["id"]
                 go("ready")
@@ -899,6 +997,10 @@ def view_ready():
         compact_title((L.quest_label(q) + " " if q == L.KZ else "") + f"{diff['name']}（{L.stage_count(diff['id'], q)}ステージ）",
                       "パーティ：" + "・".join(f"{short_name(x)}（Lv.{L.ally_level(profile, x)}）" for x in L.party_for(profile, lv)) + " で挑戦するよ")
         loadout_buttons("ready", "_story_ready", counts=True, lv=lv)
+        gear, _acc = L.split_equipped(profile, lv)
+        if not gear:          # 装備が 空の まま 出発しそうな とき：ひとこと
+            ui.caption("🛡️ 装備が まだ 空だよ。" + ("「装備」から つけると 強く なるよ。" if profile.get("equipment") else
+                                                  "装備は ステージの 宝箱や ショップで 手に 入るよ。"))
         ui.write("")
         if ui.button("⚔️ 出発", key="_story_go", type="primary", width="stretch"):
             L.start_run(profile, lv, diff["id"], quest=ui.state.get("story_quest", "main"))
@@ -996,14 +1098,32 @@ TITLE_CSS = """<style>
 .tt-mark { font-size: 12px; margin-top: 4px; }
 .tt-card.on .tt-mark { color: #e9c86e; font-weight: 700; }
 @media (max-width: 520px) { .tt-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; } }
+.tt-bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; margin: 3px 10px 0; }
+.tt-bar i { display: block; height: 100%; background: linear-gradient(90deg, #c9a24a, #ffe28a); }
+.tt-card.off img { filter: grayscale(1) brightness(.55) !important; }
 </style>"""
+
+
+def title_progress(t):
+    """まだの 称号の 進み具合（やる気が 出る ように）。わからない ものは ""（🔒 まだ）"""
+    run = profile.get("run")
+    if t["kind"] == "ally":
+        lv = t["ally"]
+        if lv not in profile["allies"]:
+            return "🔒 まだ 仲間に なって いない"
+        now = L.ally_level(profile, lv)
+        return (f"いま Lv.{now} / {story_data.LEVEL_MAX}<div class='tt-bar'><i style='width:{now / story_data.LEVEL_MAX * 100:.0f}%'></i></div>")
+    if t["kind"] == "mode" and run and L.run_quest(run) == "main" and f"mode_{run['difficulty']}" == t["id"]:
+        total = L.stage_count(run["difficulty"])
+        return (f"挑戦中：{run['cleared']} / {total} ステージ<div class='tt-bar'><i style='width:{run['cleared'] / total * 100:.0f}%'></i></div>")
+    return ""
 
 
 def title_cards(items):
     cards = []
     for t in items:
         cls = "on" if t["earned"] else "off"
-        mark = "🏅 獲得！" if t["earned"] else "🔒 まだ"
+        mark = "🏅 獲得！" if t["earned"] else (title_progress(t) or "🔒 まだ")
         cards.append(f"<div class='tt-card {cls}'><img src='{story_assets.title_thumb(t['badge'])}' alt=''>"
                      f"<div class='tt-name'>{story_guide.esc(t['name'])}</div>"
                      f"<div class='tt-how'>{story_guide.esc(t['how'])}</div><div class='tt-mark'>{mark}</div></div>")
@@ -1013,9 +1133,7 @@ def title_cards(items):
 def view_titles():
     items = L.titles(profile)
     got = sum(t["earned"] for t in items)
-    compact_title("🏅 称号", f"手に入れた称号：{got} / {len(items)}")
-    if ui.button("🏠 ホームにもどる", key="_story_titles_back_top"):
-        go("home")
+    story_header("🏅 称号", "home", sub=f"手に入れた称号：{got} / {len(items)}")
     with box(BOX_H, key="sbox_titles", offset=150):
         ui.markdown("**モード全クリ・エクストラ**")
         ui.markdown(TITLE_CSS + title_cards([t for t in items if t["kind"] != "ally"]), unsafe_allow_html=True)
@@ -1032,9 +1150,7 @@ def show_new_titles(new_titles):
 
 
 def view_guide():
-    compact_title("📖 攻略", "味方・装備・敵のことと、攻略のコツ")
-    if ui.button("🏠 ホームにもどる", key="_story_guide_back_top"):
-        go("home")
+    story_header("📖 攻略", "home", sub="味方・装備・敵のことと、攻略のコツ")
     story_guide.render(profile, lambda i: box(BOX_H, key=f"sbox_guide{i}", offset=195))   # タブは箱の上
 
 
@@ -1343,6 +1459,8 @@ SHOP_CSS = """<style>
 .shop-row img { width: 44px; height: 44px; border-radius: 8px; flex: none; object-fit: cover; }
 .shop-row b { font-size: 14px; } .shop-row small { opacity: .75; display: block; }
 .shop-row .p { color: #ffd36a; font-weight: 800; white-space: nowrap; }
+.shop-row .have { font-size: 11.5px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: rgba(255,255,255,.08); color: #d8ccb0; white-space: nowrap; }
+.shop-row .short { display: block; font-size: 11.5px; color: #ff9a8a; font-weight: 700; }
 </style>"""
 
 
@@ -1371,9 +1489,12 @@ def view_shop():
                 item, price = L.get_item(item_id), L.buy_price(item_id)
                 have = profile["items"].get(item_id, 0)
                 col_text, col_one, col_five = ui.columns([6, 2, 2], vertical_alignment="center")
+                short = price - money        # たりない ときは「あと〇〇」
                 col_text.markdown(f"<div class='shop-row'><img src='{story_assets.item_thumb(item_id)}' alt=''><div><b>{item['name']}</b> "
-                                  f"<span class='p'>{price:,}</span><small>{L.item_effect_text(item)}（倉庫 {have}こ）</small></div></div>",
-                                  unsafe_allow_html=True)
+                                  f"<span class='p'>{price:,}</span><span class='have'>持って いる {have}こ</span>"
+                                  f"<small>{L.item_effect_text(item)}</small>"
+                                  + (f"<span class='short'>あと {short:,} {story_data.MONEY_NAME} 足りない</span>" if short > 0 else "")
+                                  + "</div></div>", unsafe_allow_html=True)
                 for col, n in ((col_one, 1), (col_five, 5)):
                     if col.button(f"{n}こ買う", key=f"_shop_buy_{item_id}_{n}", width="stretch", disabled=money < price * n):
                         shop_action(L.buy_item, item_id, n)
@@ -1485,6 +1606,10 @@ def learn_action(lv, book, replace):
     ui.rerun()
 
 
+if ui.state.story_view != "home":         # 「トップにもどる」は ホームだけ（ほかの 画面は 左上の「‹ ホーム／‹ もどる」）
+    ui.html("<style>a.kz-back{display:none!important}</style>")
+# 戦闘・持ち物（画面いっぱいの 部品）の 下に 白い すき間が 出ない ように
+ui.html("<style>html:has(iframe.stCustomComponentV1), body:has(iframe.stCustomComponentV1) { background: #07060a !important; overflow: hidden !important; }</style>")
 {
     "home": view_home, "quest": view_quest, "ready": view_ready, "ally_detail": view_ally_detail, "ally_picker": view_ally_picker,
     "inventory": view_inventory, "guide": view_guide, "titles": view_titles, "shop": view_shop, "spells": view_spells, "party": view_party, "quest_modes": view_quest_modes,

@@ -549,7 +549,17 @@
   #party .pm { cursor:pointer; }
   #party .pm.peek { border-color:#9fd8ff; box-shadow:0 0 10px rgba(140,200,255,.65); }
   #app.peeking .hud.bottom .aname { color:#bfe4ff; }
-  #app.prep .hud.bottom { visibility:hidden; }   /* 攻撃を押したら「よーい」の前に、下の表示を消しておく */
+  #app.prep .hud.bottom { visibility:hidden; }
+  /* はじめての 戦闘の 案内 */
+  #coach { position:absolute; left:50%; top:38%; transform:translate(-50%,-50%); z-index:200; width:min(88vw,360px); }
+  #coach .cc { background:rgba(24,18,30,.96); border:2px solid #ffd36a; border-radius:16px; padding:12px 14px; text-align:center; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+  #coach small { font:800 12px sans-serif; color:#ffd36a; }
+  #coach p { margin:6px 0 10px; font-weight:800; font-size:15px; line-height:1.6; color:#f4ecda; }
+  #coach .cb { display:flex; gap:10px; justify-content:center; }
+  #coach button { min-height:40px; padding:0 16px; border-radius:10px; border:1px solid rgba(233,214,166,.4); background:#2a2230; color:#f4ecda; font:700 14px sans-serif; }
+  #coach button.next { background:linear-gradient(#ffd98a,#e3a33f); color:#1b120a; }
+  .coachhi { box-shadow:0 0 0 4px #ffd36a, 0 0 22px 8px rgba(255,211,106,.8) !important; animation:coachp 1s ease-in-out infinite alternate; position:relative; z-index:150; }
+  @keyframes coachp { from { filter:brightness(1); } to { filter:brightness(1.35); } }   /* 攻撃を押したら「よーい」の前に、下の表示を消しておく */
   #party .pm img { width:26px; height:26px; border-radius:50%; object-fit:cover; flex:none; }
   #party .pm .nm { font:700 11px/1.1 sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #party .pm .bars { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
@@ -1076,7 +1086,7 @@ function playerTurn() {
   if (!G || G.phase === "end") return;
   if (G.party) return partyTurn();
   G.phase = "player"; G.usedItem = false; G.skillUsed = false; G.turn++;
-  setButtons(true); updateSkill();
+  setButtons(true); updateSkill(); coachMaybe();
 }
 
 $("btnAttack").onclick = () => { if (G && G.phase === "player" && !(G.status.thunder > 0)) attack(); };
@@ -3162,7 +3172,7 @@ function partyTurn() {
   memberLoad(i);
   if (G.multi) foeLoad(G.sel);
   G.phase = "player"; G.usedItem = false; G.skillUsed = false;
-  setButtons(true); updateSkill(); updateBars(); updateBadges(); renderParty();
+  setButtons(true); updateSkill(); updateBars(); updateBadges(); renderParty(); coachMaybe();
   if (G.members.length > 1) { const r = $("allyIcon").getBoundingClientRect(); popAt(r.left + r.width / 2 + 90, r.top - 20, `${G.cfg.ally.name.split("、").pop()}のターン`, "info"); }
   if (G.autoSub && i !== 0) { setButtons(false); setTimeout(autoAct, 1000); }
 }
@@ -3698,6 +3708,41 @@ async function finish(result) {
 }
 
 KZ.ready();
+// ---------------------------------------------------------------------------
+// はじめての 戦闘だけ：操作の 案内（この 端末で 1回。光って いる ところを 1つずつ 説明）
+// ---------------------------------------------------------------------------
+const COACH = [
+  { t: "⚔️ 「攻撃」を 押すと「よーい……」の あと、敵を すばやく 連打！ 3本指で 交互に たたくと コンボが のびるよ", sel: "#btnAttack" },
+  { t: "✨ 当てた 回数で、顔の まわりの 必殺技ゲージが たまる。光ったら 顔を タップで 必殺技！", sel: "#skillWrap" },
+  { t: "🔮 魔法は 円の 中を 連打して 魔力を ためる。🧪 アイテムは 1ターンに 1つ 使えるよ", sel: "#btnMagic, #btnItem" },
+];
+let coachI = -1;
+function coachMaybe() {
+  let seen = true; try { seen = localStorage.getItem("story-coach1") === "1"; } catch (e) { seen = true; }
+  if (seen || coachI >= 0 || !G || G.phase !== "player") return;
+  coachI = 0; coachShow();
+}
+function coachShow() {
+  document.querySelectorAll(".coachhi").forEach((e) => e.classList.remove("coachhi"));
+  let box = document.getElementById("coach");
+  if (coachI < 0 || coachI >= COACH.length) {
+    if (box) box.remove();
+    coachI = COACH.length;
+    try { localStorage.setItem("story-coach1", "1"); } catch (e) { /* 保存 できない ときは この 戦闘だけ */ }
+    return;
+  }
+  if (!box) {
+    box = document.createElement("div"); box.id = "coach";
+    box.innerHTML = '<div class="cc"><small></small><p></p><div class="cb"><button type="button" class="skip">とばす</button><button type="button" class="next"></button></div></div>';
+    document.getElementById("app").appendChild(box);
+    box.querySelector(".skip").onclick = () => { coachI = -1; coachShow(); };
+    box.querySelector(".next").onclick = () => { coachI = coachI + 1 >= COACH.length ? -1 : coachI + 1; coachShow(); };
+  }
+  box.querySelector("small").textContent = `はじめての 戦闘 ${coachI + 1} / ${COACH.length}`;
+  box.querySelector("p").textContent = COACH[coachI].t;
+  box.querySelector(".next").textContent = coachI === COACH.length - 1 ? "たたかう！" : "つぎへ";
+  document.querySelectorAll(COACH[coachI].sel).forEach((e) => e.classList.add("coachhi"));
+}
 </script>
 </body>
 </html>

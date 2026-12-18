@@ -151,7 +151,7 @@ def test_story_quest_flow(kid):
 
     c.get("/api/w/story")
     c.post("/api/w/story", json={"click": "_story_quest"})
-    c.post("/api/w/story", json={"click": "_story_q_main"})
+    c.post("/api/w/story", json={"click": "_story_tap_q_main"})
     t = c.post("/api/w/story", json={"click": "_story_mode_main_easy"}).json()["tree"]
     assert "_story_go" in keys(t)
     t = c.post("/api/w/story", json={"click": "_story_go"}).json()["tree"]                    # 出発 → 戦闘

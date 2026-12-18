@@ -327,7 +327,7 @@ def test_story_widget_page(env):
     t = c.get("/api/w/story").json()["tree"]
     assert "_story_quest" in buttons(t, [])
     t = c.post("/api/w/story", json={"click": "_story_quest"}).json()["tree"]
-    assert "_story_q_main" in buttons(t, [])
+    assert "_story_tap_q_main" in buttons(t, [])
     t = c.post("/api/w/story", json={"click": "_story_head_back"}).json()["tree"]          # クエスト → ホーム
     assert "_story_quest" in buttons(t, []) and "_story_top" not in buttons(t, [])   # トップへは ページの 上の「トップにもどる」
     assert 'class="kz-back"' in c.get("/a/story").text

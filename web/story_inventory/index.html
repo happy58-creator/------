@@ -104,6 +104,14 @@
   .num input { width:80px; height:40px; font-size:20px; text-align:center; border-radius:8px; border:1px solid var(--line); background:#0d0b10; color:#fff; }
   .num .btn { min-width:44px; }
   @media (max-width:420px) { .grid { grid-template-columns:repeat(auto-fill, minmax(46px, 1fr)); gap:5px; } }
+  /* アイコンの 下に 名前（何か わかる ように） */
+  .grid5, .grid3 { row-gap:24px; }
+  .tile[data-name]::after { content:attr(data-name); position:absolute; left:-3px; right:-3px; bottom:-18px; font:600 10.5px/1.4 ui-sans-serif,system-ui,sans-serif;
+    text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#d8ccb0; pointer-events:none; }
+  .tile.hasattr[data-name]::after { bottom:-24px; }
+  .tile.hasattr { margin-bottom:6px; }
+  /* おまかせ */
+  .mini { min-height:28px; padding:0 10px; border-radius:999px; border:1px solid var(--line); background:#2a2230; color:#ffe9a8; font:700 12px sans-serif; }
 </style>
 </head>
 <body>
@@ -114,7 +122,7 @@
     <div class="box only-equip" id="z-gear" data-zone="gear"><h3>装備品 <small id="gearN"></small></h3><div class="grid3" id="gear"></div></div>
     <div class="box only-equip" id="z-acc" data-zone="acc"><h3>アクセサリ <small id="accN"></small></h3><div class="grid3" id="acc"></div></div>
     <!-- アイテム：リュック -->
-    <div class="box only-item" id="z-pack" data-zone="pack"><h3>リュック <small id="packN"></small></h3><div class="grid5" id="pack"></div></div>
+    <div class="box only-item" id="z-pack" data-zone="pack"><h3><span>リュック <small id="packN"></small></span><button class="mini" id="auto" type="button" title="倉庫から 回復薬などを 3こずつ 入れる">✨ おまかせで つめる</button></h3><div class="grid5" id="pack"></div></div>
     <!-- 倉庫（装備の画面では装備、アイテムの画面ではアイテムだけ） -->
     <div class="box" id="z-store" data-zone="store">
       <h3><span id="storeTitle">倉庫</span><small id="storeHint"></small></h3>
@@ -187,7 +195,7 @@ function start(cfg) {
   $("app").className = "mode-" + mode;
   $("title").textContent = { item: "🎒 アイテム", acc: "💍 アクセサリ", equip: "🛡️ 装備" }[mode];
   $("storeTitle").textContent = { item: "倉庫のアイテム", acc: "倉庫のアクセサリ", equip: "倉庫の装備品" }[mode];
-  $("storeHint").textContent = "押すとくわしく・長押しで移動";
+  $("storeHint").textContent = mode === "item" ? "押すと くわしく（リュックへ 入れられる）" : "押すと くわしく（付ける・外す）";
   $("who").textContent = mode === "item" ? (cfg.in_run ? "挑戦中のかばん" : "") : `${cfg.ally} の装備` + (cfg.in_run ? "（挑戦中）" : "");
   sel = null; render(); showDetail(); msg(cfg.notice || "", cfg.notice ? "ok" : undefined);
   KZ.setHeight();
@@ -203,9 +211,11 @@ function tile(kind, id, from, n) {
   if (kind === "item") {
     const it = S.items[id];
     html = `<img class="main" src="${it.icon}" alt="${it.name}"><span class="n">${n}</span>`;
+    el.dataset.name = it.name;
   } else {
     const e = S.equip[id];
     html = `<img class="main" src="${e.icon}" alt="${e.name}">`;
+    el.dataset.name = e.name;
     if (S.locked.has(e.uid)) html += `<span class="lock">🔒</span>`;
     if (e.ultra) html += `<span class="ultra">🌟</span>`;
     if (e.tag) html += `<span class="n">${e.tag}</span>`;
@@ -362,6 +372,19 @@ function askMove(kind, id, from, to) {
     sel = null; msg(""); render(); showDetail();
   });
 }
+// おまかせ：倉庫から、リュックに 入れられる アイテムを 1しゅるい 3こまで（上の じゅん＝回復薬から）。あとから 自由に なおせる
+function autoPack() {
+  let room = S.cfg.limits.pack - packTotal(), moved = 0;
+  if (room <= 0) return msg(`リュックは もう いっぱい（${S.cfg.limits.pack}こ）だよ`, "bad");
+  for (const it of S.cfg.items) {
+    if (room <= 0) break;
+    if (it.no_pack || it.home_use || !(S.store[it.id] > 0)) continue;
+    const n = Math.min(S.store[it.id], Math.max(0, 3 - S.pack[it.id]), room);
+    if (n > 0) { S.store[it.id] -= n; S.pack[it.id] += n; room -= n; moved += n; }
+  }
+  sel = null; render(); showDetail();
+  msg(moved ? `✨ ${moved}こ リュックに 入れたよ（1しゅるい 3こまで）。「決定」で 保存` : "入れられる アイテムが なかったよ", moved ? "ok" : "bad");
+}
 function askDelete(id, from) {
   const have = from === "store" ? S.store[id] : S.pack[id];
   ask(`${S.items[id].name} を いくつ削除する？`, have, (n) => {
@@ -483,6 +506,7 @@ function sendState(action, useId) {
   });
   msg(action === "use" ? "使っています…" : "保存しています…", "ok");
 }
+$("auto").onclick = () => autoPack();
 $("save").onclick = () => sendState("save");
 $("cancel").onclick = () => {
   if (!S || S.done) return;
