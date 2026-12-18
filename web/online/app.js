@@ -255,8 +255,10 @@
         return r.winners && r.winners.includes(S.me) ? "あなたの 勝ち！" : r.winners && r.winners.length ? r.winners.join("・") + " さんの 勝ち" : "おわり";
       });
       const stampsNow = computed(() => (S.room ? S.room.stamps : []).slice(-4));
+      const stampOpen = ref(false);
+      const stampSvg = e => (window.LIFE_ICONS ? window.LIFE_ICONS.stamp(e) : "");
 
-      return { mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow };
+      return { mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
     },
     template: `
     <div class="wrap">
@@ -373,8 +375,15 @@
           <div v-else class="btns"><button v-if="G && G.nextPhase && G.nextPhase(S.room)" class="btn pri" :disabled="S.busy" @click="begin('nextphase')">▶ {{ G.nextPhase(S.room) }}</button><button class="btn" :class="{ pri: !(G && G.nextPhase && G.nextPhase(S.room)) }" :disabled="S.busy" @click="begin('rematch')">もう一回</button><button class="btn" :disabled="S.busy" @click="act('leave', {})">🚪 部屋を出て ロビーへ</button></div>
         </div>
 
-        <div class="stampbar"><button v-for="s in S.stamps" :key="s" @click="act('stamp', { s })">{{ s }}</button></div>
-        <div class="floats"><div v-for="x in stampsNow" :key="x.t + x.by" class="float"><span>{{ x.s }}</span><small>{{ x.by }}</small></div></div>
+        <!-- スタンプ：はじめは かくして おく。押すと 一覧、✕ で とじる。絵は キャラクターの 表情（life_icons.js） -->
+        <div class="stampbox">
+          <button v-if="!stampOpen" class="stampopen" @click="stampOpen = true" title="スタンプを ひらく"><span v-if="stampSvg('👍')" v-html="stampSvg('👍')"></span><template v-else>👍</template>スタンプ</button>
+          <div v-else class="stampbar">
+            <button v-for="s in S.stamps" :key="s" class="st" :title="s" @click="act('stamp', { s })"><span v-if="stampSvg(s)" v-html="stampSvg(s)"></span><template v-else>{{ s }}</template></button>
+            <button class="stclose" title="スタンプを とじる" @click="stampOpen = false">✕</button>
+          </div>
+        </div>
+        <div class="floats"><div v-for="x in stampsNow" :key="x.t + x.by" class="float"><span v-if="stampSvg(x.s)" v-html="stampSvg(x.s)"></span><span v-else>{{ x.s }}</span><small>{{ x.by }}</small></div></div>
       </template>
 
       <div v-if="S.confirm" class="modal" @click.self="S.confirm = null"><div class="sheet confirm" :style="{ top: S.confirm.y + 'px' }"><p>{{ S.confirm.msg }}</p>

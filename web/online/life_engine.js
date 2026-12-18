@@ -79,6 +79,8 @@
                  baby: "👶", horse: "🏇", house: "🏠", promote: "📈", casino: "🎰", invest: "📊", teacher: "🧑‍🏫", adv: "🚀", hbonus: "🏆", kids: "🎒", retire: "🎉", goal: "🏁",
                  skill: "🛠️", home: "🏠", sale: "🏪", vote: "🗳️", gift: "🎁", fin: "🏁", fame: "🌟", baito: "🧺", koen: "🎤", health: "🩺", hire: "🧑‍🤝‍🧑", promo: "🎒", rival: "⚔️", joint: "🤝", chance: "🃏", jobev: "🏷️", keiki: "📉", cert: "📜", offer: "🤝", change: "🔁", freework: "💻", mgr: "👔", study: "📚", juku: "✏️", exam: "📝", auto: "🧭" };
   const goalIcon = nd => nd.t === "goal" ? GOALS[nd.v].e : ICON[nd.t];
+  // オリジナルの アイコン（life_icons.js）：文字の 中の 知って いる 絵文字を 絵に（ほかの 文字は エスケープ）
+  const IH = t => (window.LIFE_ICONS ? window.LIFE_ICONS.html(t) : String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
 
   // 決まった 乱数：手の 番号 mi と salt から 0〜1
   const rnd = (seed, mi, salt = 0) => rng((seed + mi * 7919 + salt * 104729) >>> 0)();
@@ -1500,7 +1502,7 @@
         const startNew = () => { pickNew.value = true; };
         const back = () => { pickNew.value = false; };
         const who = computed(() => props.room.players.filter(p => !p.cpu).map(p => ({ n: p.name, s: (props.room.setup || {})[p.name] })));
-        return { cards, useType, strong, pickNew, startNew, back, ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU };
+        return { cards, useType, strong, pickNew, startNew, back, ph, mine, save, canSave, ans, isHost, setPhase, useSave, usePreset, who, PHASES, SETUP_Q, SETUP_FOR, EDU, IH };
       },
       template: `
       <div class="lfw">
@@ -1523,7 +1525,7 @@
             <small>{{ canSave ? '' : '第' + (ph - 1) + '期の セーブが ないので、' }}くじで 引いた 3枚から えらんでね。学歴・しごと・家族などは タイプに あわせて ゲームが きめるよ（はじまる ときに 発表）</small>
             <div class="lfw-types">
               <button v-for="c in cards" :key="c.i" class="lfw-type" :class="{ on: mine && mine.mode === 'type' && +mine.t === c.i }" @click="useType(c)">
-                <span class="e">{{ c.e }}</span><b>{{ c.n }}</b><small>{{ c.x }}</small><em>{{ strong(c) }}</em></button>
+                <span class="e" v-html="IH(c.e)"></span><b>{{ c.n }}</b><small>{{ c.x }}</small><em>{{ strong(c) }}</em></button>
             </div>
             <button v-if="canSave" class="lf-peek" @click="back">← セーブで つづける ほうに もどる</button>
           </div>
@@ -2154,7 +2156,7 @@
         return { behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
-                 BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
+                 BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ, IH };
       },
       template: `
       <div class="lf" :class="{ vert }">
@@ -2173,7 +2175,7 @@
           <div v-for="b in st.players.filter(x => st.P[x].partner && st.P[x].partner.q === detail)" :key="'pt' + b">🤝 {{ b }} さんの 会社を 手伝い中（取り分 {{ st.P[b].partner.rate }}%）</div>
           <div>📚学問 {{ st.P[detail].study }}<small class="lf-role">入れるか</small>　🛠️スキル {{ st.P[detail].skill }}<small class="lf-role">給料・出世</small>　🌟名声 {{ st.P[detail].fame }}<small class="lf-role">声が かかる</small><template v-if="!st.P[detail].job">　🎮あそび {{ st.P[detail].play }}<b v-if="st.P[detail].play > st.P[detail].study / 2" class="warn">（留年の きけん）</b></template></div>
           <div>💰 {{ fmt(st.P[detail].money) }}<template v-if="st.P[detail].loan">　🏦ローン {{ st.P[detail].loan }}${U}</template><template v-if="st.P[detail].nest">　💤寝かせ中 {{ st.P[detail].nest }}${U}</template><template v-if="st.P[detail].sch">　🎓奨学金 のこり {{ st.P[detail].sch }}${U}</template>　😊幸福度 {{ st.score[detail].happy }}</div>
-          <div class="lf-tags"><span v-if="st.P[detail].married">💍結婚</span><span v-if="st.P[detail].kids">👶×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets">🐶×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}<template v-if="!HOUSES[st.P[detail].house].rent">（いま {{ st.P[detail].hval }}${U}{{ st.P[detail].co ? '・' + st.P[detail].co + ' さんと 共同' : '' }}）</template></span><span v-else-if="PH > 1">🏡 実家ぐらし</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
+          <div class="lf-tags"><span v-if="st.P[detail].married"><i v-html="IH('💍')"></i>結婚</span><span v-if="st.P[detail].kids"><i v-html="IH('👶')"></i>×{{ st.P[detail].kids }}</span><span v-if="st.P[detail].pets"><i v-html="IH('🐶')"></i>×{{ st.P[detail].pets }}</span><span v-if="st.P[detail].house >= 0">{{ HOUSES[st.P[detail].house].e }}{{ HOUSES[st.P[detail].house].n }}<template v-if="!HOUSES[st.P[detail].house].rent">（いま {{ st.P[detail].hval }}${U}{{ st.P[detail].co ? '・' + st.P[detail].co + ' さんと 共同' : '' }}）</template></span><span v-else-if="PH > 1">🏡 実家ぐらし</span><span v-for="h in st.P[detail].hobbies" :key="h">{{ HOBBIES[h].e }}{{ HOBBIES[h].n }}</span></div>
         </div>
 
         <!-- 地図 -->
@@ -2200,7 +2202,7 @@
                     <path class="rail" d="M-13 -26 Q-16 0 -13 26 M13 -26 Q16 0 13 26"/></g>
                 </svg>
                 <div v-for="nd in BOARD" :key="nd.id" class="lf-sq" :class="['c-' + CAT[nd.t], 't-' + nd.t, { stop: nd.stop, reach: reach[nd.id] !== undefined }]" :style="sqStyle(nd)" :title="nd.x">
-                  <span class="ic">{{ goalIcon(nd) }}</span><span class="lb">{{ nd.l }}</span>
+                  <span class="ic" v-html="IH(goalIcon(nd))"></span><span class="lb">{{ nd.l }}</span>
                   <span v-if="reach[nd.id] !== undefined" class="lf-reach" :class="{ stopfork: reach[nd.id] === 'stop' }">{{ reach[nd.id] === 'stop' ? '止まって えらぶ' : reach[nd.id] }}</span>
                 </div>
                 <span v-for="h in hearts" :key="'ht' + h.id" class="lf-heart" :style="{ left: h.x + 'px', top: h.y + 'px' }">{{ h.e }}<small>{{ h.from }}</small></span>
@@ -2278,7 +2280,7 @@
             <button v-if="gateForce && !gateCanGo" class="linkb" @click="gateGo(true)">まだの 人を またずに はじめる</button>
           </div>
           <div v-else-if="!busy && !pop && auc" class="lf-sheet lf-auc">
-            <div class="lf-ask">🔨 {{ HOUSES[auc.ctx.house].e }} {{ HOUSES[auc.ctx.house].n }}の オークション<small>{{ auc.p === me ? 'あなたが 出した 家' : auc.p + ' さんが 出した 家' }}・{{ auc.ctx.start }}${U}から・家の 値打ち {{ HOUSES[auc.ctx.house].v }}${U}・現金だけ</small></div>
+            <div class="lf-ask"><span v-html="IH('🔨' + HOUSES[auc.ctx.house].e)"></span> {{ HOUSES[auc.ctx.house].n }}の オークション<small>{{ auc.p === me ? 'あなたが 出した 家' : auc.p + ' さんが 出した 家' }}・{{ auc.ctx.start }}${U}から・家の 値打ち {{ HOUSES[auc.ctx.house].v }}${U}・現金だけ</small></div>
             <div class="lf-auc-top" :class="{ me: auc.ctx.by === me }">{{ auc.ctx.by ? (auc.ctx.by === me ? 'あなた' : auc.ctx.by) + '：' + auc.ctx.top + '${U}' : 'まだ 入札が ありません' }}<small v-if="auc.ctx.bids">（{{ auc.ctx.bids }}回目）</small></div>
             <div v-if="auc.ctx.log && auc.ctx.log.length" class="lf-auc-log"><span v-for="(x, k) in auc.ctx.log.slice().reverse()" :key="k">{{ x.q === me ? 'あなた' : x.q }} {{ x.a }}${U}</span></div>
             <template v-if="!watching">
@@ -2300,7 +2302,7 @@
                 <span v-else-if="ng.what === 'guar'" class="w">🖋️ 上限 +{{ rp(q).amt }}${U}<small>保証料 {{ Math.max(1, Math.round(rp(q).amt * 0.03)) }}${U}</small><i>{{ negoSel[q] ? '✅' : '⬜' }}</i></span>
                 <span v-else-if="ng.what === 'partner'" class="w">🤝 取り分 {{ rp(q).rate }}%<small>もうけも 損も {{ rp(q).rate }}% わける</small></span>
                 <span v-else-if="ng.what === 'share'" class="w">🏘️ いっしょに 買う！<i>{{ negoSel[q] ? '✅' : '⬜' }}</i></span>
-                <span v-else-if="ng.what === 'race'" class="w">🏇 {{ HORSES[rp(q).h].e }} {{ HORSES[rp(q).h].n }}</span>
+                <span v-else-if="ng.what === 'race'" class="w"><span v-html="IH('🏇' + HORSES[rp(q).h].e)"></span> {{ HORSES[rp(q).h].n }}</span>
                 <span v-else-if="rp(q).amt" class="w">👍 {{ rp(q).amt }}${U}</span>
                 <span v-else class="w">{{ ngc.yes }}</span>
               </button>
@@ -2334,7 +2336,7 @@
                 <div>💰💸 {{ pInfoB.boss }} さんの 会社が もうかれば あなたも もうかり、損を すれば あなたも 損を する（わりあいは つぎの 画面で きめる）</div>
               </div>
               <div v-if="ng.what === 'trip'" class="lf-negq">{{ ng.ctx.l }}：行く 人で わりかん（2人なら {{ Math.ceil(ng.ctx.cost / 2) }}${U}）・たのしさ+{{ ng.ctx.f }}</div>
-              <div v-if="ng.what === 'hobby'" class="lf-negq">あなたは {{ ng.ctx.cost }}${U}で {{ HOBBIES[ng.ctx.h].e }} {{ HOBBIES[ng.ctx.h].n }}を はじめられる・たのしさ+2</div>
+              <div v-if="ng.what === 'hobby'" class="lf-negq">あなたは {{ ng.ctx.cost }}${U}で <span v-html="IH(HOBBIES[ng.ctx.h].e)"></span> {{ HOBBIES[ng.ctx.h].n }}を はじめられる・たのしさ+2</div>
               <div v-if="ng.what === 'share'" class="lf-negq">あなたも {{ Math.ceil(ng.ctx.price / 2) }}${U}（足りない 分は ローン）で {{ HOUSES[ng.ctx.house].n }}に 住める。家の 値段は 半分ずつ</div>
               <div class="lf-negq">あなたの お金 {{ fmt(st.P[me].money) }}</div>
               <div class="btns">
@@ -2344,7 +2346,7 @@
             </template>
             <template v-else>
               <div class="lf-ask">{{ ngc.yes }}：{{ ng.what === 'loan' ? '金額と 金利を きめてね' : ng.what === 'partner' ? '取り分を きめてね' : ng.what === 'race' ? 'どの 馬に かける？' : '金額を きめてね' }}</div>
-              <div v-if="ng.what === 'race'" class="chips lf-horses"><button v-for="(h, i) in HORSES" :key="i" class="chip" :class="{ on: myReply.h === i }" @click="myReply.h = i">{{ h.e }} {{ h.n }}<small>×{{ h.o }}</small></button></div>
+              <div v-if="ng.what === 'race'" class="chips lf-horses"><button v-for="(h, i) in HORSES" :key="i" class="chip" :class="{ on: myReply.h === i }" @click="myReply.h = i"><span v-html="IH(h.e)"></span> {{ h.n }}<small>×{{ h.o }}</small></button></div>
               <template v-if="ng.what === 'loan'">
                 <div class="lf-negq">いくら 貸す？（あなたの お金 {{ fmt(st.P[me].money) }}）</div>
                 <div class="chips"><button v-for="a in amtChoices" :key="a" class="chip" :class="{ on: myReply.amt === a }" @click="myReply.amt = a">{{ a }}${U}</button><span v-if="!amtChoices.length" class="muted small">貸せる お金が ない</span></div>
@@ -2381,7 +2383,7 @@
               <div class="lf-cards">
                 <button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ dis: o.dis, peek: lookOf === i }" :disabled="!pendMine || o.dis" @click="pick(i)">
                   <span v-if="lookOf === i" class="lf-peekmark">👀</span>
-                  <b>{{ o.l }}</b>
+                  <b v-html="IH(o.l)"></b>
                   <span v-if="o.rate !== undefined && o.base < 100 && !o.dis" class="lf-rate"><i :style="{ width: o.rate + '%', background: o.rate >= 70 ? '#2aa267' : o.rate >= 40 ? '#e0a800' : '#e0533d' }"></i><em>合格率 {{ o.rate }}%</em></span>
                   <small v-if="o.sub">{{ o.sub }}</small>
                 </button>
@@ -2461,7 +2463,7 @@
             <div class="lf-ask">{{ st.over.stopped ? '⏹ 途中で おわり（いまの 状態で 順位）' : '🏁 第' + PH + '期 ' + PHN.n + ' おしまい！' }}</div>
             <small class="muted">この 期の 順位は、この 期で ふやした ポイント（資産＋（幸福度＋名声）×10${U}）で きまるよ。資産＝お金＋家の 値段−ローン</small>
             <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-fr"><b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span>{{ p === me ? 'あなた' : p }}
-              <small>{{ GOALS[st.P[p].goal] ? GOALS[st.P[p].goal].e + ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（資産 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
+              <small><span v-if="GOALS[st.P[p].goal]" v-html="IH(GOALS[st.P[p].goal].e)"></span>{{ GOALS[st.P[p].goal] ? ' ' + GOALS[st.P[p].goal].n + '・' : '' }}この 期 <b>{{ st.over.grow[p] >= 0 ? '+' : '' }}{{ st.over.grow[p] }}</b>・通算 {{ st.score[p].total }}ポイント（資産 {{ fmt(st.score[p].money) }}・幸福度 {{ st.score[p].happy }}・名声 {{ st.score[p].fame }}）</small></div>
             <div v-if="PH > 1" class="lf-sum"><b>通算の 順位</b> <span v-for="(p, i) in st.over.totalRanks" :key="'t' + p">{{ i + 1 }}位 {{ p === me ? 'あなた' : p }}（{{ st.score[p].total }}）</span></div>
             <div v-if="PH === 4 && st.P[me] && st.P[me].hist && st.P[me].hist.length" class="lf-sum"><b>あなたの 人生</b> <span v-for="h in st.P[me].hist" :key="'h' + h.ph">第{{ h.ph }}期 {{ h.place }}位（{{ h.grow >= 0 ? '+' : '' }}{{ h.grow }}）</span><span>第4期 {{ st.over.ranks.indexOf(me) + 1 }}位（{{ st.over.grow[me] >= 0 ? '+' : '' }}{{ st.over.grow[me] }}）</span></div>
             <div v-if="saved && PH < 4" class="lf-savenote">💾 あなたの ステータスを セーブしました。この ボタンで そのまま つづけられます（第{{ PH + 1 }}期の 部屋を あとで つくっても OK）</div>
@@ -2472,13 +2474,13 @@
 
         <!-- 下の 操作バー -->
         <div class="lf-bar">
-          <span class="lf-stagechip">{{ '①②③④'[PH - 1] }} {{ stageName }}</span><span class="lf-econ" :class="st.econ.k">{{ st.econ.e }}<span class="lf-econ-n"> {{ st.econ.n }}</span></span>
+          <span class="lf-stagechip">{{ '①②③④'[PH - 1] }} {{ stageName }}</span><span class="lf-econ" :class="st.econ.k"><span v-html="IH(st.econ.e)"></span><span class="lf-econ-n"> {{ st.econ.n }}</span></span>
           <b class="lf-turn">{{ turnText }}</b>
-          <button class="lf-iconbtn" title="まめちしき" @click="tipList = true">📖</button>
-          <button class="lf-iconbtn" :class="{ off: !bgmOn }" :title="bgmOn ? 'BGMを けす' : 'BGMを ながす'" @click="toggleBgm">🎵</button>
-          <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx">{{ sfxOn ? '🔊' : '🔇' }}</button>
-          <button v-if="canCheer" class="lf-iconbtn lf-cheer" title="応援する" @click="cheer">📣</button>
-          <button v-if="!st.over && !watching" class="lf-iconbtn" title="ここで おわる" @click="finishNow">⏹</button>
+          <button class="lf-iconbtn" title="まめちしき" @click="tipList = true" v-html="IH('📖')"></button>
+          <button class="lf-iconbtn" :class="{ off: !bgmOn }" :title="bgmOn ? 'BGMを けす' : 'BGMを ながす'" @click="toggleBgm" v-html="IH('🎵')"></button>
+          <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx" v-html="IH(sfxOn ? '🔊' : '🔇')"></button>
+          <button v-if="canCheer" class="lf-iconbtn lf-cheer" title="応援する" @click="cheer" v-html="IH('📣')"></button>
+          <button v-if="!st.over && !watching" class="lf-iconbtn" title="ここで おわる" @click="finishNow" v-html="IH('⏹')"></button>
           <span v-if="!busy && !st.over && myTurn && !st.pend && holdSpin" class="lf-hold">👀 {{ behind.join('・') }} さんの 画面を まって います…</span>
           <button v-else-if="!busy && !st.over && myTurn && !st.pend" class="lf-iconbtn lf-spinbtn" :class="{ go: hideWheel }" title="ルーレットを まわす" aria-label="ルーレットを まわす" @click="hideWheel = !hideWheel" v-html="WHEEL_ICON"></button>
           <button v-else-if="pendMine && hideSheet" class="btn pri" @click="hideSheet = false">えらぶ</button>

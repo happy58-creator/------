@@ -682,3 +682,28 @@ body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
 .watchtag{margin-left:6px;font-size:12px;font-weight:800;color:#6d4ea8;background:#f0eaff;border-radius:999px;padding:2px 8px;vertical-align:2px}
 .lf-hold{font-size:12px;font-weight:800;color:#6b6880;background:#fff;border-radius:999px;padding:8px 12px;box-shadow:0 2px 8px rgba(0,0,0,.08);white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
 .lf-role{font-size:10.5px;color:#8a8398;margin-left:3px;font-weight:600}
+/* オリジナルの アイコン（life_icons.js）：文字の 大きさに あわせる */
+.lic{display:inline-block;width:1.3em;height:1.3em;vertical-align:-.3em;overflow:visible}
+.lf-sq .ic .lic{width:1.25em;height:1.25em;vertical-align:-.15em}
+.lf-iconbtn .lic{width:22px;height:22px;vertical-align:middle}
+@media (max-width:430px){.lf-iconbtn .lic{width:19px;height:19px}}
+.lf-tags i{font-style:normal}
+/* スタンプ：はじめは かくして、ボタンで ひらく（とじる ボタンも） */
+.stampbox{position:relative;display:flex;justify-content:center;margin:8px 0}
+.stampopen{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px 4px 6px;font-weight:800;font-size:13px;min-height:40px}
+.stampopen .stp{width:30px;height:30px}
+.stampbar{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;align-items:center}
+.stampbar button.st{width:54px;height:54px;padding:2px;border-radius:14px}
+.stampbar .stp{width:100%;height:100%}
+.stampbar .stclose{width:40px;height:40px;border-radius:50%;font-size:18px;font-weight:900;color:var(--sub)}
+.float .stp{width:46px;height:46px;display:block}
+body.ovl .stampbox{position:fixed;left:8px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:30;margin:0;justify-content:flex-start;max-width:calc(100% - 70px)}
+body.ovl .stampbox .stampbar{flex-wrap:nowrap;overflow-x:auto;background:rgba(255,255,255,.75);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);border-radius:18px;padding:4px;margin:0;position:static}
+body.ovl .stampbox .stampbar button.st{width:44px;height:44px;flex:none;background:rgba(255,255,255,.7)}
+body.ovl .stampopen{background:rgba(255,255,255,.75);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+body.ovl:has(.lf-sheet) .stampbox,body.ovl:has(.lf-neg) .stampbox{display:none}
+@media (max-width:430px){.stampbar{gap:4px}.stampbar button.st{width:42px;height:42px;border-radius:12px}.stampbar .stclose{width:36px;height:36px}}
+.stampbar .stclose{order:-1}
+body.ovl .stampbox .stampbar{flex-wrap:wrap;overflow:visible;max-width:250px;justify-content:flex-start}
+body.ovl .stampbox .stampbar button.st{width:42px;height:42px}
+body.ovl .stampbox .stampbar .stclose{width:42px;height:42px}
