@@ -81,6 +81,7 @@
       KZ.ready(a => {
         S.me = a.me || ""; S.room = a.room || null; S.lobby = a.lobby || null; S.online = a.online || []; S.meta = a.games || {};
         S.stamps = a.stamps || []; S.err = a.err || ""; S.busy = false;
+        if (a.askJoin) setTimeout(() => joinRoom(a.askJoin), 50);      // 招待リンクで 来たが 前の 部屋が ある → 閉じるか 聞く
         if (!S.room) { S.rtOn = false; S.present = new Set(); }
         annotate();
         inflight = 0; setTimeout(pump, 80);
@@ -174,8 +175,18 @@
         S.opts = Object.fromEntries((g.options || []).map(o => [o.key, o.def]));
         S.max = S.meta[k] ? S.meta[k].max : 2;
       }
-      const create = () => send({ op: "create", game: S.pick, opts: S.opts, max: S.max });
-      const joinCode = () => { const c = String(S.code).normalize("NFKC").replace(/\D/g, ""); if (c.length === 4) send({ op: "join", room: c }); else S.err = "部屋番号は 4けたの 数字です"; };
+      // 部屋は 1人 1つまで：前の 部屋が あれば「閉じますか？」と 聞いてから
+      const myRooms = (but) => ((S.lobby && S.lobby.mine) || []).filter(r => !r.left && r.id !== but);
+      const replaceAsk = (what, go, but) => {
+        const old = myRooms(but);
+        if (!old.length) { go(); return; }
+        const r = old[0], busyRoom = r.status === "play" && r.players.some(p => p !== S.me && !/^🤖/.test(p));
+        const msg = `部屋は 1人 1つまでです。前の 部屋（${gname(r.game)}・部屋 ${r.id}${old.length > 1 ? ` ほか ${old.length - 1}つ` : ""}）を 閉じて、${what}？` + (busyRoom ? "（対戦中なので、あなたの 席は ロボが ひきつぎます）" : "");
+        S.confirm = { msg, y: visibleMid(), go };
+      };
+      const create = () => replaceAsk("新しい 部屋を 作りますか", () => send({ op: "create", game: S.pick, opts: S.opts, max: S.max }));
+      const joinRoom = id => replaceAsk(`部屋 ${id} に 入りますか`, () => send({ op: "join", room: id }), id);
+      const joinCode = () => { const c = String(S.code).normalize("NFKC").replace(/\D/g, ""); if (c.length === 4) joinRoom(c); else S.err = "部屋番号は 4けたの 数字です"; };
       const gname = k => (GAMES[k] ? GAMES[k].emoji + " " + GAMES[k].name : k);
       const optText = r => (GAMES[r.game] && GAMES[r.game].options || []).map(o => { const c = o.choices.find(c => c[0] == (r.opts || {})[o.key]); return c ? c[1] : ""; }).filter(Boolean).join("・");
 
@@ -270,7 +281,7 @@
       window.addEventListener("lf-guide", openGuide);
       const stampSvg = e => (window.LIFE_ICONS ? window.LIFE_ICONS.stamp(e) : "");
 
-      return { closeRoom, closeWord, guide, openGuide, mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
+      return { joinRoom, closeRoom, closeWord, guide, openGuide, mates, inviteMates, twoStep, step2, goStep, snd, toggleSnd, S, GAMES, SOON, window, takenBy, send, act, leave, begin, orderMove, orderRandom, orderRotate, orderFrom, orderGo, enterFull, shrink, isBig, choose, create, joinCode, gname, optText, G, st, isHost, canStart, link, copyLink, invitable, resultText, stampsNow, stampOpen, stampSvg };
     },
     template: `
     <div class="wrap">
@@ -281,12 +292,12 @@
         <div class="hero"><div><b>オンライン対戦</b><small>{{ S.me }} さん。別の家の 人とも あそべるよ</small></div></div>
         <div v-if="S.lobby && S.lobby.invites.length" class="card inv">
           <div class="h3">あなたへの 招待</div>
-          <button v-for="r in S.lobby.invites" :key="r.id" class="row" @click="send({ op: 'join', room: r.id })">
+          <button v-for="r in S.lobby.invites" :key="r.id" class="row" @click="joinRoom(r.id)">
             <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.host }} さんの 部屋（{{ r.id }}）・{{ r.players.length }}/{{ r.max }}人</small></span><span class="go">入る ›</span></button>
         </div>
         <div v-if="S.lobby && S.lobby.mine.length" class="card">
           <div class="h3">参加中の 部屋</div>
-          <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="send({ op: r.left ? 'join' : 'open', room: r.id })">
+          <button v-for="r in S.lobby.mine" :key="r.id" class="row" @click="r.left ? joinRoom(r.id) : send({ op: 'open', room: r.id })">
             <span class="grow"><b>{{ gname(r.game) }}</b><small>部屋 {{ r.id }}・{{ r.players.join('・') }}・{{ r.left ? 'ロボが 代わりに あそんでいます（押すと もどれる）' : r.status === 'wait' ? '待っている' : r.status === 'play' ? 'たいせん中' : 'おわった' }}</small></span><span class="go">もどる ›</span>
             <span v-if="!r.left" class="rmclose" role="button" :title="'部屋 ' + r.id + ' を ' + closeWord(r)" @click.stop="closeRoom(r)">✕</span></button>
         </div>
@@ -312,7 +323,7 @@
           <div class="codein"><input v-model="S.code" inputmode="numeric" maxlength="4" placeholder="4けたの 番号" @keydown.enter="joinCode"><button class="btn pri" :disabled="S.busy" @click="joinCode">入る</button></div>
           <template v-if="S.lobby && S.lobby.open.length">
             <div class="h3s">いま 入れる 部屋</div>
-            <button v-for="r in S.lobby.open" :key="r.id" class="row" @click="send({ op: 'join', room: r.id })">
+            <button v-for="r in S.lobby.open" :key="r.id" class="row" @click="joinRoom(r.id)">
               <span class="grow"><b>{{ gname(r.game) }}</b><small>{{ r.host }} さん（{{ r.id }}）・{{ r.players.length }}/{{ r.max }}人{{ optText(r) ? '・' + optText(r) : '' }}</small></span><span class="go">入る ›</span></button>
           </template>
           <div class="muted small" v-if="S.online.length">いま オンライン：{{ S.online.join('・') }}</div>

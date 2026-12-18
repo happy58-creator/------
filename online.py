@@ -45,7 +45,6 @@ CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖�
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
-END_KEEP_SEC = 12 * 3600      # おわった 部屋は 12時間で 消す（ロビーの「参加中の 部屋」に たまらない ように）
 TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番は、ロボが 代わりに 指して よい（画面は 30秒 待ってから）
 RULES_V = 5          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
                      # 3：学問＝入れるか・スキル＝給料と 出世（部活で 身につく）・名声＝声が かかる・幸福度＝遊びと 旅行・趣味の 数・誕生日会
@@ -193,8 +192,7 @@ def lobby(me):
     now = time.time()
     with s["lock"]:
         _load(s)
-        for rid in [k for k, r in s["rooms"].items()
-                    if now - r.get("updated", 0) > (END_KEEP_SEC if r.get("status") == "end" else KEEP_SEC)]:
+        for rid in [k for k, r in s["rooms"].items() if now - r.get("updated", 0) > KEEP_SEC]:
             s["rooms"].pop(rid, None)
         rooms = list(s["rooms"].values())
         short = lambda r: {"id": r["id"], "game": r["game"], "host": r["host"], "players": r["players"], "max": r["max"],
@@ -256,6 +254,11 @@ def _log_result(room):
             print(f"[オンライン] 成績: {type(e).__name__}: {e}", flush=True)
 
 
+def _my_rooms(rooms, me, but=""):
+    """自分が 入って いる 部屋（ロボに 席を ゆずった 部屋は のぞく）"""
+    return [k for k, r in rooms.items() if k != but and me in _humans(r) and r.get("status") in ("wait", "play", "end")]
+
+
 def act(me, a):
     """画面からの たのみごと → (部屋ID か None, エラーの 文)"""
     s = _store()
@@ -269,6 +272,8 @@ def act(me, a):
                 return None, "そのゲームは まだ ありません"
             g = GAMES[game]
             mx = max(g["min"], min(g["max"], int(a.get("max") or g["max"])))
+            for old in _my_rooms(rooms, me):          # 部屋は 1人 1つまで：前の 部屋は 閉じる（画面で 先に 聞いて いる）
+                act(me, {"op": "leave", "room": old})
             rid = _new_id(rooms)
             rooms[rid] = {"id": rid, "game": game, "opts": a.get("opts") or {}, "host": me, "players": [me], "max": mx,
                           "status": "wait", "moves": [], "secret": {}, "invited": [], "stamps": [], "no": 1,
@@ -280,6 +285,8 @@ def act(me, a):
             return None, f"部屋 {rid} は 見つかりません（番号を たしかめてね）"
         if op == "join":
             if me in (room.get("cpus") or []) and me not in CPU_NAMES:     # 途中で 抜けた 人が もどってきた → 席を 取りもどす
+                for old in _my_rooms(rooms, me, rid):  # 部屋は 1人 1つまで
+                    act(me, {"op": "leave", "room": old})
                 room["cpus"].remove(me)
                 _touch(room)
                 return rid, ""
@@ -289,6 +296,8 @@ def act(me, a):
                 return None, "その部屋は もう はじまっています"
             if len(room["players"]) >= room["max"]:
                 return None, "その部屋は いっぱいです"
+            for old in _my_rooms(rooms, me, rid):     # 部屋は 1人 1つまで
+                act(me, {"op": "leave", "room": old})
             room["players"].append(me)
             room["invited"] = [x for x in room.get("invited") or [] if x != me]
             _touch(room)
@@ -592,10 +601,16 @@ def run(value=None):
     q = c.query.get("room")
     if q and not ss.get("ol_room") and ss.get("ol_q") != q:      # 招待リンク（?room=1234）から 来たら 入る
         ss["ol_q"] = q
-        rid, err = act(me, {"op": "join", "room": q})
-        ss["ol_room"], ss["ol_err"] = rid, err
-        if not err:
-            kzctx.publish(f"online:room:{rid}", "online:lobby")
+        with _store()["lock"]:
+            _load(_store())
+            have = _my_rooms(_store()["rooms"], me, str(q)) and me not in ((_store()["rooms"].get(str(q)) or {}).get("players") or [])
+        if have:                                   # 部屋は 1人 1つまで：前の 部屋を 閉じるか 画面で 聞く
+            ss["ol_ask"] = str(q)
+        else:
+            rid, err = act(me, {"op": "join", "room": q})
+            ss["ol_room"], ss["ol_err"] = rid, err
+            if not err:
+                kzctx.publish(f"online:room:{rid}", "online:lobby")
     done = ss.setdefault("ol_done", set())
     val = value
     if isinstance(val, dict) and val.get("nonce") and val["nonce"] not in done:
@@ -622,4 +637,5 @@ def run(value=None):
         ss["ol_room"] = rid = None
     lob = None if view else lobby(me)
     online = sorted(n for n, t in _store()["seen"].items() if time.time() - t < ONLINE_SEC and n != me)
-    return {"me": me, "room": view, "lobby": lob, "online": online, "games": GAMES, "stamps": STAMPS, "err": ss.get("ol_err") or ""}
+    return {"me": me, "room": view, "lobby": lob, "online": online, "games": GAMES, "stamps": STAMPS, "err": ss.get("ol_err") or "",
+            "askJoin": ss.pop("ol_ask", "") if view is None else ""}

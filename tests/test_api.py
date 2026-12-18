@@ -288,6 +288,13 @@ def test_online_two_people(env):
     names = lambda room: {p["name"] if isinstance(p, dict) else p for p in room["players"]}
     assert r2["room"]["id"] == rid and names(r2["room"]) == {"たろう", "いとこ"}
     assert "いとこ" in names(c1.get("/api/a/online").json()["args"]["room"])
+    # 部屋は 1人 1つまで：別の 部屋を 作ると 前の 部屋から ぬける
+    r3 = c2.post("/api/a/online", json={"value": {"op": "create", "game": "janken", "nonce": "o3"}}).json()["args"]
+    rid2 = r3["room"]["id"]
+    assert rid2 != rid
+    mine = c2.post("/api/a/online", json={"value": {"op": "lobby", "nonce": "o4"}}).json()["args"]["lobby"]["mine"]
+    assert [m["id"] for m in mine] == [rid2], "前の 部屋は 閉じた"
+    assert names(c1.get("/api/a/online").json()["args"]["room"]) == {"たろう"}
 
 
 def test_standalone_games(env):
