@@ -71,6 +71,8 @@ def test_live_keys_are_typed(ol):
     ol.act("たろう", {"op": "live", "room": rid, "think": "q" * 50, "look": 2, "spin": 1})
     me = room["live"]["たろう"]
     assert me["think"] == "q" * 20 and me["look"] == 2 and me["spin"] == 1
+    ol.act("たろう", {"op": "live", "room": rid, "seen": 12})
+    assert me["seen"] == 12                                        # その 画面で 見おわった できごとの 数（つぎの ルーレットを 待つ ため）
     ol.act("たろう", {"op": "live", "room": rid, "look": "x", "spin": True})
     assert me["look"] is None and me["spin"] is None              # 型が ちがう ものは 入れない
     ol.act("たろう", {"op": "live", "room": rid, "think": "pick", "look": 1})

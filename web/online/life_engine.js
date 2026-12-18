@@ -460,7 +460,7 @@
             const n = Math.min(6, 3 + Math.floor(me.study / 8));           // 学問が 高いほど えらべる 数が ふえる
             const jobs = pickJobs(mi, 20, poolFor(me), n).sort((a, b) => b.s - a.s);
             opts = jobs.map(j => jobOpt(me, j));
-            if (me.job && me.job.n !== "見習い" && me.job.n !== "新人") opts.push({ l: "いまの しごとを つづける", sub: `給料 ${me.sal}${U}`, keep: 1 });
+            if (me.job) opts.push({ l: `いまの しごとを つづける（${me.job.e} ${jobName(me)}）`, sub: `給料 ${me.sal}${U}`, keep: 1 });   // 1期で 決まった しごと（見習い・新人 ふくむ）も つづけられる
           } else if (kind === "change") {
             if (!me.job) { say("まだ しごとが ないので 転職は なし"); return false; }
             const jobs = pickJobs(mi, 80, poolFor(me).filter(j => j.n !== me.job.n), Math.min(5, 3 + Math.floor(me.study / 10)));
@@ -1736,6 +1736,19 @@
           run();
         }, { immediate: true });
 
+        // ---- みんなの 画面が 見おわるまで つぎの ルーレットを 待つ（競馬などを とばした 人が 先に 回すと、ほかの 人の 画面で かさなる）
+        // 見おわったら live.seen（できごとの 数）を 送る。まだの 人が いても 8秒で 回せる（だれかが 止まって いても ゲームが すすむ）
+        const evLen = computed(() => st.value.ev.length);
+        let seenSent = -1;
+        watch(() => (busy.value ? -1 : evLen.value), n => { if (n >= 0 && n !== seenSent && !watchingSeat()) { seenSent = n; props.act("live", { seen: n }); } }, { immediate: true });
+        function watchingSeat() { return !st.value.P[props.me]; }
+        const freeSince = ref(Date.now()), holdNow = ref(Date.now());
+        watch(busy, b => { if (!b) freeSince.value = Date.now(); });
+        const behind = computed(() => props.room.players.filter(x => !x.cpu && !x.away && !x.sub && x.name !== props.me && st.value.P[x.name])
+          .filter(x => (((props.room.live || {})[x.name] || {}).seen ?? -1) < evLen.value).map(x => x.name));
+        const holdTick = setInterval(() => { if (behind.value.length) holdNow.value = Date.now(); }, 400);
+        Vue.onUnmounted(() => clearInterval(holdTick));
+        const holdSpin = computed(() => behind.value.length > 0 && holdNow.value - freeSince.value < 8000);
         const myTurn = computed(() => !st.value.over && st.value.turn === props.me && !busy.value);
         const pendMine = computed(() => myTurn.value && st.value.pend && st.value.pend.p === props.me);
         const send = d => props.act("move", { ply: props.room.moves.length, d, save: roundSave(props.room, st.value.players.length * 2) });
@@ -1751,7 +1764,7 @@
         // ルーレットは 自分で 🎡 ボタンを おした ときに 出す（それまでは 地図や 友だちの 位置を 見られる）
         const hideWheel = ref(true), hideSheet = ref(false);
         watch(() => st.value.turn + "|" + props.room.moves.length, () => { hideWheel.value = true; hideSheet.value = false; });
-        const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value);
+        const ready = computed(() => myTurn.value && !st.value.pend && !wheel.show && !hideWheel.value && !holdSpin.value);
         const pick = i => {
           if (!pendMine.value) return;
           const o = st.value.pend.opts[i], lbl = o.l || "これ";
@@ -1907,7 +1920,7 @@
           if (busy.value) return null;
           const me = s.P[who], pd = s.pend;
           const save = roundSave(props.room, s.players.length * 2);
-          if (!pd) return { d: { k: "spin" }, save };
+          if (!pd) return holdSpin.value ? null : { d: { k: "spin" }, save };       // みんなの 画面が 見おわるまで 待つ
           if (pd.gate && !pd.gate.open) return null;          // みんなが 読むまで 待つ
           const R = Math.random();
           let i = pd.opts.length - 1;
@@ -2108,7 +2121,7 @@
         watch(() => props.room.status, (v, old) => { if (v === "end" && old && old !== "end") resave(); });
         // 同じ メンバーで つぎの 期へ（順番は いまの まま）。セーブが まだ とどいて いない 人が いたら サーバーが 待つように いう
         const nextPhase = () => { resave(); props.act("nextphase", { order: props.room.players.map(x => x.name) }, `同じ メンバーで 第${PH + 1}期 ${PHASES[PH + 1].n}へ すすむ？`); };
-        return { gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ };
@@ -2436,7 +2449,8 @@
           <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx">{{ sfxOn ? '🔊' : '🔇' }}</button>
           <button v-if="canCheer" class="lf-iconbtn lf-cheer" title="応援する" @click="cheer">📣</button>
           <button v-if="!st.over && !watching" class="lf-iconbtn" title="ここで おわる" @click="finishNow">⏹</button>
-          <button v-if="!busy && !st.over && myTurn && !st.pend" class="lf-iconbtn lf-spinbtn" :class="{ go: hideWheel }" title="ルーレットを まわす" aria-label="ルーレットを まわす" @click="hideWheel = !hideWheel" v-html="WHEEL_ICON"></button>
+          <span v-if="!busy && !st.over && myTurn && !st.pend && holdSpin" class="lf-hold">👀 {{ behind.join('・') }} さんの 画面を まって います…</span>
+          <button v-else-if="!busy && !st.over && myTurn && !st.pend" class="lf-iconbtn lf-spinbtn" :class="{ go: hideWheel }" title="ルーレットを まわす" aria-label="ルーレットを まわす" @click="hideWheel = !hideWheel" v-html="WHEEL_ICON"></button>
           <button v-else-if="pendMine && hideSheet" class="btn pri" @click="hideSheet = false">えらぶ</button>
         </div>
       </div>`,

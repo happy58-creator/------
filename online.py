@@ -49,7 +49,7 @@ TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番�
 RULES_V = 2          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
                      # はじまる ときに opts.rv に 入れる（前から つづいて いる 回は 前の ルールの まま）
 FREE_MOVES = ("reply", "bid", "qans", "ready")    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
-LIVE_KEYS = {"think": str, "look": int, "spin": int, "cheer": int}       # すぐ 消えて よい 合図（考え中・見ている カード・ルーレット・応援）
+LIVE_KEYS = {"think": str, "look": int, "spin": int, "cheer": int, "seen": int}   # すぐ 消えて よい 合図（考え中・見ている カード・ルーレット・応援・見おわった できごとの 数）
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 # ロビーの 一覧（部屋・招待・だれが いるか）が 変わる 操作。ほかの 操作（手・スタンプなど）は その 部屋の 中だけ
 LOBBY_OPS = {"create", "join", "leave", "start", "end", "resign", "rematch", "cpu", "invite", "loose", "watch", "unwatch", "nextphase"}

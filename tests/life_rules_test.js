@@ -24,8 +24,8 @@ const eq = (a, b, msg) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b
 assert(R && R.lifeState, "ルールが 読めない");
 
 const players = ["A", "B", "C"];
-let PHASE = 1;
-const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE, rv: 2 }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: {}, prev: [] });
+let PHASE = 1, SETUP = {};
+const room = (moves, seed = 12345) => ({ id: "1", game: "life", seed, opts: { phase: PHASE, rv: 2 }, players: players.map(n => ({ name: n, cpu: false })), moves, chars: {}, setup: SETUP, prev: [] });
 const st = (moves, seed) => R.lifeState(room(moves, seed));
 const mv = (by, d) => ({ by, d, t: 0 });
 const ready = s => s.pend.gate.need.filter(q => !s.pend.gate.ok.includes(q)).map(q => mv(q, { k: "ready" }));   // みんなで「読んだ！」
@@ -158,5 +158,20 @@ function findSeed(want) {
   assert(old.pend && old.pend.kind === "quiz" && !old.pend.gate, "版なしの 回は 合図なし（すぐ 答えられる）");
   PHASE = save;
   console.log("前の ルールの 回 OK");
+}
+// ---------------------------------------------------------------- 1期で 見習いに なった 人も、2期の 就職で「いまの しごとを つづける」が えらべる
+{
+  const save = PHASE; PHASE = 2;
+  const sv = { phase: 1, money: 30, sal: 9, job: { n: "見習い", s: 9, e: "🔰" }, edu: 1, study: 3, skill: 2 };
+  SETUP = Object.fromEntries(players.map(n => [n, { mode: "save", data: sv }]));
+  let found = null;
+  for (let seed = 1; seed < 60 && !found; seed++) { const r = playUntil(p => p.kind === "job", seed); if (r) found = { ...r, seed }; }
+  assert(found, "2期の 就職マス");
+  const keep = found.s.pend.opts.findIndex(o => o.keep);
+  assert(keep >= 0 && /つづける/.test(found.s.pend.opts[keep].l), "見習いでも つづける が ある");
+  const after = st([...found.moves, mv(found.s.pend.p, { k: "pick", i: keep })], found.seed);
+  assert.strictEqual(after.P[found.s.pend.p].job.n, "見習い");
+  SETUP = {}; PHASE = save;
+  console.log("2期で しごとを つづける OK");
 }
 console.log("life rules OK");
