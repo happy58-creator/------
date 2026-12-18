@@ -669,7 +669,7 @@ body.ovl:has(.lf-sheet) .stampbar,body.ovl:has(.lf-neg) .stampbar{display:none}
 .lf-cere-l{display:flex;flex-direction:column;gap:8px;width:min(92%,420px)}
 .lf-cere-r{display:flex;align-items:center;gap:10px;background:#fff;border-radius:14px;padding:8px 12px;box-shadow:0 2px 8px #0002;opacity:0;transform:translateX(40px) scale(.9);transition:all .5s cubic-bezier(.2,1.4,.4,1)}
 .lf-cere-r.on{opacity:1;transform:none}
-.lf-cere-r.top.on{background:linear-gradient(90deg,#fff3b0,#ffe066);transform:scale(1.06);box-shadow:0 4px 16px #e0a80066}
+.lf-cere-r.first.on{background:linear-gradient(90deg,#fff3b0,#ffe066);transform:scale(1.06);box-shadow:0 4px 16px #e0a80066}
 .lf-cere-r b{font-size:18px;width:46px}
 .lf-cere-r .nm{flex:1;font-weight:900;font-size:17px}
 .lf-cere-r small{font-weight:800;color:#2a8c4a}

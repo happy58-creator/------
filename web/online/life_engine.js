@@ -2577,7 +2577,7 @@
           <div v-if="cere" class="lf-cere" @click="cereSkip">
             <div class="lf-cere-h">🏆 けっか はっぴょう！</div>
             <div class="lf-cere-l">
-              <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-cere-r" :class="{ on: st.over.ranks.length - i <= cere.shown, top: i === 0 }" :style="{ order: i }">
+              <div v-for="(p, i) in st.over.ranks" :key="p" class="lf-cere-r" :class="{ on: st.over.ranks.length - i <= cere.shown, first: i === 0 }" :style="{ order: i }">
                 <b>{{ i + 1 }}位</b><span class="lf-av sm" v-html="chrSvg(st.P[p].chr)"></span><span class="nm">{{ p === me ? 'あなた' : p }}</span><small>+{{ st.over.grow[p] }}</small></div>
             </div>
             <div v-if="cere.shown >= cere.n" class="lfi-conf"><i v-for="k in 24" :key="k" :style="{ left: (k * 4.2) + '%', animationDelay: ((k % 8) * 0.1) + 's', background: ['#ff7a59', '#ffd23f', '#4fc3f7', '#7bd88f', '#c792ea'][k % 5] }"></i></div>
