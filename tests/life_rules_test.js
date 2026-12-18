@@ -251,4 +251,66 @@ function findSeed(want) {
   assert(!(old.pend && old.pend.kind === "joint"), "版 3 では 通りすぎる");
   console.log("共同経営 版4 OK");
 }
+
+// ---------------------------------------------------------------- ルールの 版 5：スキルは フリー＋職種・給料は 中央値×スキルで ±%・引きぬきは いちばん 高い 職種の 同じか 1つ 上の ランク
+{
+  RV = 5;
+  const PK = ctx.LIFE_PACKS.modern || Object.values(ctx.LIFE_PACKS)[0];
+  const byN = Object.fromEntries(PK.JOBS.map(j => [j.n, j]));
+  // 職種は 10種類・どれも 6つ いじょう
+  const cnt = {}; for (const j of PK.JOBS) cnt[j.c] = (cnt[j.c] || 0) + 1;
+  assert.strictEqual(Object.keys(cnt).length, 10); assert(Object.values(cnt).every(x => x >= 6), "どの 職種も 6つ いじょう");
+  // 求人の 給料：中央値 ×（1 ＋（フリー＋その 職種 − 3）× 6%）
+  const { moves, s, seed } = findSeed(p => p.kind === "job" && p.opts.some(o => o.job));
+  const me = s.P[s.pend.p];
+  for (const o of s.pend.opts.filter(o => o.job)) {
+    const eff = me.skill + ((me.sk || {})[o.job.c] || 0);
+    assert.strictEqual(o.s, Math.max(5, Math.round(o.job.s * (1 + (eff - 3) * 0.06 / 1) * (me.free ? 0.7 : 1))) , "給料の 式 " + o.job.n);
+    assert(/内定率/.test(o.sub) && o.sub.includes(PK.CATS[o.job.c].n), "職種が 出る");
+  }
+  assert(s.pend.opts.filter(o => o.job).length <= 10);
+  // しごとに ついて から の スキルは 職種へ
+  const f = findSeed((p, st0) => p.kind === "change" && st0.P[p.p].job && st0.P[p.p].job.c);
+  const m0 = f.s.P[f.s.pend.p];
+  for (const o of f.s.pend.opts.filter(o => o.job)) {
+    if (o.job.c === m0.job.c) { assert(o.same && o.s >= m0.sal, "同じ 職種は 給料 いま いじょう"); }
+    else assert(!o.same);
+  }
+  RV = 3;
+  console.log("版5 給料・転職 OK");
+}
+{
+  // 引きぬき：いちばん 高い 職種・学歴が 足りる・同じか 1つ 上の ランク
+  RV = 5;
+  const { s } = findSeed((p, st0) => p.kind === "offer");
+  const me = s.P[s.pend.p], c = me.skTopCat, rk = me.job.rk || 1;
+  const jobs = s.pend.opts.filter(o => o.job).map(o => o.job);
+  assert(jobs.length > 0);
+  const rks = jobs.map(j => j.rk);
+  for (const j of jobs) { assert.strictEqual(j.c, c, "いちばん 高い 職種"); assert(j.edu <= me.edu, "学歴が 足りる"); assert(j.rk >= rk, "ランクは 同じか 上"); }
+  assert(new Set(rks.filter(r => r > rk)).size <= 1, "上は 1つの ランクだけ");
+  RV = 3;
+  console.log("版5 引きぬき OK");
+}
+{
+  // 公務員は 試験：合格なら 公共・法律の しごとを えらぶ、落ちたら 会社の 道
+  RV = 5; PHASE = 2;
+  let found = 0;
+  for (let seed = 1; seed < 60 && found < 2; seed++) {
+    const r = playUntil(p => p.kind === "fork" && p.opts.some(o => o.fx === "civil"), seed); if (!r) continue;
+    const i = r.s.pend.opts.findIndex(o => o.fx === "civil"), p = r.s.pend.p;
+    assert(/公務員試験/.test(r.s.pend.opts[i].l));
+    const s2 = st([...r.moves, mv(p, { k: "pick", i })], seed);
+    if (s2.pend && s2.pend.kind === "civiljob") {
+      const o = s2.pend.opts.findIndex(x => x.job);
+      assert(s2.pend.opts.filter(x => x.job).every(x => x.job.c === "pub"));
+      const s3 = st([...r.moves, mv(p, { k: "pick", i }), mv(p, { k: "pick", i: o })], seed);
+      assert.strictEqual(s3.P[p].job.c, "pub"); assert(!s3.P[p].civil, "版 5 は 公務員の 補正なし");
+      found |= 1;
+    } else { assert(/不合格|空き/.test(s2.ev.filter(x => !x.quiet).pop().msg)); assert(!s2.P[p].civil); found |= 2; }
+  }
+  assert(found, "公務員の 分かれ道が ない");
+  RV = 3;
+  console.log("版5 公務員 OK");
+}
 console.log("life rules OK");

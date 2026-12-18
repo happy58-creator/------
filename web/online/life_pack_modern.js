@@ -53,6 +53,52 @@
     J("宇宙飛行士", 60, "🚀", 4, 39, "space", { x: "宇宙ステーションへ！", m: 30, fa: 5 }), J("歯医者さん", 52, "🦷", 4, 33, "doctor", { x: "地域で 評判の 歯医者に", m: 20, fa: 1 }, true),
     J("データサイエンティスト", 52, "📈", 4, 32, "it", { x: "データ分析で 大発見", m: 30, fa: 1 }), J("裁判官", 54, "🧑‍⚖️", 4, 38, "judge", { x: "歴史に のこる 判決", m: 10, fa: 3 }, true),
   ];
+  // ルールの 版 5 で ふえた しごと（v5：前の 版の 回には 出ない）
+  const J5 = (...a) => ({ ...J(...a), v5: true });
+  JOBS.push(
+    J5("ホテルの スタッフ", 27, "🏨", 2, 6, "shop", { x: "外国の お客さんに 感謝された", f: 2, fa: 1 }),
+    J5("パソコン修理屋さん", 21, "🖥️", 0, 2, "mech", { x: "こわれた パソコンを 直して 感謝", m: 10, sk: 1 }),
+    J5("塾の 講師", 24, "✏️", 1, 10, "company", { x: "教え子が 志望校に 合格！", f: 3 }),
+    J5("電車の 運転士", 28, "🚃", 1, 6, "driver", { x: "無事故で 表彰", m: 10, fa: 1 }),
+    J5("航空管制官", 42, "🗼", 3, 22, "civil", { x: "大雪の 日も 飛行機を 安全に 案内", m: 10, fa: 2 }),
+    J5("国家公務員", 38, "🏛️", 3, 22, "civil", { x: "国の 大きな 計画を まとめた", m: 10, fa: 2 }));
+  // ---- 職種（版 5）：給料の 上がり方（up：昇進で 上がる わりあい）・下がり方（down：不景気で 下がる わりあい）・出世確率（pro）
+  // 仕事ごとに 少しずつ ちがう（名前から きまる ずれ：up ±2%・down ±1%・pro ±5%）
+  const CATS = {
+    med:   { n: "医療・福祉",       e: "🩺", up: 0.10, down: 0.03, pro: 0.30 },
+    pub:   { n: "公共・法律",       e: "🏛️", up: 0.10, down: 0.03, pro: 0.30 },
+    edu:   { n: "教育・研究",       e: "📚", up: 0.08, down: 0.02, pro: 0.25 },
+    move:  { n: "運輸",             e: "🚚", up: 0.09, down: 0.05, pro: 0.30 },
+    build: { n: "現場・ものづくり", e: "🔨", up: 0.10, down: 0.07, pro: 0.30 },
+    sales: { n: "販売・接客",       e: "🛍️", up: 0.10, down: 0.07, pro: 0.35 },
+    food:  { n: "食・農",           e: "🍳", up: 0.09, down: 0.08, pro: 0.25 },
+    it:    { n: "IT・技術",         e: "💻", up: 0.15, down: 0.07, pro: 0.35 },
+    biz:   { n: "ビジネス・金融",   e: "💼", up: 0.15, down: 0.08, pro: 0.40 },
+    art:   { n: "芸術・メディア",   e: "🎨", up: 0.20, down: 0.15, pro: 0.20 },
+  };
+  const JOBCAT = {
+    med: ["介護士", "看護師", "歯科衛生士", "理学療法士", "薬剤師", "獣医さん", "歯医者さん", "お医者さん"],
+    pub: ["警備員", "消防士", "警察官", "自衛官", "市役所の 職員", "国家公務員", "外交官", "弁護士", "裁判官"],
+    build: ["大工さん", "庭師", "清掃員", "工場の 作業員", "整備士", "電気工事士", "建築デザイナー", "建築士"],
+    biz: ["事務員", "不動産営業", "銀行員", "マーケター", "公認会計士", "商社マン", "コンサルタント"],
+    food: ["農家", "漁師", "パン屋さん", "ラーメン屋", "料理人", "パティシエ", "調理師"],
+    art: ["動画クリエイター", "カメラマン", "デザイナー", "記者", "アナウンサー", "編集者"],
+    sales: ["店長", "販売員", "美容師", "トリマー", "客室乗務員", "ホテルの スタッフ"],
+    it: ["パソコン修理屋さん", "プログラマー", "ゲームクリエイター", "エンジニア", "データサイエンティスト", "AI研究者"],
+    edu: ["保育士", "塾の 講師", "先生", "研究者", "大学教授", "宇宙飛行士"],
+    move: ["配達の 仕事", "引っ越し屋", "バスの 運転手", "電車の 運転士", "航空管制官", "パイロット"],
+  };
+  {
+    const h = t => { let x = 2166136261; for (const ch of t) { x ^= ch.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; } return x; };
+    const jit = (t, salt, w) => Math.round((((h(t + salt) % 1001) / 1000) * 2 - 1) * w * 1000) / 1000;
+    for (const [c, names] of Object.entries(JOBCAT)) for (const nm of names) {
+      const j = JOBS.find(x => x.n === nm); if (!j) throw new Error("職種に ない しごと：" + nm);
+      const C = CATS[c];
+      Object.assign(j, { c, up: Math.max(0.02, C.up + jit(nm, "u", 0.02)), down: Math.max(0.01, C.down + jit(nm, "d", 0.01)), pro: Math.max(0.05, C.pro + jit(nm, "p", 0.05)),
+                         rk: j.edu >= 4 ? 4 : j.edu >= 3 ? 3 : j.edu >= 1 ? 2 : 1 });     // rk：職種の 中の ランク（学歴の 段）
+    }
+    const lost = JOBS.filter(j => !j.c).map(j => j.n); if (lost.length) throw new Error("職種が きまって いない しごと：" + lost.join("・"));
+  }
   const FREETER = J("フリーター", 15, "🧺", 0, 0, "shop", { x: "アルバイト先で たよりに される", m: 5, sk: 1 });   // どこにも 決まらなかった とき
   const LADDER = {
     company: ["平社員", "課長", "部長", "支店長", "エリア課長", "エリア部長"],
@@ -545,7 +591,7 @@
     desc: "人生を 4つの 期で。①学生 ②社会人前期 ③社会人後期 ④老後。期が おわると セーブして つぎの 期へ つづけられる！（1期 45分くらい）",
     unit: "万円", LEN,
     EDU: ["中学卒", "高校卒", "専門学校卒", "大学卒", "大学院卒"],
-    JOBS, FREETER, LADDER, PUBLIC_LADDERS, HOME_EVENTS, RAISE: [0, 6, 8, 10, 12, 15], HOBBIES, HOUSES, LOAN: { x: 8, rate: 1.1, times: 8 }, HORSES,
+    JOBS, FREETER, CATS, LADDER, PUBLIC_LADDERS, HOME_EVENTS, RAISE: [0, 6, 8, 10, 12, 15], HOBBIES, HOUSES, LOAN: { x: 8, rate: 1.1, times: 8 }, HORSES,
     GOALS, GOAL_BONUS: [100, 60, 40, 20, 10, 5], FIN_BONUS: [30, 20, 10, 5, 0, 0], CARDS,
     PHASES, board, ARCHETYPES, SETUP_Q, SETUP_FOR, PRESET_BASE, ART, DECOR_THEMES, TIPS, SCENES: window.LIFE_SCENES, STOCKS, GAGS,
   };
