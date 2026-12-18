@@ -487,6 +487,10 @@ body.ovl .stampbar{position:fixed;left:8px;bottom:calc(66px + env(safe-area-inse
 body.ovl .stampbar button{background:rgba(255,255,255,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);width:36px;height:36px;font-size:18px;flex:none}
 body.ovl .lf-mini{top:calc(106px + env(safe-area-inset-top));opacity:.85}
 body.ovl .lf-zoom{bottom:calc(114px + env(safe-area-inset-bottom))}
+/* 全画面：色の 意味（？）も ズームボタンと 同じ 高さに（下の 帯に かくれない）・せまい 画面では 中を スクロール */
+body.ovl .lf-legend{bottom:calc(114px + env(safe-area-inset-bottom));z-index:31}
+.lf-legend{max-height:calc(100% - 24px);overflow:auto}
+body.ovl .lf-legend{max-height:calc(100% - 224px - env(safe-area-inset-bottom))}
 body.ovl .lf-zoom button{background:rgba(255,255,255,.6);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 body.ovl .lf-sheet{z-index:36}
 body.ovl .lf-sheet:not(.lf-final){padding-bottom:calc(10px + env(safe-area-inset-bottom))}
