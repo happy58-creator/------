@@ -313,4 +313,54 @@ function findSeed(want) {
   RV = 3;
   console.log("版5 公務員 OK");
 }
+
+// ---- 版 6：「ここで おわる」は みんなに きく ----
+{
+  RV = 6; PHASE = 1;
+  let s = st([mv("A", { k: "endask" })]);
+  eq(s.endAsk && s.endAsk.need, ["B", "C"], "B と C に きく");
+  assert(!s.over, "まだ おわらない");
+  s = st([mv("A", { k: "endask" }), mv("B", { k: "endvote", yes: true }), mv("C", { k: "endvote", yes: false })]);
+  assert(!s.over && !s.endAsk, "だれかが つづける → とりやめ");
+  s = st([mv("A", { k: "endask" }), mv("B", { k: "endvote", yes: true }), mv("C", { k: "endvote", yes: true })]);
+  assert(s.over && s.over.stopped, "ぜんいん おわる → おわり");
+  s = st([mv("A", { k: "endask" }), mv("A", { k: "endvote", yes: false })]);
+  assert(!s.endAsk && !s.over, "言いだした 人は とりけせる");
+  console.log("版6 おわる相談 OK");
+}
+// ---- 版 6：早押しは 同じか 年下の 年齢帯だけ・最下位の がんばれボーナス ----
+{
+  RV = 6; PHASE = 1;
+  const ages = { A: 8, B: 40, C: 11 };
+  const roomA = (moves, seed) => ({ ...room(moves, seed), players: players.map(n => ({ name: n, cpu: false, age: ages[n] })) });
+  let tested = 0, cheer = 0;
+  for (let seed = 1; seed < 40 && (tested < 1 || !cheer); seed++) {
+    const moves = [];
+    for (let k = 0; k < 900; k++) {
+      const s = R.lifeState(roomA(moves, seed));
+      if (s.over) break;
+      if (s.ev.some(e => /がんばれボーナス/.test(e.msg || ""))) cheer++;
+      if (s.pend && s.pend.gate && !s.pend.gate.open) { for (const q of s.pend.gate.need.filter(q => !s.pend.gate.ok.includes(q))) moves.push(mv(q, { k: "ready" })); continue; }
+      if (s.pend && s.pend.kind === "quiz" && s.pend.p === "A" && !tested) {
+        // 8さいの A の 問題：40さいの B は 早押し できない、11さいの C も できない（年上）
+        const t = [...moves, mv("B", { k: "qans", i: s.pend.ans }), mv("C", { k: "qans", i: s.pend.ans })];
+        const s2 = R.lifeState(roomA(t, seed));
+        eq((s2.pend.fast || []).length, 0, "年上は 早押し できない");
+        assert(s.pend.why !== undefined, "解説の 欄");
+        tested++;
+      }
+      if (s.pend && s.pend.kind === "quiz" && s.pend.p === "B" && tested === 1) {
+        const t = [...moves, mv("A", { k: "qans", i: s.pend.ans })];
+        eq(R.lifeState(roomA(t, seed)).pend.fast.length, 1, "年下は 早押し できる");
+        tested++;
+      }
+      if (s.pend && s.pend.kind === "nego") { moves.push(mv(s.pend.p, { k: "nego", a: "cancel" })); continue; }
+      if (s.pend) { const ok = s.pend.opts.map((o, i) => i).filter(i => !s.pend.opts[i].dis); moves.push(mv(s.pend.p, { k: "pick", i: ok[(k * 7) % ok.length] })); continue; }
+      moves.push(mv(s.turn, { k: "spin" }));
+    }
+  }
+  assert(tested >= 1, "クイズが 出なかった");
+  console.log("版6 早押し OK", tested, "がんばれボーナス", cheer ? "出た" : "出なかった");
+  RV = 3;
+}
 console.log("life rules OK");

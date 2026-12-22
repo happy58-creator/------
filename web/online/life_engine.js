@@ -208,6 +208,8 @@
     const V4 = +((room.opts || {}).rv) >= 4;
     // ルールの 版 5：スキルは フリー（どこでも 使える 土台）＋ 職種ごと。給料は 仕事の 中央値 ×（スキルで ±%）。職種ごとに 昇給・減給・出世の しやすさ。公務員は 仕事
     const V5 = +((room.opts || {}).rv) >= 5;
+    // ルールの 版 6：早押しは 止まった 人と 同じか 年下の 年齢帯だけ・最下位の 人は 給料日に がんばれボーナス
+    const V6 = +((room.opts || {}).rv) >= 6;
     const players = room.players.map(p => p.name), n = players.length, seed = room.seed || 1;
     const info = Object.fromEntries(room.players.map(p => [p.name, p]));
     const used = new Set(Object.values(room.chars || {}).map(Number));
@@ -258,6 +260,10 @@
     function hValue(me) { return me.house >= 0 && !HOUSES[me.house].rent ? Math.round(HOUSES[me.house].v * hMul() * (1 + 0.1 * (me.reno || 0)) * (me.co ? 0.5 : 1)) : 0; }
     const econAt = () => { const idx = Math.floor(spins / Math.max(1, n) / 3); if (!idx) return ECON[1]; const r = rnd(seed, idx, 77); return r < 0.33 ? ECON[0] : r < 0.66 ? ECON[1] : ECON[2]; };
     const usedQ = new Set();
+    // 版 6：早押しが できるのは、問題の 年齢帯と 同じか 年下の 人だけ（子どもの 問題を 大人が 先に とらない）
+    const TIERS = ["幼", "小", "中", "大"];
+    const tierOf = q => window.LIFE_QUIZ_TIER(P[q].cpu ? 10 : P[q].age);
+    const canFast = (q, pd) => !pd.tier || TIERS.indexOf(tierOf(q)) <= TIERS.indexOf(pd.tier);
     const quizFor = (p, mi) => {
       const age = P[p].cpu ? 10 : P[p].age;
       const qz = window.LIFE_QUIZ_MAKE(age, rng((seed + mi * 7919 + 555) >>> 0), usedQ);
@@ -585,7 +591,8 @@
           }
           else if (kind === "invest" && STOCKS.length) opts = [...STOCKS.map((t, s) => ({ l: `${t.e} ${t.n}`, sub: t.d, s })), { l: "💤 寝かせる", sub: "結果は ゴールまで おあずけ。長い 目で 見ると ふえやすい", nest: 1 }, { l: "しない" }];
           else if (kind === "invest") opts = [0, 30, 100].map(b => ({ l: b ? `${b}${U} 投資` : "しない", b, sub: b ? "1〜3：半分に / 4〜7：そのまま / 8〜9：1.5倍 / 10：2.5倍（平均で 少し 増える）" : "" }));
-          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, qkind: qz.kind, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })), gate: gateFor([p, ...others(p)]) }; say("勉強マス！ クイズに こたえてね"); return true; }
+          else if (kind === "quiz") { const qz = quizFor(p, mi); pend = { kind, p, node: node.id, q: qz.q, qkind: qz.kind, ans: qz.ans, reward: v, opts: qz.opts.map(l => ({ l })), gate: gateFor([p, ...others(p)]),
+                                                                      tier: qz.tier, why: qz.why || (window.LIFE_QUIZ_WHY || {})[qz.q] || "" }; say("勉強マス！ クイズに こたえてね"); return true; }
           pend = { kind, p, node: node.id, opts };
           say(node.x);
           return true;
@@ -621,6 +628,13 @@
             me.money -= pay; out.delta[p] -= pay; if (me.house < 0) out.home = (out.home || 0) + pay; else out.rent = (out.rent || 0) + pay;
           }
         }
+        if (V6 && n > 1 && BOARD[cur].t === "pay") {                  // がんばれボーナス：この 期の のびが 最下位で、1位と 30 いじょう はなれて いたら（はなれて いるほど 多く・40まで）
+          const g = q => score(q).total - base[q], mine = g(p), top = Math.max(...players.map(g));
+          if (players.every(q => q === p || g(q) > mine) && top - mine >= 30) {
+            const b = Math.min(40, Math.max(5, Math.round((top - mine) * 0.08)));
+            me.money += b; out.delta[p] = (out.delta[p] || 0) + b; out.cheer = (out.cheer || 0) + b;
+          }
+        }
         // 昇格マスは 通りすぎても 35% で 昇格（会社員・公務員）。版 3：スキルが 高いほど 上がりやすい（20%＋スキル×3%・60%まで）
         if ((BOARD[cur].t === "promote" || BOARD[cur].t === "mgr") && left > 0 && me.job && !me.free && titleOf(me) && (me.rank || 0) < ladderOf(me).length - 1 && rnd(seed, mi, 70 + cur) < (V5 ? Math.min(0.85, (me.job.pro || 0.3) + effSk(me) * 0.015) : NEW ? Math.min(0.6, 0.2 + me.skill * 0.03) : 0.35)) {
           me.rank++; const up = V5 ? Math.max(2, Math.round(me.sal * (me.job.up || 0.08))) : RAISE[me.rank]; me.sal += up; out.promo = (out.promo ? out.promo + "・" : "") + `${ladderOf(me)[me.rank]}に 昇格（+${up}${U}）`;
@@ -631,9 +645,10 @@
       return { at: cur, remain: left };
     }
     // のこりを すすむ 前に「通った」きろくを 0に（メッセージが 2回 出ないように）
-    const fresh = out => Object.assign(out, { schPaid: 0, paid: 0, repaid: 0, rent: 0, home: 0, repf: 0, studied: 0, promo: "", played: 0 });
+    const fresh = out => Object.assign(out, { schPaid: 0, paid: 0, repaid: 0, rent: 0, home: 0, repf: 0, studied: 0, promo: "", played: 0, cheer: 0 });
     function arrive(p, res, mi, out) {
       const me = P[p], node = BOARD[res.at];
+      if (out.cheer) out.msg = (out.msg ? out.msg + "／" : "") + `📣 がんばれボーナス +${out.cheer}${U}（この 期の 最下位）`;
       if (out.paid) out.msg = (out.msg ? out.msg + "／" : "") + `給料日 +${out.paid}${U}` + (out.repaid ? `（ローン −${out.repaid}${U}）` : "") + (out.schPaid ? `（奨学金 −${out.schPaid}${U}）` : "") + (out.rent ? `（家賃 −${out.rent}${U}）` : "") + (out.home ? `（実家に お金を 入れる −${out.home}${U}）` : "") + (out.repf ? `（友だちに 返す −${out.repf}${U}）` : "");
       if (out.studied && BOARD[res.at].t !== "study") out.msg = (out.msg ? out.msg + "／" : "") + `勉強マスを 通って 学問+${out.studied}`;
       if (out.promo) out.msg = (out.msg ? out.msg + "／" : "") + `通りがけに ${out.promo}！`;
@@ -894,7 +909,7 @@
         }
       } else if (k === "quiz") {
         if (i === pend.ans) { add(p, pend.reward); me.study++; out.msg = `せいかい！ +${pend.reward}${U}・学問+1`; out.ok = true; }
-        else { out.msg = `ざんねん… 答えは「${pend.opts[pend.ans].l}」`; out.ok = false; }
+        else { out.msg = `ざんねん… 答えは「${pend.opts[pend.ans].l}」` + (pend.why ? `（${pend.why}）` : ""); out.ok = false; }
         out.pub = out.ok ? `クイズに せいかい！ +${pend.reward}${U}` : "クイズは ざんねん…";
         out.q = pend.q;
         const fw = (pend.fast || []).find(x => x.ok);
@@ -1249,11 +1264,32 @@
       if (node.l === "大学院受験") return " → 就職活動へ";
       return "（また チャンスが あるよ）";
     };
-    let stopped = null;
+    let stopped = null, endAsk = null;
     room.moves.forEach((m, mi) => {
       const d = m.d || {};
       if (stopped) return;
       if (d.k === "finish") { stopped = m.by; pend = null; ev.push({ n: ++evN, mi, by: m.by, k: "finish", delta: {}, msg: "ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] }); return; }
+      // 「ここで おわる」は みんなに きく：だれかが「つづける」→ とりやめ、人（ロボ いがい）が ぜんいん「おわる」→ おわり
+      if (d.k === "endask") {
+        if (!P[m.by] || endAsk) return;
+        const need = players.filter(q => q !== m.by && !P[q].cpu);
+        if (!need.length) { stopped = m.by; pend = null; ev.push({ n: ++evN, mi, by: m.by, k: "finish", delta: {}, msg: "ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] }); return; }
+        endAsk = { by: m.by, need, ok: [] };
+        ev.push({ n: ++evN, mi, by: m.by, k: "endask", quiet: 1, delta: {}, msg: "", path: [] });
+        return;
+      }
+      if (d.k === "endvote") {
+        if (!endAsk) return;
+        if (m.by === endAsk.by && !d.yes) { endAsk = null; ev.push({ n: ++evN, mi, by: m.by, k: "endno", quiet: 1, delta: {}, msg: "", path: [] }); return; }   // 言いだした 人が とりけし
+        if (!endAsk.need.includes(m.by) || endAsk.ok.includes(m.by)) return;
+        if (!d.yes) { ev.push({ n: ++evN, mi, by: m.by, k: "endno", delta: {}, msg: `${m.by} さんは まだ つづけたい みたい。ゲームを つづけるよ`, path: [] }); endAsk = null; return; }
+        endAsk = { ...endAsk, ok: [...endAsk.ok, m.by] };
+        if (endAsk.need.every(q => endAsk.ok.includes(q))) {
+          stopped = endAsk.by; pend = null; endAsk = null;
+          ev.push({ n: ++evN, mi, by: m.by, k: "finish", delta: {}, msg: "みんなで きめて、ここで ゲームを おわりに した（いまの 状態で 順位を つける）", path: [] });
+        } else ev.push({ n: ++evN, mi, by: m.by, k: "endvote", quiet: 1, delta: {}, msg: "", path: [] });
+        return;
+      }
       if (d.k === "ready") {               // みんなで 読む 合図：「読んだ！」（force：まだの 人を またずに はじめる）
         const g = pend && pend.gate;
         if (g && !g.open && P[m.by] && (g.need.includes(m.by) || m.by === pend.p)) {
@@ -1289,7 +1325,8 @@
         return;
       }
       if (d.k === "qans") {              // クイズの 早押し：番の 人いがいも 1回だけ こたえられる（サーバーに とどいた 順）
-        if (pend && pend.kind === "quiz" && m.by !== pend.p && P[m.by] && !(pend.fast || []).some(x => x.q === m.by) && +d.i >= 0 && +d.i < pend.opts.length) {
+        if (pend && pend.kind === "quiz" && m.by !== pend.p && P[m.by] && !(pend.fast || []).some(x => x.q === m.by) && +d.i >= 0 && +d.i < pend.opts.length
+            && (!V6 || canFast(m.by, pend))) {
           pend = { ...pend, fast: [...(pend.fast || []), { q: m.by, i: +d.i, ok: +d.i === pend.ans }] };
           ev.push({ n: ++evN, mi, by: m.by, k: "qans", quiet: 1, delta: {}, msg: "", path: [] });
         }
@@ -1364,7 +1401,7 @@
     if (stopped) turn = null;
     for (const p of players) { const x = P[p]; x.hval = hValue(x); x.bidCap = aucCap(x);
       x.skE = effSk(x); x.skTop = topSk(x); x.skCat = V5 ? curC(x) : ""; x.skTopCat = V5 ? topC(x) : ""; }        // 画面用：つかう スキル（版 5 は フリー＋職種）
-    return { phase: ph, players, P, turn, pend, ev, over, order, base, econ: econAt(), score: Object.fromEntries(players.map(p => [p, score(p)])) };
+    return { phase: ph, players, P, turn, pend, ev, over, order, base, endAsk, econ: econAt(), score: Object.fromEntries(players.map(p => [p, score(p)])) };
   }
 
   // ---------------------------------------------------------------- 画面
@@ -1749,7 +1786,7 @@
           const from = disp[p] ?? 0, P = L.value.along(from, id);
           hop[p] = (hop[p] || 0) + 1; camera(id); sfx("hop");
           const lens = [0]; for (let i = 1; i < P.length; i++) lens.push(lens[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
-          const tot = lens[lens.length - 1] || 1, T = 300, t0 = performance.now();
+          const tot = lens[lens.length - 1] || 1, T = 300 * SPD(), t0 = performance.now();
           return new Promise(res => {
             const step = now => {
               const u = Math.min(1, (now - t0) / T), d = tot * (u < .5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u));
@@ -1777,7 +1814,49 @@
         Vue.onUnmounted(() => introT.forEach(clearTimeout));
         const TITLE = [..."みらいすごろく"];
         // 途中で おわる（いまの 状態で 順位）
-        const finishNow = () => props.act("move", { ply: props.room.moves.length, d: { k: "finish" }, save: true }, "ここで ゲームを おわって、いまの 状態で 順位を 出しますか？（みんなの ゲームが おわります）");
+        // 「ここで おわる」：版 6 から（前から つづく 回も）みんなに きいてから。人が 自分だけなら すぐ おわる
+        const humansBut = me => props.room.players.filter(x => !x.cpu && x.name !== me && st.value.P[x.name]).length;
+        const finishNow = () => props.act("move", { ply: props.room.moves.length, d: { k: "endask" }, save: true },
+          humansBut(props.me) ? "ここで ゲームを おわりに しようと みんなに ききますか？（ぜんいんが「おわる」を えらぶと、いまの 状態で 順位を 出します）"
+                              : "ここで ゲームを おわって、いまの 状態で 順位を 出しますか？");
+        const endAsk = computed(() => st.value.endAsk || null);
+        const endMine = computed(() => !!endAsk.value && endAsk.value.need.includes(props.me) && !endAsk.value.ok.includes(props.me));
+        const endVote = yes => props.act("move", { ply: props.room.moves.length, d: { k: "endvote", yes }, save: !!yes });
+        // ---- 演出の 速さ（この 端末で おぼえる）：ふつう／はやい
+        const speed = ref((() => { try { return localStorage.getItem("lf_speed") === "fast" ? "fast" : "normal"; } catch (e) { return "normal"; } })());
+        const SPD = () => speed.value === "fast" ? 0.5 : 1;
+        const toggleSpeed = () => { speed.value = speed.value === "fast" ? "normal" : "fast"; try { localStorage.setItem("lf_speed", speed.value); } catch (e) {} };
+        // ---- のこりマスと いまの 順位（いつも 見える ように）
+        const DIST = (() => { const d = BOARD.map(() => Infinity); for (let i = BOARD.length - 1; i >= 0; i--) d[i] = BOARD[i].next.length ? 1 + Math.min(...BOARD[i].next.map(x => d[x])) : 0; return d; })();
+        const leftOf = p => {
+          const me = st.value.P[p]; if (!me || me.done) return 0;
+          let cur = me.pos, k = 0;
+          while (BOARD[cur] && BOARD[cur].next.length && k < 999) {
+            const nd = BOARD[cur], b = me.branch ? me.branch[cur] : undefined;
+            cur = nd.next.length > 1 && b !== undefined ? nd.next[b] : nd.next.reduce((a, x) => DIST[x] < DIST[a] ? x : a, nd.next[0]);
+            k++;
+          }
+          return k;
+        };
+        const rankOf = computed(() => {
+          const s = st.value, g = q => s.score[q].total - (s.base[q] ?? 0);
+          const order = [...s.players].sort((a, b) => g(b) - g(a));
+          return Object.fromEntries(s.players.map(q => [q, 1 + order.findIndex(x => g(x) === g(q))]));
+        });
+        // ---- 放置：画面を ひらいた まま 90秒 手が すすまない 人の 番は、ほかの 人が ロボに 1手 まかせられる
+        const nowT = ref(Date.now());
+        const nowTimer = setInterval(() => { nowT.value = Date.now(); }, 5000);
+        Vue.onUnmounted(() => clearInterval(nowTimer));
+        const skew = computed(() => props.room.now ? props.room.now * 1000 - Date.now() : 0);     // サーバーの 時計との ずれ
+        const lastMoveT = computed(() => { const m = props.room.moves; return (m.length ? m[m.length - 1].t : props.room.started || 0) * 1000; });
+        const idleWho = computed(() => {
+          const s = st.value; if (s.over || busy.value || watching.value) return "";
+          const who = s.pend && s.pend.kind !== "nego" ? s.pend.p : s.turn;
+          if (!who || who === props.me) return "";
+          const pl = props.room.players.find(x => x.name === who) || {};
+          if (pl.cpu || pl.sub) return "";
+          return lastMoveT.value && nowT.value + skew.value - lastMoveT.value > 95000 ? who : "";
+        });
         const busy = ref(false), pop = ref(null), wheel = reactive({ show: false, deg: 0, val: 0, trans: false, who: "", out: false });
         let seen = -1, queue = [], running = false, catchUp = null;
         const vsMoves = ref(null);
@@ -1795,7 +1874,7 @@
           const pl = props.room.players.find(x => x.name === e.by);
           if ((st.value.P[e.by] && st.value.P[e.by].cpu) || (pl && pl.sub)) setTimeout(() => { if (popDone === res) closePop(false); }, 2200);   // ロボ・代打の カードは 少し して 自動で とじる
         });
-        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        const sleep = ms => new Promise(r => setTimeout(r, ms * SPD()));
         const sfx = (k, ...a) => { if (window.SFX) window.SFX.play(k, ...a); };
         const sfxOn = ref(window.SFX ? window.SFX.on : false);
         const toggleSfx = () => { if (window.SFX) sfxOn.value = window.SFX.toggle(); };
@@ -2061,9 +2140,15 @@
             }
             return;
           }
+          // 「ここで おわる」の 相談：代打の 人は「おわる」で OK（はなれて いる ので）
+          if (s0.endAsk) for (const q of s0.endAsk.need) {
+            if (s0.endAsk.ok.includes(q) || !botLike(q)) continue;
+            const key = "ev|" + props.room.moves.length + "|" + q; if (botSent[key]) continue; botSent[key] = 1;
+            setTimeout(() => props.act("move", { ply: props.room.moves.length, as: q, d: { k: "endvote", yes: true } }), 1000);
+          }
           // クイズの 早押し：ロボ・代打も 1回 こたえる（6わり せいかい）
           if (pd && pd.kind === "quiz") for (const q of s0.players) {
-            if (q === pd.p || !botLike(q) || (pd.fast || []).some(x => x.q === q)) continue;
+            if (q === pd.p || !botLike(q) || (pd.fast || []).some(x => x.q === q) || !fastOk(q, pd)) continue;
             const key = "qa|" + pd.node + "|" + q + "|" + props.room.moves.length; if (botSent[key]) continue; botSent[key] = 1;
             const i = Math.random() < 0.6 ? pd.ans : (pd.ans + 1 + Math.floor(Math.random() * (pd.opts.length - 1))) % pd.opts.length;
             setTimeout(() => { if (st.value.pend && st.value.pend.kind === "quiz") props.act("move", { ply: props.room.moves.length, as: q, d: { k: "qans", i } }); }, 2500 + Math.random() * 4000);
@@ -2100,7 +2185,7 @@
         }, 700);
         Vue.onUnmounted(() => clearInterval(botTimer));
         const negoSeen = {};
-        const { isCpu } = useCpu(props, st, (s, who) => {
+        const decideCpu = (s, who) => {
           if (busy.value) return null;
           const me = s.P[who], pd = s.pend;
           const save = roundSave(props.room, s.players.length * 2);
@@ -2153,7 +2238,25 @@
             case "joint": { i = pd.opts.length - 1; if (R < 0.7) { let b = -1; pd.opts.forEach((o, k) => { if (o.who && (s.P[o.who].skTop ?? s.P[o.who].skill) > b) { b = s.P[o.who].skTop ?? s.P[o.who].skill; i = k; } }); } break; }
           }
           return { d: { k: "pick", i }, save };
-        }, [1600, 2400]);
+        };
+        const { isCpu } = useCpu(props, st, decideCpu, [1600, 2400]);
+        // 放置の 人の 番を ロボが 1手 だけ 代わりに（サーバーは 90秒 うごきが ない ときだけ 受けつける）
+        const robotOnce = () => {
+          const who = idleWho.value; if (!who) return;
+          const s = st.value;
+          let m = null;
+          if (s.pend && s.pend.gate && !s.pend.gate.open) m = { d: { k: "ready", force: true } };
+          else if (s.turn === who || (s.pend && s.pend.p === who)) { try { m = decideCpu({ ...s, turn: who }, who); } catch (e) { console.error(e); } }
+          if (!m) return;
+          props.act("move", { ply: props.room.moves.length, as: who, idle: true, ...m }, `${who} さんの 代わりに ロボが 1回 すすめますか？`);
+        };
+        // 版 6：早押しは 問題の 年齢帯と 同じか 年下の 人だけ
+        const TIERS6 = ["幼", "小", "中", "大"];
+        const fastOk = (q, pd) => {
+          if (!(+((props.room.opts || {}).rv) >= 6) || !pd || !pd.tier) return true;
+          const P0 = st.value.P[q]; if (!P0) return false;
+          return TIERS6.indexOf(window.LIFE_QUIZ_TIER(P0.cpu ? 10 : P0.age)) <= TIERS6.indexOf(pd.tier);
+        };
 
         // ---- 合図（すぐ 消えて よい もの。サーバーの room.live に 入る）----
         const live = computed(() => props.room.live || {});
@@ -2249,7 +2352,7 @@
         const gateGo = force => props.act("move", { ply: props.room.moves.length, d: { k: "ready", ...(force ? { force: 1 } : {}) } });
         const qFast = computed(() => { const pd = st.value.pend; return pd && pd.kind === "quiz" && !(pd.gate && !pd.gate.open) ? pd : null; });
         const myQ = computed(() => qFast.value && (qFast.value.fast || []).find(x => x.q === props.me));
-        const qAns = i => { if (!qFast.value || myQ.value || watching.value || qFast.value.p === props.me) return; props.act("move", { ply: props.room.moves.length, d: { k: "qans", i } }); };
+        const qAns = i => { if (!qFast.value || myQ.value || watching.value || qFast.value.p === props.me || !fastOk(props.me, qFast.value)) return; props.act("move", { ply: props.room.moves.length, d: { k: "qans", i } }); };
 
         // ---- 表示 ----
         const chrSvg = id => CH.svg(id);
@@ -2329,7 +2432,7 @@
         const coachNext = () => { if (coach.value < COACH.length - 1) coach.value++; else coachEnd(); };
         watch(coach, v => { document.querySelectorAll(".lf-coachhi").forEach(e => e.classList.remove("lf-coachhi")); if (v >= 0) nextTick(() => document.querySelectorAll(COACH[v].sel).forEach(e => e.classList.add("lf-coachhi"))); });
         const msgLines = m => String(m || "").split("／").map(x => x.trim()).filter(Boolean);
-        return { COACH, coach, coachEnd, coachNext, review, thinkTxt, skillBars, logOpen, logRows, msgLines, openGuide, V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
+        return { endAsk, endMine, endVote, speed, toggleSpeed, SPD, leftOf, rankOf, idleWho, robotOnce, fastOk, COACH, coach, coachEnd, coachNext, review, thinkTxt, skillBars, logOpen, logRows, msgLines, openGuide, V4R, V5R, skillLine, bidCapOf, behind, holdSpin, gate, gateInfo, gateCanGo, gateForce, gateGo, live, watching, thinkOf, lookOf, canCheer, cheer, hearts, digest, cere, cereSkip, auc, aucNext, bid, qFast, myQ, qAns, needsSet, replyYes, toggleSel, ngc, guarCalc, pInfoA, pInfoB, partnerInfo, RATES, ng, rp, negoSel, loanCalc, negoTitle, negoGo, myReply, amtChoices, sendReply, ARCHETYPES, PHASES, nextPhase, PH, PHN, saved, WHEEL_ICON, intro, introOut, skipIntro, TITLE, titleOf, TIPS, seenTips, tipOpen, tipList, kidText, finishNow, stageName, st: vs, closePop, map, vert, L, zoom, setZoom, fitAll, onTouchStart, onTouchMove, onTouchEnd, onWheel, camera,
                  disp, mood, hop, busy, pop, wheel, ready, armed, hideWheel, hideSheet, myTurn, pendMine, spin, pick, isCpu, reach,
                  chrSvg, colorOf, pieceStyle, sqStyle, fly, dust, sceneSvg, say, anim, skipAnim, HORSES, sfxOn, toggleSfx, bgmOn, toggleBgm, myTurnBig, jobText, turnText, detail, legend, mini, miniJump, fmt,
                  BOARD, CAT, LEGEND, goalIcon, GOALS, HOBBIES, HOUSES, EDU, artSvg, SQ, IH };
@@ -2340,7 +2443,7 @@
         <div class="lf-ps">
           <button v-for="p in st.players" :key="p" class="lf-p" :class="{ turn: st.turn === p && !st.over, me: p === me, done: st.P[p].done }" :style="{ borderColor: st.turn === p ? colorOf(p) : '' }" @click="detail = detail === p ? '' : p">
             <span class="lf-av" v-html="chrSvg(st.P[p].chr)"></span>
-            <span class="lf-pi"><b>{{ p === me ? 'あなた' : p }}<em v-if="(room.players.find(x => x.name === p) || {}).sub" class="lf-sub">🤖代打</em><em v-else-if="(room.players.find(x => x.name === p) || {}).away" class="lf-sub">📶</em></b><small v-if="titleOf(st.P[p])" class="lf-title">{{ titleOf(st.P[p]) }}</small><span class="lf-money" :class="{ neg: st.P[p].money < 0 }">{{ fmt(st.P[p].money) }}</span><small>😊{{ st.score[p].happy }} <span class="lf-fame">🌟{{ st.P[p].fame }}</span></small></span>
+            <span class="lf-pi"><b>{{ p === me ? 'あなた' : p }}<em v-if="(room.players.find(x => x.name === p) || {}).sub" class="lf-sub">🤖代打</em><em v-else-if="(room.players.find(x => x.name === p) || {}).away" class="lf-sub">📶</em></b><small v-if="titleOf(st.P[p])" class="lf-title">{{ titleOf(st.P[p]) }}</small><span class="lf-money" :class="{ neg: st.P[p].money < 0 }">{{ fmt(st.P[p].money) }}</span><small>😊{{ st.score[p].happy }} <span class="lf-fame">🌟{{ st.P[p].fame }}</span></small><small v-if="!st.over" class="lf-left">{{ st.P[p].done ? '🏁ゴール' : '🏁あと' + leftOf(p) }}・{{ rankOf[p] }}位</small></span>
           </button>
         </div>
         <div v-if="detail && st.P[detail]" class="lf-detail" @click="detail = ''">
@@ -2566,9 +2669,9 @@
           <div v-else-if="!busy && ng && ng.what !== 'auction'" class="lf-negwait">{{ ng.p === me ? '' : (rp(me) ? '✅ へんじ した。' : '') + ng.p + ' さんが 友だちに 相談中…' }}</div>
           <div v-if="!busy && !pop && !gate && st.pend && st.pend.kind !== 'nego' && !(pendMine && hideSheet)" class="lf-sheet">
             <template v-if="st.pend.kind === 'quiz' && st.pend.p !== me">
-              <div class="lf-ask">⚡ 早押し！ {{ st.pend.p }} さんの クイズ<small>{{ watching ? '見て いるよ' : myQ ? '✅ こたえた！ 結果は ' + st.pend.p + ' さんが こたえたら わかるよ' : 'いちばんに せいかいすると ボーナス（こたえられるのは 1回だけ）' }}</small></div>
+              <div class="lf-ask">⚡ 早押し！ {{ st.pend.p }} さんの クイズ<small>{{ watching ? '見て いるよ' : !fastOk(me, st.pend) ? 'この クイズは ' + st.pend.p + ' さんの 年れいむけ。早押しは 同じか 年下の 人だけ（いっしょに 考えてね）' : myQ ? '✅ こたえた！ 結果は ' + st.pend.p + ' さんが こたえたら わかるよ' : 'いちばんに せいかいすると ボーナス（こたえられるのは 1回だけ）' }}</small></div>
               <div class="lf-q2">Q. {{ st.pend.q }}</div>
-              <div class="lf-cards"><button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ mine: myQ && myQ.i === i }" :disabled="watching || !!myQ" @click="qAns(i)"><b>{{ o.l }}</b></button></div>
+              <div class="lf-cards"><button v-for="(o, i) in st.pend.opts" :key="i" class="lf-card" :class="{ mine: myQ && myQ.i === i }" :disabled="watching || !!myQ || !fastOk(me, st.pend)" @click="qAns(i)"><b>{{ o.l }}</b></button></div>
             </template>
             <template v-else>
               <div class="lf-ask">{{ st.pend.ask ? st.pend.ask : st.pend.kind === 'quiz' ? '📝 ' + st.pend.q : st.pend.kind === 'chance' ? '🃏 ' + st.pend.q : st.pend.failedL ? '💧 ' + st.pend.failedL.join('・') + ' は 不合格… ほかの 進路を えらぼう' : BOARD[st.pend.node].x }}<small v-if="st.pend.kind === 'fork' && st.pend.remain">えらんだら のこり {{ st.pend.remain }}マス すすむ</small><small v-if="!pendMine">{{ st.pend.p }} さんが えらんでいます</small><small v-if="st.pend.kind === 'quiz' && (st.pend.fast || []).length" class="lf-fast">⚡ {{ st.pend.fast.map(x => x.q).join('・') }} さんが もう こたえた！</small></div>
@@ -2593,7 +2696,7 @@
               <div class="lf-wwho"><span class="lf-av" v-html="chrSvg(st.P[ready ? me : wheel.who] ? st.P[ready ? me : wheel.who].chr : 0)"></span>{{ ready || wheel.who === me ? 'あなたの ルーレット！' : wheel.who + ' さんの ルーレット' }}</div>
               <div class="lf-wheel" :class="{ tap: ready }">
                 <div class="lf-ptr">▼</div>
-                <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform 1.9s cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg" @click="(ready || armed) && spin()">
+                <svg viewBox="-100 -100 200 200" :style="{ transform: 'rotate(' + wheel.deg + 'deg)', transition: wheel.trans ? 'transform ' + (1.9 * SPD()) + 's cubic-bezier(.12,.8,.18,1)' : 'none' }" class="lf-wsvg" @click="(ready || armed) && spin()">
                   <circle r="99" fill="#fff"/>
                   <g v-for="k in 6" :key="k"><path :d="'M0 0 L' + (95 * Math.sin((k - 1) * Math.PI / 3)) + ' ' + (-95 * Math.cos((k - 1) * Math.PI / 3)) + ' A95 95 0 0 1 ' + (95 * Math.sin(k * Math.PI / 3)) + ' ' + (-95 * Math.cos(k * Math.PI / 3)) + ' Z'" :fill="['#ff8a65','#ffd54f','#81c784','#64b5f6','#ba68c8','#f06292'][k - 1]" stroke="#fff" stroke-width="2"/>
                     <text :x="64 * Math.sin((k - 0.5) * Math.PI / 3)" :y="-64 * Math.cos((k - 0.5) * Math.PI / 3) + 10" text-anchor="middle">{{ k }}</text></g>
@@ -2682,6 +2785,14 @@
         </div>
 
         <!-- 下の 操作バー -->
+        <!-- 「ここで おわる」の 相談 -->
+        <div v-if="endMine && !st.over" class="lf-endask">
+          <b>⏹ {{ endAsk.by }} さんが「ここで おわりに したい」って</b>
+          <small>みんなが「おわる」を えらぶと、いまの 状態で 順位を 出すよ</small>
+          <div class="row"><button class="btn" @click="endVote(false)">まだ つづける</button><button class="btn pri" @click="endVote(true)">おわる</button></div>
+        </div>
+        <div v-else-if="endAsk && endAsk.by === me && !st.over" class="lf-endwait">⏹ みんなの へんじを まって いるよ（{{ endAsk.ok.length }} / {{ endAsk.need.length }}人）<button class="btn sm" @click="endVote(false)">とりけす</button></div>
+        <div v-if="idleWho && !endMine" class="lf-idle">⏳ {{ idleWho }} さんの 番が しばらく 止まって いるよ <button class="btn sm" @click="robotOnce">🤖 ロボに 1回 まかせる</button></div>
         <div class="lf-bar">
           <span class="lf-stagechip">{{ '①②③④'[PH - 1] }} {{ stageName }}</span><span class="lf-econ" :class="st.econ.k"><span v-html="IH(st.econ.e)"></span><span class="lf-econ-n"> {{ st.econ.n }}</span></span>
           <b class="lf-turn">{{ turnText }}</b>
@@ -2689,6 +2800,7 @@
           <button class="lf-iconbtn" title="まめちしき" @click="tipList = true" v-html="IH('📖')"></button>
           <button class="lf-iconbtn" :class="{ off: !bgmOn }" :title="bgmOn ? 'BGMを けす' : 'BGMを ながす'" @click="toggleBgm" v-html="IH('🎵')"></button>
           <button class="lf-iconbtn" :title="sfxOn ? '効果音を けす' : '効果音を ならす'" @click="toggleSfx" v-html="IH(sfxOn ? '🔊' : '🔇')"></button>
+          <button class="lf-iconbtn lf-speed" :class="{ on: speed === 'fast' }" :title="speed === 'fast' ? '演出：はやい（押すと ふつう）' : '演出：ふつう（押すと はやい）'" @click="toggleSpeed">{{ speed === 'fast' ? '⏩' : '▶' }}</button>
           <button v-if="canCheer" class="lf-iconbtn lf-cheer" title="応援する" @click="cheer" v-html="IH('📣')"></button>
           <button v-if="!st.over && !watching" class="lf-iconbtn" title="ここで おわる" @click="finishNow" v-html="IH('⏹')"></button>
           <span v-if="!busy && !st.over && myTurn && !st.pend && holdSpin" class="lf-hold">👀 {{ behind.join('・') }} さんの 画面を まって います…</span>

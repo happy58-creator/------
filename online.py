@@ -45,13 +45,15 @@ CPU_NAMES = ["🤖ロボA", "🤖ロボB", "🤖ロボC", "🤖ロボD", "🤖�
 MATTA_SEC, MATTA_MAX = 15, 2  # 待った：1回 最長15秒、1回 引かれる あいだに 2回まで
 TAB, COLS = "オンライン対戦の部屋", ["部屋", "ゲーム", "状態", "データ", "日時"]
 KEEP_SEC = 2 * 86400          # 2日 動きが ない 部屋は 消す
+IDLE_SEC = 90                 # 画面を ひらいた まま これより 長く 手が すすまない ときは、ほかの 人が「ロボに まかせる」を 押せる
 TAKEOVER_SEC = 15             # これより 長く 見に こない 人の 番は、ロボが 代わりに 指して よい（画面は 30秒 待ってから）
-RULES_V = 5          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
+RULES_V = 6          # ゲームの ルールの 版。2：みんなで 読む 合図（早押し・相談は みんなが「読んだ！」を 押してから）。
                      # 3：学問＝入れるか・スキル＝給料と 出世（部活で 身につく）・名声＝声が かかる・幸福度＝遊びと 旅行・趣味の 数・誕生日会
                      # 4：独立の 道の 共同経営は 通っても 発動（契約で スキル+2）・家の オークションは 中止・落札できなくても ほかの 手で 買える／入札は 家を 売った 分と 銀行ローンまで
                      # 5：スキルは フリー＋職種（10種類）・給料は 仕事の 中央値×スキルで ±%・職種ごとに 昇給／減給／出世の しやすさ・公務員は 試験で 仕事に・引きぬきは いちばん 高い 職種の 同じか 1つ 上の ランク
+                     # 6：早押しは 止まった 人と 同じか 年下の 年齢帯だけ・最下位の 人は 給料日に「がんばれボーナス」
                      # はじまる ときに opts.rv に 入れる（前から つづいて いる 回は 前の ルールの まま）
-FREE_MOVES = ("reply", "bid", "qans", "ready")    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
+FREE_MOVES = ("reply", "bid", "qans", "ready", "endask", "endvote")   # endask・endvote：「ここで おわる」の 相談（だれの 番でも）    # 順番（ply）に 関係ない 手：相談の へんじ・オークションの 入札・クイズの 早押し
 LIVE_KEYS = {"think": str, "look": int, "spin": int, "cheer": int, "seen": int}   # すぐ 消えて よい 合図（考え中・見ている カード・ルーレット・応援・見おわった できごとの 数）
 ONLINE_SEC = 20               # これより 新しく 見に きていれば「いる」
 # ロビーの 一覧（部屋・招待・だれが いるか）が 変わる 操作。ほかの 操作（手・スタンプなど）は その 部屋の 中だけ
@@ -515,8 +517,10 @@ def act(me, a):
                 return rid, f"{frm} さんが 待った中です"
             who = a.get("as") if a.get("as") in (room.get("cpus") or []) else me
             proxy = False
+            last_t = moves[-1].get("t", 0) if moves else (room.get("started") or now)
             if a.get("as") and who == me and a["as"] != me and a["as"] in _humans(room) and GAMES[room["game"]].get("cpu") \
-                    and now - s["seen"].get(a["as"], 0) > TAKEOVER_SEC:
+                    and (now - s["seen"].get(a["as"], 0) > TAKEOVER_SEC
+                         or (a.get("idle") and now - last_t > IDLE_SEC)):  # 画面を ひらいた まま 長く うごかない 人の 番も（みんなが 待ちぼうけに ならない）
                 who, proxy = a["as"], True          # はなれた 人の 番を ロボが 代わりに（代打）
             if GAMES[room["game"]]["turns"] == "alternate":
                 turn = [m for m in moves if m.get("k") != "x"]

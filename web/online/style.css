@@ -806,3 +806,12 @@ html.kz-inroom .kz-back{display:none!important}
 .lf-coach .btns{display:flex;justify-content:center;gap:10px;align-items:center}
 .lf-coachhi{z-index:46!important;box-shadow:0 0 0 4px #ffd23f,0 0 18px 6px rgba(255,210,63,.8)!important;animation:coach-pulse 1s ease-in-out infinite alternate}
 @keyframes coach-pulse{from{transform:scale(1)}to{transform:scale(1.08)}}
+/* みらいすごろく：のこりマス・順位、「ここで おわる」の 相談、放置の 人、演出の 速さ */
+.lf-pi .lf-left{display:block;font-size:11.5px;font-weight:800;color:#5a6b8c;white-space:nowrap}
+.lf-endask{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:80;width:min(92vw,420px);background:#fff;border:2.5px solid #ff7a59;border-radius:16px;padding:12px 14px;box-shadow:0 10px 30px #0003;display:flex;flex-direction:column;gap:6px}
+.lf-endask b{font-size:15px}.lf-endask small{color:#666;font-size:12.5px}
+.lf-endask .row{display:flex;gap:8px;justify-content:flex-end}.lf-endask .btn{min-height:44px}
+.lf-endwait,.lf-idle{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#fff7e8;border:1.5px solid #f2c26b;border-radius:12px;padding:6px 10px;font-size:13px;font-weight:700;margin-bottom:6px}
+.lf-idle{background:#eef4ff;border-color:#9bb8ef}
+.lf-endwait .btn,.lf-idle .btn{padding:6px 12px;min-height:36px}
+.lf-speed{font-size:15px;font-weight:900}.lf-speed.on{background:#ffe7a8}
