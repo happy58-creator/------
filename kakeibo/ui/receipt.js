@@ -94,11 +94,13 @@ function fromResult(list) {
     const items = r.items.map(it => {
       const key = normKey(it.raw || it.name), m = memo[key];
       let name = it.name || it.raw, cat = exp.includes(it.category) ? it.category : fallback, mem = false;
+      const catGuess = !exp.includes(it.category), taxGuess = it.tax === "" || it.tax == null || !TAXES.includes(+it.tax);      // 読めずに 決めた（食費・8%）→ 要確認
       if (m) { if (m["品名"]) name = m["品名"]; if (exp.includes(m["カテゴリ"])) cat = m["カテゴリ"]; mem = true; }
-      return { k: uid(), key, raw: it.raw || "", name, price: String(it.price), disc: int(it.disc) || 0, qty: String(it.qty || 1), tax: TAXES.includes(+it.tax) ? +it.tax : 8, cat, unsure: !!it.unsure && !mem, mem, oname: name, ocat: cat, rec: false };
+      return { k: uid(), key, raw: it.raw || "", name, price: String(it.price), disc: int(it.disc) || 0, qty: String(it.qty || 1), tax: taxGuess ? 8 : +it.tax, cat,
+               unsure: (!!it.unsure || (catGuess && !mem) || taxGuess) && !(mem && !taxGuess), guess: [catGuess && !mem ? "カテゴリ" : "", taxGuess ? "税率" : ""].filter(Boolean).join("・"), mem, oname: name, ocat: cat, rec: false };
     });
     const pay = r.payment === "クレカ" ? CARD : r.payment === "現金" ? CASH : S.pay || CASH;
-    return { id: uid(), store: [r.store, r.branch].filter(Boolean).join(" "), date: r.date || today(), tax_mode: r.tax_mode === "外税" ? "外税" : "内税",
+    return { id: uid(), store: [r.store, r.branch].filter(Boolean).join(" "), date: r.date || today(), dateGuess: !r.date, tax_mode: r.tax_mode === "外税" ? "外税" : "内税",
       total: +r.total || 0, base8: +r.base8 || 0, base10: +r.base10 || 0, base_taxed: !!r.base_taxed, pay, chain: r.store || "", branch: r.branch || "",
       sid: matchStore(`${r.store} ${r.branch}`.trim()) || matchStore(r.store), items, amt: {} };
   });
@@ -147,7 +149,7 @@ function editView(manual) {
           <label class="rqty">×<input data-ri="${i}|${j}|qty" inputmode="numeric" value="${esc(it.qty)}" placeholder="1"></label>
           <button class="rmove" data-r="move" data-i="${i}" data-j="${j}" aria-label="カテゴリを変える">${icon(it.cat)}</button>
           <button class="rdel" data-r="dline" data-i="${i}" data-j="${j}" aria-label="消す">✕</button></div>
-        ${it.raw && normKey(it.raw) !== normKey(it.name) || it.unsure || it.mem || it.disc ? `<div class="rraw">${it.raw ? `レシート：${esc(it.raw)}` : ""}${it.disc ? `<i class="rdisc">値引 −${yen(it.disc)}</i>` : ""}${it.unsure ? `<i class="runsure">要確認</i>` : ""}${it.mem ? `<i class="rmem">覚えた直し方</i>` : ""}<span id="ty${i}_${j}">${taxNote(rc, it)}</span></div>`
+        ${it.raw && normKey(it.raw) !== normKey(it.name) || it.unsure || it.mem || it.disc ? `<div class="rraw">${it.raw ? `レシート：${esc(it.raw)}` : ""}${it.disc ? `<i class="rdisc">値引 −${yen(it.disc)}</i>` : ""}${it.unsure ? `<i class="runsure">要確認${it.guess ? `（${it.guess}が 読めなかった）` : ""}</i>` : ""}${it.mem ? `<i class="rmem">覚えた直し方</i>` : ""}<span id="ty${i}_${j}">${taxNote(rc, it)}</span></div>`
           : `<div class="rraw"><span id="ty${i}_${j}">${taxNote(rc, it)}</span></div>`}
       </div>`).join("");
       return `<div class="rgroup"><div class="ghead"><button class="gcat" data-r="gcat" data-i="${i}" data-c="${esc(c)}"><span class="bic">${icon(c)}</span><b>${esc(c)}</b><i class="chev">▾</i></button>
@@ -159,6 +161,7 @@ function editView(manual) {
       <div class="card rhead">
         <div class="field"><label>お店</label><input data-rh="${i}|store" value="${esc(rc.store)}" placeholder="お店の名前" maxlength="40"></div>
         <div class="field"><label>日付</label><input type="date" data-rh="${i}|date" value="${esc(rc.date)}"></div>
+        ${rc.dateGuess ? `<div class="rguess">⚠️ 日付が 読めなかったので 今日に しました。ちがう ときは 直してね（月の 集計が ずれます）</div>` : ""}
         <div class="rbtns"><button class="paybtn ${rc.pay === CARD ? "is-card" : rc.pay === FURI ? "is-furi" : ""}" data-r="pay" data-i="${i}">${rc.pay}</button>
           <button class="rmode" data-r="mode" data-i="${i}">${rc.tax_mode}</button>
           <span class="rsumline" id="rsum${i}">${sumLine(rc)}</span></div>
@@ -555,7 +558,30 @@ function pickCat(title, cur, fn, kind) {
 }
 
 // ---------------------------------------------------------------- 保存
+// 同じ レシートを もう 記録して いないか（日付・お店・合計が 同じ レシートの 記録が ある）
+function dupReceipts() {
+  const out = [];
+  const byR = {};
+  for (const r of D.records) { const d = detailOf(r); if (!d || !d.r) continue; const g = byR[d.r] || (byR[d.r] = { date: r["日付"], s: String(d.s || "").trim(), amt: 0 }); g.amt += +r["金額"] || 0; }
+  const old = Object.values(byR);
+  for (const rc of RL()) {
+    const amt = groupCats(rc).reduce((a, c) => a + Math.max(0, groupAmt(rc, c)), 0), s = String(rc.store || "").trim();
+    if (amt > 0 && old.some(g => g.date === (rc.date || today()) && g.amt === amt && (!s || !g.s || g.s === s))) out.push(`${s || "お店未定"}（${rc.date || today()}・${yen(amt)}）`);
+  }
+  return out;
+}
+let dupOk = false;
 function saveAll() {
+  if (!isManual() && !dupOk) {
+    const dup = dupReceipts();
+    if (dup.length) {
+      modal(`<div class="title" style="margin-top:0">同じ レシートかも</div>
+        <p style="line-height:1.7">${dup.map(esc).join("<br>")}<br>は、日付・お店・金額が 同じ 記録が もう あります。<br>撮り直しなら 二重に なります。それでも 記録しますか？</p>
+        <button class="big pink" data-r="dupok">それでも 記録する</button><button class="btn" style="margin-top:10px" data-r="catcancel">やめる</button>`);
+      return;
+    }
+  }
+  dupOk = false;
   const recs = [], memo = [], stamp = nowStamp();
   let skipped = 0;
   const manual = isManual();
@@ -574,10 +600,10 @@ function saveAll() {
     }
   }
   if (!recs.length) { toast("保存する金額がありません"); return; }
-  act({ type: "add_records", recs });
+  if (!act({ type: "add_records", recs })) return;                 // 受けつけられなかった → 読み取り結果は 消さない
   if (memo.length) act({ type: "save_receipt_memo", rows: memo });
   const total = recs.reduce((a, r) => a + r["金額"], 0);
-  toast(`${recs.length}件を記録しました（${yen(total)}）${skipped ? "・0円以下のグループは外しました" : ""}`);
+  toast(`${OFFLINE ? "📴 この 端末に " : ""}${recs.length}件を記録しました（${yen(total)}）${OFFLINE ? "・つながったら 送ります" : ""}${skipped ? "・0円以下のグループは外しました" : ""}`);
   if (manual) { R.manual = [blankManual()]; rkeep(); render(); scrollEl.scrollTop = 0; return; }     // 単品：続けて入れられるように入力画面のまま
   R.receipts = []; R.step = "home"; rkeep();
   go("list");
@@ -951,6 +977,7 @@ document.addEventListener("click", e => {
       else confirmBox("読み取り結果を消しますか？", "消す", () => { R.receipts = []; R.step = "home"; rkeep(); render(); });
       break;
     case "save": saveAll(); break;
+    case "dupok": closeModal(); dupOk = true; saveAll(); break;
   }
 });
 document.addEventListener("input", e => {
@@ -1003,7 +1030,7 @@ document.addEventListener("change", e => {
     if (was !== rIsCount(t.value)) { const q = recDraft.qty; recDraft.amt = rIsCount(t.value) ? String(q) : ""; recDraft.pack = rIsCount(t.value) ? "1" : String(q); }
     drawRec();
   } else if (t.dataset.rd === "sid" && recDraft) recDraft.sid = t.value;
-  else if (t.dataset.rh && t.type === "date") { const [i] = t.dataset.rh.split("|"); if (RL()[+i]) RL()[+i].date = t.value; rkeep(); }
+  else if (t.dataset.rh && t.type === "date") { const [i] = t.dataset.rh.split("|"); if (RL()[+i]) { RL()[+i].date = t.value; RL()[+i].dateGuess = false; } rkeep(); render(true); }
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden && CAM.on) closeCam(); });
 if (S.view === "receipt" || S.view === "other") render();
