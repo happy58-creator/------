@@ -10,13 +10,36 @@
   const SLOW = 6000;                                            // 常時接続 中の 見に くる 間かく（念のため）
   const API = "/api/a/" + KEY, Q = location.search;
   const sendQueue = [];
-  let busy = false;
+  let busy = false, who = "";
+
+  // ---- 送れなかった 記録（答え合わせ・おわった 結果）は この 端末に のこし、つぎに 開いた とき 同じ 人なら 送りなおす ----
+  const OUT = "kz_out:" + KEY;
+  const isRecord = (v) => v && (["done", "check", "log"].includes(v.type) || (typeof v.id === "string" && "result" in v));
+  const outLoad = () => { try { return JSON.parse(localStorage.getItem(OUT) || "[]"); } catch (e) { return []; } };
+  const outSave = (a) => { try { if (a.length) localStorage.setItem(OUT, JSON.stringify(a.slice(-20))); else localStorage.removeItem(OUT); } catch (e) {} };
+  const outAdd = (v) => { if (isRecord(v) && v.nonce) outSave([...outLoad().filter((x) => x.v.nonce !== v.nonce), { v, who, at: Date.now() }]); };
+  const outDone = (v) => { if (v && v.nonce) { const a = outLoad(); const b = a.filter((x) => x.v.nonce !== v.nonce); if (b.length !== a.length) outSave(b); } };
+  let resent = false;
+  function resendOld() {             // 開いて 最初の 返事で だれか わかったら 1回だけ
+    if (resent || !who) return;
+    resent = true;
+    const now = Date.now(), all = outLoad().filter((x) => now - x.at < 14 * 86400000);
+    outSave(all);
+    const mine = all.filter((x) => x.who === who && !sendQueue.some((v) => v.nonce === x.v.nonce));
+    if (!mine.length) return;
+    for (const x of mine) sendQueue.push({ ...x.v, __who: who });
+    notice(`前に 送れなかった 記録（${mine.length}件）を 送ります`);
+    flush();
+  }
 
   const origPost = window.postMessage.bind(window);
   const render = (args) => { if (args) origPost({ type: "kz:render", args }, location.origin); };
 
   function request(method, body, keepalive) {
-    if (body) body.q = Q;
+    if (body) {
+      body.q = Q;
+      if (body.value && body.value.__who) { body.who = body.value.__who; body.value = { ...body.value }; delete body.value.__who; }
+    }
     return fetch(method === "GET" ? API + "?q=" + encodeURIComponent(Q) : API, {
       method, credentials: "same-origin", keepalive: !!keepalive,
       headers: { "x-kyouzai": "1", "x-kz-client": window.KZRT ? KZRT.id : "", ...(body ? { "content-type": "application/json" } : {}) },
@@ -49,6 +72,7 @@
   }
 
   function show(res) {
+    if (res.who) { who = res.who; resendOld(); }
     for (const n of res.notices || []) if (n.kind !== "info") notice(n.text);
     if (rt && res.args) rt.sub(topicsOf(res.args));
     render(res.args);
@@ -72,8 +96,10 @@
     if (busy || !sendQueue.length) return;
     busy = true;
     try {
-      show(await call("POST", { value: sendQueue[0] }));
+      const sent = sendQueue[0];
+      show(await call("POST", { value: sent }));
       sendQueue.shift();
+      outDone(sent);
     } catch (e) {
       if (String(e.message) === "login") return;
       notice("つながらなかったよ。つながったら もう一度 送るね");
@@ -114,6 +140,7 @@
       }
       else if (msg.type === "kz:value") {
         sendQueue.push(msg.value);
+        outAdd(msg.value);
         if (document.visibilityState === "hidden") sendNow();
         flush();
       }

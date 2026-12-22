@@ -110,7 +110,9 @@ def _run(key, s, value=None, q="", client=""):
     c, lock = _ctx_for(s, _query(q), client)
     with lock, kzctx.using(c):
         args = mod.run(value)
-    return JSONResponse(content=json.loads(json.dumps({"args": args, "notices": c.notices}, default=_json_default, ensure_ascii=False)))
+    # who：いまの 人。画面は 送れなかった 記録を この 端末に のこし、同じ 人の ときだけ あとで 送りなおす
+    return JSONResponse(content=json.loads(json.dumps({"args": args, "notices": c.notices, "who": s.profile["利用者ID"]},
+                                                      default=_json_default, ensure_ascii=False)))
 
 
 def _json_default(o):
@@ -141,7 +143,11 @@ def get_args(key: str, request: Request, q: str = ""):
 def post_value(key: str, body: dict, request: Request):
     if key not in PAGES:
         raise HTTPException(404)
-    return _run(key, _need(request), body.get("value"), body.get("q") or "", request.headers.get("x-kz-client", ""))
+    s = _need(request)
+    value = body.get("value")
+    if body.get("who") and body["who"] != s.profile["利用者ID"]:     # 送りなおしの 記録が ちがう 人の もの → 入れない
+        value = None
+    return _run(key, s, value, body.get("q") or "", request.headers.get("x-kz-client", ""))
 
 
 def page(key, request: Request):

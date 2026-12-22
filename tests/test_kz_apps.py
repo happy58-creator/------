@@ -233,3 +233,26 @@ def test_kokugo_uses_saved_quiz_when_ai_is_down(kid, monkeypatch):
     monkeypatch.setattr(kokugo, "pick_passage", lambda *a: None)
     r = ask(c, "kokugo", {"type": "gen", "grade": grade, "course": course, "theme": "やま", "nonce": "g1"})["args"]["reply"]
     assert r["quiz"]["questions"][0]["text"] == "【海】" and "前に 作った" in r["note"]
+
+
+def test_history_outbox_when_db_fails(kid, monkeypatch, tmp_path):
+    """データベースに 書けない ときは iMac の ファイルに あずけ、もどったら 入れる（記録が 消えない）"""
+    import history
+    import sqlstore
+    monkeypatch.setattr(history, "OUTBOX", tmp_path / "out.jsonl")
+    real = sqlstore.insert
+
+    def broken(*a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(sqlstore, "insert", broken)
+    assert history.log_result("計算", who="たろう", コース="x", 計算="y", 点数=50, 正解数=5) == "outbox"
+    assert (tmp_path / "out.jsonl").exists()
+    monkeypatch.setattr(sqlstore, "insert", real)
+    history.log_result("計算", who="たろう", コース="x", 計算="z", 点数=60, 正解数=6)
+    assert sorted(r[4] for r in rows_of(kid, "計算")) == ["y", "z"] and not (tmp_path / "out.jsonl").exists()
+
+
+def test_resent_record_for_other_person_is_ignored(kid):
+    c = kid["c"]
+    r = c.post("/api/a/calc", json={"value": {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "nonce": "w1"}, "who": "ちがう人"})
+    assert r.json()["args"]["reply"] is None and r.json()["who"]

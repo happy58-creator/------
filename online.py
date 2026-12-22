@@ -64,7 +64,7 @@ history.SHEETS.setdefault("オンライン対戦", ["ゲーム", "部屋", "相�
 @functools.cache
 def _store():
     """全員で 共有する 部屋の 置き場（アプリが 動いている あいだ）"""
-    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "logged": set(), "loaded": False, "saves": None}
+    s = {"lock": threading.RLock(), "rooms": {}, "seen": {}, "ages": {}, "who": {}, "logged": set(), "loaded": False, "saves": None}
     return s
 
 
@@ -228,9 +228,11 @@ def room_view(rid, me):
         return _public(room, me) if room and (me in _humans(room) or me in (room.get("watchers") or [])) else None
 
 
-def heartbeat(me, age=None):
+def heartbeat(me, age=None, owner=None):
     s = _store()
     s["seen"][me] = time.time()
+    if owner and owner[0]:
+        s["who"][me] = owner         # (利用者ID, 家族ID)：成績を その人の 記録に する（ほかの 家族の 同じ 名前の 子と まざらない）
     if age not in (None, ""):
         s["ages"][me] = age          # すごろくの 勉強マスで 年齢に あった 問題を 出す
 
@@ -248,7 +250,7 @@ def _log_result(room):
         others = "・".join(x for x in room["players"] if x != p)
         mark = "引き分け" if res.get("draw") else ("勝ち" if p in winners else "負け")
         try:
-            history.log_result("オンライン対戦", who=p, ゲーム=GAMES[room["game"]]["name"], 部屋=room["id"], 相手=others,
+            history.log_result("オンライン対戦", who=p, owner=s["who"].get(p), ゲーム=GAMES[room["game"]]["name"], 部屋=room["id"], 相手=others,
                                結果=mark, 内容=str(res.get("text") or "")[:200])
         except Exception as e:
             print(f"[オンライン] 成績: {type(e).__name__}: {e}", flush=True)
@@ -630,7 +632,7 @@ def run(value=None):
             if not err:                                  # 部屋の みんなに すぐ 知らせる（ロビーが 変わる 操作は ロビーにも）
                 kzctx.publish(f"online:room:{rid2 or val.get('room') or rid}",
                               "online:lobby" if val.get("op") in LOBBY_OPS else "")
-    heartbeat(me, c.age)
+    heartbeat(me, c.age, (c.profile, c.family))
     rid = ss.get("ol_room")
     view = room_view(rid, me) if rid else None
     if rid and view is None:

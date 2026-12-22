@@ -98,12 +98,14 @@ def _append_csv(name, row):
         writer.writerow(row)
 
 
-def log_result(sheet, who=None, **fields):
+def log_result(sheet, who=None, owner=None, **fields):
     """1回ぶんの結果を保存。保存先 "sheets" / "csv" を返す。ゲームは止めない。
 
     who を渡すと、その名前で記録する（ログイン失敗など、まだ名前が決まっていないとき用）。
     """
     uid, fam, _nm = kzctx.person_of(who)
+    if owner and owner[0]:                  # (利用者ID, 家族ID) が わかって いる とき（オンライン対戦の ほかの 家族の 人 など）
+        uid, fam = owner[0], owner[1]
     row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or kzctx.player_name()]
     row += [fields.get(col, "") for col in SHEETS[sheet]]
     row += [fam or "", uid or ""]
@@ -111,9 +113,13 @@ def log_result(sheet, who=None, **fields):
         try:
             sqlstore.insert(sheet, columns(sheet), [dict(zip(columns(sheet), row))])
             print(f"[記録] {sheet}：{row[1]}", flush=True)
+            flush_outbox()
             return "mysql"
         except Exception as e:
             print(f"[history] {sheet} を MySQL に 書けない: {type(e).__name__}: {e}", flush=True)
+            if _to_outbox(sheet, row):                 # iMac の ファイルに のこして、データベースが もどったら 入れる（消えない）
+                kzctx.toast("記録は いったん サーバーに あずけたよ（あとで 自動で 保存されます）", "info")
+                return "outbox"
             kzctx.toast(f"記録を保存できなかったよ：{e}", "warning")
             return None
     book = _spreadsheet()
@@ -130,6 +136,62 @@ def log_result(sheet, who=None, **fields):
         return None
 
 
+OUTBOX = LOCAL_DIR / "_outbox.jsonl"     # データベースに 書けなかった 記録（1行 1件）
+import threading  # noqa: E402
+_OUT_LOCK = threading.Lock()
+
+
+def _to_outbox(sheet, row):
+    import json
+    try:
+        with _OUT_LOCK:
+            LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+            with OUTBOX.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"sheet": sheet, "row": row}, ensure_ascii=False) + "\n")
+        return True
+    except Exception as e:
+        print(f"[history] あずけられない: {type(e).__name__}: {e}", flush=True)
+        return False
+
+
+def flush_outbox():
+    """あずけた 記録を データベースに 入れる（書けた ときに 呼ぶ。入れられなかった 分は のこす）"""
+    if not OUTBOX.exists() or not sqlstore.enabled() or not _OUT_LOCK.acquire(blocking=False):
+        return 0
+    try:
+        return _flush()
+    finally:
+        _OUT_LOCK.release()
+
+
+def _flush():
+    import json
+    try:
+        lines = [x for x in OUTBOX.read_text(encoding="utf-8").splitlines() if x.strip()]
+    except Exception:
+        return 0
+    left, n = [], 0
+    for line in lines:
+        try:
+            it = json.loads(line)
+            cols = columns(it["sheet"])
+            row = (list(it["row"]) + [""] * len(cols))[:len(cols)]
+            sqlstore.insert(it["sheet"], cols, [dict(zip(cols, row))])
+            n += 1
+        except Exception:
+            left.append(line)
+    try:
+        if left:
+            OUTBOX.write_text("\n".join(left) + "\n", encoding="utf-8")
+        else:
+            OUTBOX.unlink()
+    except Exception:
+        pass
+    if n:
+        print(f"[history] あずけた 記録を {n}件 保存しました", flush=True)
+    return n
+
+
 def log_once(sheet, token, **fields):
     """同じ token の結果は1回しか保存しない（再描画で二重に記録しないため）。"""
     done = kzctx.state().setdefault("history_logged", set())
@@ -137,7 +199,10 @@ def log_once(sheet, token, **fields):
         print(f"[記録] {sheet}：{token} は もう 記録ずみ", flush=True)
         return None
     done.add(token)
-    return log_result(sheet, **fields)
+    where = log_result(sheet, **fields)
+    if where is None:                       # 保存 できなかった → もう一度 送れば 記録できる ように（「記録ずみ」に しない）
+        done.discard(token)
+    return where
 
 
 _DT_YMD = re.compile(r"^\s*(\d{4})[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?")
