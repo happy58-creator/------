@@ -84,6 +84,43 @@ def test_pin_and_family_wall(env):
     assert "kakeibo" not in keys and "kaimono" not in keys   # 家計簿・買い物は 別の アプリ
 
 
+def test_throttle_is_per_place(env):
+    """よその 場所で まちがいが 続いても、家族の スマホは 入れる（アカウント全体は 30回で 止まる）"""
+    c = env["c"]
+    for _ in range(5):
+        c.post("/api/login", json={"login_id": "nogami", "password": "x"}, headers={"x-forwarded-for": "203.0.113.9"})
+    assert c.post("/api/login", json={"login_id": "nogami", "password": "password-1"}, headers={"x-forwarded-for": "203.0.113.9"}).status_code == 429
+    assert c.post("/api/login", json={"login_id": "nogami", "password": "password-1"}, headers={"x-forwarded-for": "198.51.100.7"}).status_code == 200
+    for i in range(30):
+        c.post("/api/login", json={"login_id": "nogami", "password": "x"}, headers={"x-forwarded-for": f"192.0.2.{i}"})
+    assert c.post("/api/login", json={"login_id": "nogami", "password": "password-1"}, headers={"x-forwarded-for": "198.51.100.8"}).status_code == 429
+
+
+def test_devices_and_password_change(env):
+    """大人は 端末を 見て 取り消せる。パスワードを かえると ほかの 端末は ログアウト"""
+    from fastapi.testclient import TestClient
+    c, main = env["c"], env["main"]
+    other = TestClient(main.app, base_url="http://localhost", headers={"x-kyouzai": "1"})
+    third = TestClient(main.app, base_url="http://localhost", headers={"x-kyouzai": "1"})
+    for x in (c, other, third):
+        assert login(x).status_code == 200
+    c.post("/api/profile", json={"profile_id": env["dad"], "pin": "1234"})
+    other.post("/api/profile", json={"profile_id": env["kid"]})
+    assert other.get("/api/devices").status_code == 403                 # 子どもは 見られない
+    ds = c.get("/api/devices").json()["devices"]
+    assert len(ds) == 3 and sum(d["current"] for d in ds) == 1
+    gone = next(d for d in ds if not d["current"])
+    assert c.post("/api/devices/revoke", json={"id": gone["id"]}).json()["ok"]
+    assert sum(x.get("/api/session").status_code == 401 for x in (other, third)) == 1
+    assert c.post("/api/password", json={"old": "ちがう", "new": "new-pass-123"}).status_code == 403
+    assert c.post("/api/password", json={"old": "password-1", "new": "short"}).status_code == 400
+    assert c.post("/api/password", json={"old": "password-1", "new": "new-pass-123"}).json()["ok"]
+    assert other.get("/api/session").status_code == 401 and third.get("/api/session").status_code == 401
+    assert c.get("/api/session").status_code == 200                     # かえた 端末は そのまま
+    assert len(c.get("/api/devices").json()["devices"]) == 1
+    assert login(other).status_code == 401 and login(other, pw="new-pass-123").status_code == 200
+
+
 def test_kid_home(env):
     c = env["c"]
     login(c)
@@ -463,3 +500,21 @@ def test_kakeibo_row_level_saves(kb):
     rec = {**r["data"]["records"][0], "金額": "900"}
     r = post({"id": "e1", "type": "update_records", "rows": [rec, {**rec, "ID": "gone"}], "add": [], "del": []})
     assert [x["金額"] for x in r["data"]["records"]] == ["900"]
+
+
+def test_kakei_password_change_logs_out_others(kb):
+    from fastapi.testclient import TestClient
+    c, kakeibo = kb
+    from api import main
+    other = TestClient(main.app, base_url="http://localhost", headers={"x-kyouzai": "1"})
+    for x in (c, other):
+        assert x.post("/api/kakeibo/login", json={"password": "kakeibo-pass"}).status_code == 200
+    ds = c.get("/api/kakeibo/devices").json()["devices"]
+    assert len(ds) == 2 and sum(d["current"] for d in ds) == 1
+    assert c.post("/api/kakeibo/password", json={"old": "x", "new": "kakei-new-99"}).status_code == 403
+    assert c.post("/api/kakeibo/password", json={"old": "kakeibo-pass", "new": "kakei-new-99"}).json()["ok"]
+    assert other.get("/api/kaimono/state").status_code == 401 and c.get("/api/kaimono/state").status_code == 200
+    assert other.post("/api/kakeibo/login", json={"password": "kakei-new-99"}).status_code == 200
+    me = next(d for d in c.get("/api/kakeibo/devices").json()["devices"] if not d["current"])
+    assert c.post("/api/kakeibo/devices/revoke", json={"id": me["id"]}).json()["self"] is False
+    assert other.get("/api/kakeibo/state").status_code == 401

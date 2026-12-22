@@ -198,3 +198,38 @@ def test_history_old_dates(kid):
     assert [r["日時"] for r in v["rows"]] == ["2026-10-12 09:05:00", "2026-10-14 18:00:00", "2026-12-01 07:00:00"]
     r = ask(c, "history", {"type": "summary", "name": "", "nonce": "d2"})["args"]["reply"]["summary"]
     assert {x["sheet"]: x["count"] for x in r["items"]}["計算"] == 3
+
+
+def test_calc_retry_and_rebuild(kid):
+    """まちがい直し（単元ごとに 1問）・サーバーが 起動しなおして 問題が 消えても、答え合わせ できる"""
+    c = kid["c"]
+    from kz_apps import calc
+    units = list(calc.U.current_units("sansu", "小3"))[:2]
+    r = ask(c, "calc", {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "units": units, "nonce": "r1"})["args"]["reply"]
+    assert r["retry"] and len(r["questions"]) == 2 and r["id"].startswith("r")
+    out = ask(c, "calc", {"type": "check", "id": r["id"], "answers": ["0", "0"], "nonce": "r2"})["args"]["reply"]
+    assert out["retry"] and out["n"] == 2 and "best" in out
+    # 問題が 消えた（起動しなおし）→ sid と えらび方から 同じ 問題を 作りなおす
+    seed = 4242
+    qs = calc._build("小3", "sansu", "__mix__", seed)
+    spec = {"grade": "小3", "course": "sansu", "unit": "__mix__"}
+    out = ask(c, "calc", {"type": "check", "id": str(seed), "answers": [q["show"] for q in qs], "spec": spec, "nonce": "r3"})["args"]["reply"]
+    assert out.get("rows") and out["correct"] >= 8
+    assert "error" in ask(c, "calc", {"type": "check", "id": "999", "answers": [], "nonce": "r4"})["args"]["reply"]   # えらび方が なければ だめ
+
+
+def test_kokugo_uses_saved_quiz_when_ai_is_down(kid, monkeypatch):
+    c = kid["c"]
+    from kz_apps import kokugo
+    import ai_pool
+    grade = "小3"
+    course = kokugo.K.courses_for(grade)[0]
+    quiz = {"questions": [{"kind": "read", "text": "【海】", "answers": ["うみ"]}], "chapters": []}
+    ai_pool.save(f"国語|{grade}|{course}|", {"quiz": quiz, "theme": "うみ", "passage": None})
+
+    def down(*a, **k):
+        raise RuntimeError("AIが こんでいます")
+    monkeypatch.setattr(kokugo, "generate_quiz_with_ai", down)
+    monkeypatch.setattr(kokugo, "pick_passage", lambda *a: None)
+    r = ask(c, "kokugo", {"type": "gen", "grade": grade, "course": course, "theme": "やま", "nonce": "g1"})["args"]["reply"]
+    assert r["quiz"]["questions"][0]["text"] == "【海】" and "前に 作った" in r["note"]

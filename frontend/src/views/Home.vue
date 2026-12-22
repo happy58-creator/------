@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import Icon from "../Icon.vue";
 import { api, type HomeInfo } from "../api";
 import { avatarColor, state } from "../state";
+import Security from "./Security.vue";
 
 const router = useRouter();
 const home = ref<HomeInfo | null>(null);
@@ -136,6 +137,7 @@ async function logout() {
       <button class="btn wide" @click="logout"><Icon n="lock" />この 端末から ログアウト</button>
       <p class="muted">名前・アイコン・PIN などの 設定は、これから ここに ふえます。</p>
     </div>
+    <Security v-if="me && tab === 'settings' && me.kind === '大人'" @gone="logout" />
   </main>
 
   <nav v-if="home" class="foot">

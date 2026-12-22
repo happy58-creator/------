@@ -58,7 +58,7 @@ createApp({
     // ---- Python とのやりとり ----
     const waits = {};                      // nonce → 返事が来たらすること
     function ask(v, then) { const nonce = uid(); waits[nonce] = then; KZ.setValue({ ...v, nonce }); }
-    let lastReply = "";
+    let lastReply = "", loaded = false;
     function onArgs(a) {
       S.args = a; S.ready = true;
       const r = a.reply;
@@ -66,6 +66,7 @@ createApp({
       if (!S.grade || !allowed.value.includes(S.grade)) S.grade = me.value.grade && allowed.value.includes(me.value.grade) ? me.value.grade : allowed.value[allowed.value.length - 1] || "小3";
       if (!S.stage) S.stage = stageOf(myHeadGrade());
       fixCourse();
+      if (!loaded) { loaded = true; loadSaved(); }
     }
     const C = computed(() => S.args.cat || { grades: [], gradeNames: {}, courses: {}, unitNames: {}, byGrade: {} });
     const me = computed(() => S.args.me || { grade: "小3", maxGrade: null, band: "小" });
@@ -93,16 +94,65 @@ createApp({
     function pickCourse(c) { S.course = c; S.unit = MIX; keep(); }
     function pickUnit(u) { S.unit = u; keep(); }
 
+    // ---- この 端末に のこす もの（人ごと）：とちゅうの 問題・にがての 単元 ----
+    const store = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+    const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || "null") ?? d; } catch (e) { return d; } };
+    const RUN = () => "calc_run:" + (me.value.who || ""), WEAK = () => "calc_weak:" + (me.value.who || "");
+    const saved = reactive({ run: null, weak: {} });
+    function loadSaved() { saved.run = load(RUN(), null); saved.weak = load(WEAK(), {}); }
+    function saveRun() {
+      if (S.view !== "play" || !S.set) return;
+      saved.run = { set: S.set, answers: S.answers.map(String), at: Date.now() }; store(RUN(), saved.run);
+    }
+    function dropRun() { saved.run = null; store(RUN(), null); }
+    watch(() => S.answers, saveRun, { deep: true });
+    const runAnswered = computed(() => saved.run ? saved.run.answers.filter(a => String(a).trim()).length : 0);
+    function resume() {
+      const r = saved.run; if (!r) return;
+      S.set = r.set; S.answers = r.set.questions.map((_, i) => r.answers[i] || ""); S.blankAsk = 0; S.result = null; S.ai = null; S.focus = -1;
+      S.view = "play"; top();
+    }
+    // にがて：まちがえた 単元を 数えておき、まちがい直しで できたら へらす
+    const weakList = computed(() => Object.entries(saved.weak).filter(([u, w]) => w && w.n > 0 && C.value.unitNames[u]).sort((a, b) => b[1].n - a[1].n));
+    function noteWeak(set, rows) {
+      const w = { ...saved.weak };
+      set.questions.forEach((q, i) => {
+        const cur = w[q.unit] || { n: 0, grade: set.grade, course: set.course };
+        if (!rows[i].ok) w[q.unit] = { n: Math.min(3, cur.n + 1), grade: set.grade, course: set.course };
+        else if (cur.n > 0) { if (cur.n <= 1) delete w[q.unit]; else w[q.unit] = { ...cur, n: cur.n - 1 }; }
+      });
+      saved.weak = w; store(WEAK(), w);
+    }
+    function weakUnits() {          // にがての 単元から 10問まで（にがての 回数ぶん）
+      const out = [];
+      for (const [u, w] of weakList.value) for (let k = 0; k < w.n; k++) out.push(u);
+      return out.slice(0, TOTAL);
+    }
+    function practiceWeak() {
+      const top1 = weakList.value[0]; if (!top1) return;
+      const g = allowed.value.includes(top1[1].grade) ? top1[1].grade : S.grade;
+      retry(weakUnits(), g, top1[1].course || S.course);
+    }
+    function forgetWeak() { saved.weak = {}; store(WEAK(), {}); }
+
     // ---- 10問 ----
     function start(g, c, u) {
       if (g) { S.grade = g; S.course = c; S.unit = u; keep(); }
+      go({ type: "start", grade: S.grade, course: S.course, unit: S.unit }, S.grade, S.course, S.unit);
+    }
+    // まちがい直し：その 単元から 数字を 変えた 問題（1つの 単元に 1問ずつ）
+    function retry(units, g, c) {
+      if (!units.length) return;
+      go({ type: "start", grade: g, course: c, unit: MIX, units }, g, c, MIX);
+    }
+    function go(req, g, c, u) {
       S.busy = "start";
-      ask({ type: "start", grade: S.grade, course: S.course, unit: S.unit }, r => {
+      ask(req, r => {
         S.busy = "";
         if (r.error || !r.questions) { toast(r.error || "うまくいかなかったよ"); return; }
-        S.set = { id: r.id, grade: S.grade, course: S.course, unit: S.unit, questions: r.questions };
+        S.set = { id: r.id, grade: g, course: c, unit: u, questions: r.questions, retry: !!r.retry };
         S.answers = r.questions.map(() => ""); S.blankAsk = 0; S.result = null; S.ai = null; S.focus = -1;
-        S.view = "play"; top();
+        S.view = "play"; top(); saveRun();
       });
     }
     const filled = computed(() => S.answers.filter(a => String(a).trim()).length);
@@ -112,10 +162,10 @@ createApp({
       S.blankAsk = 0; S.busy = "check"; S.result = null; S.ai = null;
       S.view = "result"; top();
       const set = S.set;
-      ask({ type: "check", id: set.id, answers: S.answers.map(a => String(a)) }, r => {
+      ask({ type: "check", id: set.id, answers: S.answers.map(a => String(a)), spec: { grade: set.grade, course: set.course, unit: set.unit } }, r => {
         S.busy = "";
         if (r.error || !r.rows) { toast(r.error || "うまくいかなかったよ"); S.view = "play"; return; }
-        S.result = r;
+        S.result = r; dropRun(); noteWeak(set, r.rows);
         if (r.score === 100) party();
         if (r.wrong && r.wrong.length) {          // まちがえた問題があれば、AI先生の解説をたのむ（答えは先に見せる）
           S.aiWait = true;
@@ -197,9 +247,10 @@ createApp({
     function toMine() {}
     // 10問のとちゅうで「やめる」：答えを入れていたら、もう一度押したときにやめる
     let quitAt = 0;
-    function quit() {
-      if (filled.value && Date.now() - quitAt > 2500) { quitAt = Date.now(); toast("入れた答えは消えるよ。もう一度押すと やめます"); return; }
+    function quit() {           // とちゅうの 答えは この 端末に のこる（ホームの「つづきから」で 再開）
+      if (!filled.value) dropRun();
       home();
+      if (filled.value) toast("とちゅうまでの 答えは のこしたよ。「つづきから」で 再開できます");
     }
     function party() {
       const box = document.createElement("div"); box.className = "party";
@@ -222,7 +273,8 @@ createApp({
     KZ.ready(onArgs);
     return { S, C, me, MIX, TOTAL, KEYS, tex, learned, bestOf, courses, units, nowUnits, unitName, doneCount, pickGrade, pickCourse, pickUnit,
       start, filled, submit, learnAll, reviewUnits, showReview, allowed, gradeRows, shortGrade, stageHeads, stages, isOpen, toggle, pickStage, onKey, insert, onFocus, onBlur, heads, lessons, learnDone, myHead, openLesson, lessonAt, lessonItem, stepLesson,
-      example, moreExample, markLearned, showEx, home, setTab, quit, openPdf, hero, order };
+      example, moreExample, markLearned, showEx, home, setTab, quit, openPdf, hero, order,
+      saved, runAnswered, resume, dropRun, weakList, practiceWeak, forgetWeak, retry, weakUnits };
   },
   template: `
 <div class="wrap" v-if="S.ready">
@@ -234,6 +286,16 @@ createApp({
     <div class="seg two"><button :class="{ on: S.tab === 'practice' }" @click="setTab('practice')"><ic n="flag"></ic>練習問題</button><button :class="{ on: S.tab === 'learn' }" @click="setTab('learn')"><ic n="book"></ic>学ぶ</button></div>
 
     <template v-if="S.tab === 'practice'">
+      <div v-if="saved.run" class="card resume">
+        <div class="h3"><ic n="pen"></ic>とちゅうの 問題が あるよ</div>
+        <div class="small">{{ C.gradeNames[saved.run.set.grade] }}・{{ saved.run.set.retry ? 'まちがい直し' : unitName(saved.run.set.unit) }}（{{ runAnswered }} / {{ saved.run.set.questions.length }}問 答えた）</div>
+        <div class="row2" style="margin-top:8px"><button class="btn" @click="dropRun()">すてる</button><button class="btn pri" @click="resume()"><ic n="flag"></ic>つづきから</button></div>
+      </div>
+      <div v-if="weakList.length" class="card weak">
+        <div class="h3"><ic n="again"></ic>にがての 出し直し<span class="small muted">まちがえた 単元から、数字を 変えて 出すよ</span></div>
+        <div class="chips"><span v-for="[u, w] in weakList.slice(0, 6)" :key="u" class="chip">{{ unitName(u) }}<b v-if="w.n > 1"> ×{{ w.n }}</b></span></div>
+        <div class="row2" style="margin-top:8px"><button class="btn" @click="forgetWeak()">リセット</button><button class="btn pri" :disabled="!!S.busy" @click="practiceWeak()"><ic n="flag"></ic>にがてを 練習（{{ weakUnits().length }}問）</button></div>
+      </div>
       <div class="card">
         <div class="h3"><ic n="cap"></ic>学年<span v-if="me.maxGrade" class="small muted">{{ C.gradeNames[me.maxGrade] }}までえらべるよ</span></div>
         <div v-if="allowed.length > 1" class="grades">
@@ -330,7 +392,7 @@ createApp({
 
   <!-- 10問 -->
   <template v-else-if="S.view === 'play' && S.set">
-    <div class="bar-top"><button class="back" @click="quit()">‹ やめる</button><b>{{ C.gradeNames[S.set.grade] }}・{{ unitName(S.set.unit) }}</b><span class="cnt">{{ filled }}/{{ S.set.questions.length }}</span></div>
+    <div class="bar-top"><button class="back" @click="quit()">‹ やめる</button><b>{{ C.gradeNames[S.set.grade] }}・{{ S.set.retry ? 'まちがい直し' : unitName(S.set.unit) }}</b><span class="cnt">{{ filled }}/{{ S.set.questions.length }}</span></div>
     <div class="small muted" style="margin:-4px 4px 8px">わからない問題は 空らんのままでも OK。ぜんぶできたら 一番下の「答えあわせ」を押してね。</div>
     <button class="howto-b" @click="S.howto = !S.howto"><ic n="pen"></ic>答えの書き方 {{ S.howto ? '▲' : '▼' }}</button>
     <div v-if="S.howto" class="card small howto">
@@ -362,11 +424,11 @@ createApp({
   <template v-else-if="S.view === 'result'">
     <div v-if="!S.result" class="card center wait"><div class="spin"></div>答えあわせ中…</div>
     <template v-else>
-      <h2 class="center" style="margin-top:6px"><ic n="trophy"></ic>チャレンジ おつかれさま！</h2>
+      <h2 class="center" style="margin-top:6px"><ic n="trophy"></ic>{{ S.result.retry ? 'まちがい直し おつかれさま！' : 'チャレンジ おつかれさま！' }}</h2>
       <div class="card score">
         <div><small>今回の点数</small><b>{{ S.result.score }}</b><i>/ 100点</i></div>
         <div><small>正解</small><b>{{ S.result.correct }}</b><i>/ {{ S.result.n }}問</i></div>
-        <div><small>ベスト</small><b>{{ S.result.best }}</b><i>点</i></div>
+        <div v-if="!S.result.retry"><small>ベスト</small><b>{{ S.result.best }}</b><i>点</i></div>
       </div>
       <div v-if="S.result.newBest" class="note good"><ic n="party"></ic>ベストスコア更新！</div>
       <div v-if="S.result.blank" class="small muted center">未入力の問題が {{ S.result.blank }}問 あったよ。</div>
@@ -390,6 +452,7 @@ createApp({
         <div v-for="(r, i) in S.result.rows" :key="i" class="rrow"><span class="mk" :class="r.ok ? 'o' : 'x'"><ic :n="r.ok ? 'o' : 'x'"></ic></span>
           <div class="grow"><div class="q sm" v-html="tex(S.set.questions[i].q)"></div><small>あなた：{{ r.user || '（未入力）' }}　正解：{{ r.show }}</small></div></div>
       </div>
+      <button v-if="S.result.wrong.length" class="big" style="margin-top:14px" :disabled="!!S.busy" @click="retry(S.result.wrong.map(i => S.set.questions[i].unit), S.set.grade, S.set.course)"><ic n="again"></ic>まちがえた {{ S.result.wrong.length }}問を 数字を変えて もう一度</button>
       <div class="row2" style="margin-top:14px">
         <button class="btn pri" :disabled="!!S.busy" @click="start(S.set.grade, S.set.course, S.set.unit)"><ic n="again"></ic>同じ単元で もう一度</button>
         <button class="btn" @click="home('practice')"><ic n="refresh"></ic>単元を えらびなおす</button>

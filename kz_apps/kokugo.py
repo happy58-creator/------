@@ -10,6 +10,7 @@ import time
 from google.genai import types
 
 import ai_explain
+import ai_pool
 import auth
 import common
 import history
@@ -245,10 +246,19 @@ def handle(v):
                 history.log_result("入力チェック", ページ="国語", 入力=theme, 理由=problem[1], 学年=grade)
                 return {"silly": True}
             passage = pick_passage(theme, course_id) if "classic" in K.COURSES[course_id] else None
-        quiz, silly = generate_quiz_with_ai(theme, grade, course_id, passage)
+        key = f"国語|{grade}|{course_id}|{passage['id'] if v.get('work') and passage else ''}"
+        try:
+            quiz, silly = generate_quiz_with_ai(theme, grade, course_id, passage)
+        except RuntimeError:                            # AI が 使えない（回数の 上限・混雑）：前に 作った お話で 始める
+            old = ai_pool.pick(key, prefer=lambda o: o.get("theme") == theme, ok=lambda o: isinstance(o, dict) and o.get("quiz"))
+            if not old:
+                raise
+            return {"quiz": K.shuffle_choices(old["quiz"]), "theme": old.get("theme") or theme, "grade": grade, "course": course_id,
+                    "passage": old.get("passage"), "note": f"AIが いま 混んで いるので、前に 作った お話「{old.get('theme') or theme}」で 練習するよ"}
         if silly:
             history.log_result("入力チェック", ページ="国語", 入力=theme, 理由=silly, 学年=grade)
             return {"silly": True}
+        ai_pool.save(key, {"quiz": quiz, "theme": theme, "passage": passage})
         return {"quiz": quiz, "theme": theme, "grade": grade, "course": course_id, "passage": passage}
     if t == "essay":                                    # 自分で書いた文章を、AI が採点（目安）
         q, answer = v.get("q") or {}, str(v.get("answer") or "").strip()
@@ -313,4 +323,5 @@ def run(value=None):
     age_grade = K.grade_for_age(kzctx.ctx().age)
     return js_page.serve("jp", value, handle, lambda: dict(
         cat=catalog(), learn=learn_data(), lquiz=ss.jp_lquiz, learned=sorted(learn_log.learned(SUBJECT)),
-        me={"grade": age_grade or K.DEFAULT_GRADE, "maxGrade": max_grade(), "age": kzctx.ctx().age}))
+        me={"grade": age_grade or K.DEFAULT_GRADE, "maxGrade": max_grade(), "age": kzctx.ctx().age,
+            "who": kzctx.ctx().profile or kzctx.name_key(kzctx.ctx().name)}))       # この 端末に のこす「とちゅう」の 持ち主

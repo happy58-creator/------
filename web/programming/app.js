@@ -38,6 +38,7 @@ createApp({
         if (r.error || !r.lesson) { toast(r.error || "うまく作れなかったよ。もう一度ためしてね"); return; }
         S.lesson = r.lesson; S.play = { lang: S.lang, level: S.level, topic: r.topic };
         begin();
+        if (r.note) toast("⏳ " + r.note);
       });
     }
     function begin() {

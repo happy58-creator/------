@@ -24,6 +24,8 @@ export type AppItem = { key: string; icon: string; title: string; desc: string; 
 export type HomeInfo = { band: "小" | "中" | "高"; sections: { key: string; title: string }[]; apps: AppItem[];
   progress?: { today: number; streak: number } };
 
+export type Device = { id: string; name: string; last: number; since: number; current: boolean };
+
 export const api = {
   session: () => call<SessionInfo>("GET", "/api/session"),
   login: (login_id: string, password: string) => call<{ ok: true }>("POST", "/api/login", { login_id, password }),
@@ -31,4 +33,8 @@ export const api = {
   pick: (profile_id: string, pin = "") => call<{ ok: true }>("POST", "/api/profile", { profile_id, pin }),
   leave: () => call<{ ok: true }>("DELETE", "/api/profile"),
   home: () => call<HomeInfo>("GET", "/api/home"),
+  devices: () => call<{ devices: Device[] }>("GET", "/api/devices"),
+  revoke: (id: string) => call<{ ok: true; self: boolean }>("POST", "/api/devices/revoke", { id }),
+  revokeOthers: () => call<{ ok: true }>("POST", "/api/devices/revoke-others"),
+  password: (old: string, next: string) => call<{ ok: true }>("POST", "/api/password", { old, new: next }),
 };

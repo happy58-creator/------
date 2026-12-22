@@ -53,8 +53,9 @@ createApp({
       if (!S.grade || !allowed.value.includes(S.grade)) S.grade = allowed.value.includes(me.value.grade) ? me.value.grade : allowed.value[allowed.value.length - 1];
       fixCourse();
       if (!S.stage) S.stage = "lec";
+      if (!loaded) { loaded = true; loadRun(); }
     }
-    let toastT = 0;
+    let toastT = 0, loaded = false;
     function toast(m) { Kit.placeToast(); S.toast = m; clearTimeout(toastT); toastT = setTimeout(() => S.toast = "", 2800); }
     const allowed = computed(() => { const gs = C.value.grades, m = me.value.maxGrade, k = gs.indexOf(m); return m && k >= 0 ? gs.slice(0, k + 1) : gs; });
     const gradeRows = computed(() => STAGES.map(([k, name]) => ({ k, name, grades: allowed.value.filter(g => g[0] === k) })).filter(r => r.grades.length));
@@ -71,12 +72,36 @@ createApp({
         if (r.silly) { S.silly = true; S.view = "home"; S.tab = "quiz"; Kit.top(); return; }
         if (r.error || !r.quiz) { toast(r.error || "うまく作れなかったよ。もう一度ためしてね"); return; }
         begin({ quiz: r.quiz, theme: r.theme, grade: r.grade, course: r.course, passage: r.passage });
+        if (r.note) toast("⏳ " + r.note);
       });
     }
     function begin(play) {
       S.play = play; S.step = 0; S.ans = null; S.typed = ""; S.pick = null; S.retry = ""; S.score = 0; S.log = []; S.rows = [];
       S.run = Kit.uid(); S.ai = null; S.aiWait = false; S.pdf = ""; S.showYaku = false;
-      S.view = "play"; Kit.top();
+      S.view = "play"; Kit.top(); saveRun();
+    }
+    // ---- とちゅうから（この 端末・人ごと。AIで 作った 文章ごと のこすので、アプリを 閉じても 続きが できる） ----
+    const RUN = () => "jp_run:" + (me.value.who || "");
+    const saved = reactive({ run: null });
+    function saveRun() {
+      if (!S.play || S.play.review) return;                  // まちがい直しは のこさない
+      saved.run = { play: S.play, step: S.step, log: S.log, score: S.score, rows: S.rows, run: S.run, at: Date.now() };
+      try { localStorage.setItem(RUN(), JSON.stringify(saved.run)); } catch (e) {}
+    }
+    function dropRun() { saved.run = null; try { localStorage.removeItem(RUN()); } catch (e) {} }
+    function loadRun() { try { saved.run = JSON.parse(localStorage.getItem(RUN()) || "null"); } catch (e) { saved.run = null; } }
+    function resume() {
+      const r = saved.run; if (!r) return;
+      Object.assign(S, { play: r.play, step: r.step, log: r.log, score: r.score, rows: r.rows, run: r.run, ans: null, typed: "", pick: null, retry: "",
+        ai: null, aiWait: false, pdf: "", showYaku: false, view: "play" });
+      Kit.top();
+    }
+    // まちがえた 問題だけ もう一度（記録や 表彰状には しない。同じ 文章で 答えを 思い出す 練習）
+    function retryWrong() {
+      const quiz = JSON.parse(JSON.stringify(S.play.quiz));
+      quiz.questions = wrongList.value.map(i => quiz.questions[i]);
+      quiz.questions.forEach(q => { if (q.opts) q.opts = Kit.shuffle(q.opts); });
+      begin({ ...S.play, quiz, review: true });
     }
     function again() {
       const quiz = JSON.parse(JSON.stringify(S.play.quiz));
@@ -116,13 +141,15 @@ createApp({
       if (["text", "classic"].includes(x.kind)) question = `${C.value.kindNames[x.kind]}（${x.view}） ${x.text}\n（${(x.opts || []).join("／")}）`;
       S.rows.push([question, a.typed + (x.kind === "essay" ? `（${a.points}/10点）` : ""), correctText(x), a.ok]);
       S.log.push(a.ok); S.score += a.points;
-      if (S.step < qs.value.length - 1) { S.step++; S.ans = null; S.typed = ""; S.pick = null; S.retry = ""; S.showYaku = false; Kit.top(); return; }
+      if (S.step < qs.value.length - 1) { S.step++; S.ans = null; S.typed = ""; S.pick = null; S.retry = ""; S.showYaku = false; Kit.top(); saveRun(); return; }
       finish();
     }
     function finish() {
       S.view = "end"; Kit.top();
-      if (S.score === 100) Kit.party();
       const p = S.play;
+      if (p.review) { if (S.log.every(x => x)) Kit.party(); return; }    // まちがい直し：記録しない
+      dropRun();
+      if (S.score === 100) Kit.party();
       Kit.ask({ type: "done", run: S.run, grade: p.grade, course: p.course, theme: p.theme, passage: p.passage ? p.passage.id : "", score: S.score, rows: S.rows }, r => { S.pdf = r.pdf || ""; });
       const wrong = wrongList.value;
       if (wrong.length) {
@@ -140,7 +167,8 @@ createApp({
     const optClass = c => S.ans == null ? { on: S.pick === c } : { right: c === q.value.ans, wrong: c === S.ans.typed && c !== q.value.ans };
     let quitAt = 0;
     function quit() {
-      if (Date.now() - quitAt > 2500) { quitAt = Date.now(); toast("もう一度押すと やめて メニューに もどるよ"); return; }
+      if (Date.now() - quitAt > 2500) { quitAt = Date.now(); toast(S.play && !S.play.review && S.step > 0 ? "もう一度押すと やめるよ（ここまでは のこるので、あとで つづきから できる）" : "もう一度押すと やめて メニューに もどるよ"); return; }
+      if (S.play && !S.play.review && S.step === 0 && S.ans == null) dropRun();
       S.view = "home"; Kit.top();
     }
 
@@ -190,7 +218,7 @@ createApp({
     const nl = t => Kit.esc(t).replace(/\n/g, "<br>");
 
     KZ.ready(onArgs);
-    return { S, C, D, me, THEMES, learned, allowed, gradeRows, courses, pickGrade, gen, again, qs, q, chapter, passage, correctText,
+    return { S, C, D, me, THEMES, learned, allowed, gradeRows, courses, pickGrade, gen, again, saved, resume, dropRun, retryWrong, qs, q, chapter, passage, correctText,
       decideChoice, decideText, essayLen, sendEssay, next, wrongList, kindParts, optClass, quit, keep,
       classicOk, learnItems, learnHeads, learnDone, isOpen, toggle, itemAt, item, openItem, stepItem, lquiz, lqCheck, lqResult, lqNew, markLearned, workCourse, isOrig, nl, Kit };
   },
@@ -211,6 +239,11 @@ createApp({
     <div class="seg two"><button :class="{ on: S.tab === 'quiz' }" @click="S.tab = 'quiz'; keep()"><ic n="flag"></ic>問題にちょうせん</button><button :class="{ on: S.tab === 'learn' }" @click="S.tab = 'learn'; keep()"><ic n="book"></ic>学ぶ</button></div>
 
     <template v-if="S.tab === 'quiz'">
+      <div v-if="saved.run" class="card">
+        <div class="h3"><ic n="pen"></ic>とちゅうの お話が あるよ</div>
+        <div class="small">「{{ saved.run.play.theme }}」・{{ (C.courses[saved.run.play.course] || {}).name }}（第{{ saved.run.step + 1 }}問から・いま {{ saved.run.score }}点）</div>
+        <div class="row2" style="margin-top:8px"><button class="btn" @click="dropRun()">すてる</button><button class="btn pri" @click="resume()"><ic n="flag"></ic>つづきから</button></div>
+      </div>
       <div v-if="S.silly" class="note bad"><ic n="alarm"></ic>この入力は 記録されました。どんなテーマで 遊ぶか、おうちの人と 相談してみよう。</div>
       <div class="card">
         <template v-if="courses.length > 1">
@@ -337,6 +370,15 @@ createApp({
 
   <!-- 結果 -->
   <template v-else-if="S.view === 'end'">
+    <template v-if="S.play && S.play.review">
+      <h2 class="center" style="margin-top:6px"><ic n="again"></ic>まちがい直し おつかれさま！</h2>
+      <div class="card score one"><div><small>せいかい</small><b>{{ S.log.filter(x => x).length }}</b><i>/ {{ S.log.length }}問</i></div></div>
+      <div class="marks"><ic v-for="(o, k) in S.log" :key="k" :n="o ? 'o' : 'x'" :class="o ? 'mok' : 'mng'"></ic></div>
+      <div class="note" :class="S.log.every(x => x) ? 'good' : 'warn'"><ic n="chat"></ic>{{ S.log.every(x => x) ? 'ぜんぶ できたね！ にがてを 1つ やっつけた！' : 'もう少し！ のこった 問題も もう一度 やってみよう。' }}</div>
+      <button v-if="wrongList.length" class="big" @click="retryWrong"><ic n="again"></ic>のこった {{ wrongList.length }}問を もう一度</button>
+      <div class="row2" style="margin-top:12px"><button class="btn pri" @click="S.view = 'home'; S.theme = ''; Kit.top()"><ic n="refresh"></ic>メニューへ</button><span></span></div>
+    </template>
+    <template v-else>
     <h2 class="center" style="margin-top:6px"><ic n="trophy"></ic>大冒険 おつかれさま！</h2>
     <div class="card score one"><div><small>キミの点数</small><b>{{ S.score }}</b><i>/ 100点</i></div></div>
     <div class="marks"><ic v-for="(o, k) in S.log" :key="k" :n="o ? 'o' : 'x'" :class="o ? 'mok' : 'mng'"></ic></div>
@@ -357,7 +399,9 @@ createApp({
         <div v-else class="aibox"><ic n="note"></ic>{{ qs[i].ng }}</div>
       </div>
     </template>
+    <button v-if="wrongList.length" class="big" style="margin-top:12px" @click="retryWrong"><ic n="again"></ic>まちがえた {{ wrongList.length }}問だけ もう一度</button>
     <div class="row2" style="margin-top:12px"><button class="btn" @click="again"><ic n="again"></ic>同じお話を もう一度</button><button class="btn pri" @click="S.view = 'home'; S.theme = ''; Kit.top()"><ic n="refresh"></ic>別のテーマで 遊ぶ</button></div>
+    </template>
   </template>
 </div>
 <div v-else class="loading">読みこみ中…</div>`,

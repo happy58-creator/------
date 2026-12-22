@@ -38,4 +38,5 @@ def _head(group, title):
             f'<style>*{{touch-action:manipulation}}</style>\n'
             # オフラインでも 開ける ように（/sw.js）。つながって いない ときは 右上に「📴 オフライン」
             f'<script src="/static/offline.js"></script>\n'
-            f'<script src="/static/push.js"></script>')         # スマホへの 通知の 設定の 部品（KZPUSH）
+            f'<script src="/static/push.js"></script>'          # スマホへの 通知の 設定の 部品（KZPUSH）
+            + ('\n<script src="/static/kakei_sec.js"></script>' if group in ("kakeibo", "kaimono") else ""))   # 端末と パスワード（KZSEC）

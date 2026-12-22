@@ -92,25 +92,67 @@ def one_example(uid):
     return {"q": q["q"], "show": q["show"], "explain": q["explain"]}
 
 
-def make_questions(grade, course, unit):
+def _build(grade, course, unit, seed, units=None):
+    """同じ seed なら 同じ 問題（サーバーが 起動しなおしても、答え合わせの ときに 作りなおせる）。
+    units：まちがい直し（その 単元から 1問ずつ）。なければ ふつうの 10問"""
+    rng = random.Random(seed)
+    if units:
+        return U.make_set(list(units), rng, len(units))
     units = U.current_units(course, grade) if unit == MIX else [unit]
-    rng = random.Random()
     if unit == MIX:
         rng.shuffle(units)
-    qs = U.make_set(units, rng, TOTAL_Q)
-    sid = f"{time.time():.3f}"
+    return U.make_set(units, rng, TOTAL_Q)
+
+
+def _parse_sid(sid):
+    """sid：「seed」か「r seed ~ 単元+単元…」（まちがい直し）。(seed, units)"""
+    sid = str(sid or "")
+    retry = sid.startswith("r")
+    head, _, tail = sid[1:].partition("~") if retry else (sid, "", "")
+    if not head.isdigit():
+        return None, None
+    units = [u for u in tail.split("+") if u] if retry else None
+    if retry and (not units or len(units) > TOTAL_Q or any(u not in U.UNITS for u in units)):
+        return None, None
+    return int(head), units
+
+
+def _keep_set(sid, s):
     sets = ss.get("calc_sets") or {}
     sets = {k: sets[k] for k in list(sets)[-3:]}             # 古い回は3つまで残す（答え合わせ・AIの解説に使う）
-    sets[sid] = {"grade": grade, "course": course, "unit": unit, "questions": qs}
+    sets[sid] = s
     ss.calc_sets = sets
-    return {"id": sid, "questions": [public(q) for q in qs]}
 
 
-def check_answers(sid, answers):
+def make_questions(grade, course, unit, units=None):
+    seed = random.randrange(10**12)
+    units = [u for u in (units or []) if u in U.UNITS][:TOTAL_Q]
+    sid = f"r{seed}~{'+'.join(units)}" if units else str(seed)
+    qs = _build(grade, course, unit, seed, units)
+    _keep_set(sid, {"grade": grade, "course": course, "unit": unit, "questions": qs, "retry": bool(units)})
+    return {"id": sid, "questions": [public(q) for q in qs], "retry": bool(units)}
+
+
+def _find_set(sid, spec=None):
+    """答え合わせの 問題。サーバーが 起動しなおして 消えて いたら、sid（seed）と 画面の えらび方から 作りなおす（途中から 再開できる ように）"""
     s = (ss.get("calc_sets") or {}).get(sid)
+    if s or not isinstance(spec, dict):
+        return s
+    seed, units = _parse_sid(sid)
+    grade, course, unit = spec.get("grade"), spec.get("course"), spec.get("unit") or MIX
+    if seed is None or grade not in K.GRADES or course not in U.COURSES or (unit != MIX and unit not in U.UNITS):
+        return None
+    s = {"grade": grade, "course": course, "unit": unit, "questions": _build(grade, course, unit, seed, units), "retry": bool(units)}
+    _keep_set(sid, s)
+    return s
+
+
+def check_answers(sid, answers, spec=None):
+    s = _find_set(sid, spec)
     if not s:
         return {"error": "問題が見つかりませんでした。もう一度えらんでください"}
     qs, grade, course, unit = s["questions"], s["grade"], s["course"], s["unit"]
+    retry = s.get("retry")
     rows, pdf_rows, correct, blank = [], [], 0, 0
     for i, q in enumerate(qs):
         u = str(answers[i] if i < len(answers) else "").strip()
@@ -119,14 +161,15 @@ def check_answers(sid, answers):
         correct += 1 if ok else 0
         rows.append({"ok": bool(ok), "note": note, "user": u, "show": q["show"], "explain": q["explain"]})
         pdf_rows.append((plain(q["q"]), u or "（未入力）", q["show"], bool(ok)))
-    score = correct * POINT
+    score = correct * 100 // max(1, len(qs)) if retry else correct * POINT
     best_all = ss.setdefault("calc_best2", {})
     key = f"{grade}|{course}|{unit}"
     prev = best_all.get(key)
-    best_all[key] = max(score, prev or 0)
+    if not retry:                                          # まちがい直しは ベストに 入れない
+        best_all[key] = max(score, prev or 0)
     played_at = time.strftime("%Y-%m-%d %H:%M:%S")
-    info = f"{course_label(grade, course)}（{unit_name(unit)}）"
-    history.log_once("計算", f"calc-{sid}", コース=course_label(grade, course), 計算=unit_name(unit), 点数=score, 正解数=correct,
+    info = f"{course_label(grade, course)}（{unit_name(unit)}{'・まちがい直し' if retry else ''}）"
+    history.log_once("計算", f"calc-{sid}", コース=course_label(grade, course), 計算=unit_name(unit) + ("（まちがい直し）" if retry else ""), 点数=score, 正解数=correct,
                      詳細=pdfgen.make_record("算数・数学マスター", info, pdf_rows))
     if score == 100:
         comment = "完璧です！文句なしの100点満点！この調子でどんどん挑戦しよう！"
@@ -139,14 +182,14 @@ def check_answers(sid, answers):
     except Exception:
         pdf = ""
     s["rows"] = rows
-    return {"rows": rows, "score": score, "correct": correct, "n": len(qs), "blank": blank, "best": best_all[key],
-            "newBest": (prev is None or score > prev) and score > 0, "comment": comment, "pdf": pdf,
+    return {"rows": rows, "score": score, "correct": correct, "n": len(qs), "blank": blank, "best": best_all.get(key, score), "retry": bool(retry),
+            "newBest": not retry and (prev is None or score > prev) and score > 0, "comment": comment, "pdf": pdf,
             "wrong": [i for i, r in enumerate(rows) if not r["ok"]]}
 
 
 def ai_notes(sid):
     s = (ss.get("calc_sets") or {}).get(sid)
-    if not s or not s.get("rows"):
+    if not s or not s.get("rows"):  # noqa
         return None
     qs, rows = s["questions"], s["rows"]
     wrong = [i for i, r in enumerate(rows) if not r["ok"]]
@@ -175,9 +218,9 @@ def handle(v):
         mg = max_grade()
         if mg and K.GRADES.index(grade) > K.GRADES.index(mg):
             return {"error": "その学年は まだ えらべないよ"}
-        return make_questions(grade, course, unit)
+        return make_questions(grade, course, unit, v.get("units") if t == "start" else None)
     if t == "check":
-        return check_answers(v.get("id"), v.get("answers") or [])
+        return check_answers(v.get("id"), v.get("answers") or [], v.get("spec"))
     if t == "ai":
         return {"notes": ai_notes(v.get("id"))}
     if t == "learned":
@@ -195,7 +238,9 @@ def run(value=None):
     cat, order, lessons = catalog()
     if "calc_examples" not in ss:                      # 学ぶの「数字を変えた例題」（単元ごとに1つ。ほかの数字はたのまれたら作る）
         ss.calc_examples = {uid: one_example(uid) for uid in lessons if uid in U.UNITS}
-    me = {"grade": age_grade() or "小3", "maxGrade": max_grade(), "age": kzctx.ctx().age, "band": common.age_band()}
+    c = kzctx.ctx()
+    me = {"grade": age_grade() or "小3", "maxGrade": max_grade(), "age": c.age, "band": common.age_band(),
+          "who": c.profile or kzctx.name_key(c.name)}            # この 端末に のこす「とちゅう」「にがて」の 持ち主
     return js_page.serve("calc", value, handle, lambda: dict(
         cat=cat, order=order, lessons=lessons, examples=ss.calc_examples, learned=sorted(learn_log.learned(SUBJECT)),
         best=ss.get("calc_best2") or {}, me=me))

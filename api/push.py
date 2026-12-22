@@ -419,7 +419,7 @@ def _who(app, request):
     if app == "kyouzai":
         from .main import need_login, need_profile
         s = need_profile(need_login(request))
-        return s.family.id, s.profile["元の名前"] or s.profile["名前"], ""
+        return s.family.id, s.profile["元の名前"] or s.profile["名前"], s.device["鍵"]   # 端末鍵：その 端末を 取り消したら 通知も 止める
     if app in ("kakeibo", "kaimono"):
         from . import kaimono, kakeibo
         key_ = (kakeibo if app == "kakeibo" else kaimono).AUTH.need(request)

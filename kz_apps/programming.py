@@ -6,6 +6,7 @@ import time
 
 from google.genai import types
 
+import ai_pool
 import common
 import history
 import js_page
@@ -111,7 +112,16 @@ def handle(v):
             return {"error": "えらび方がおかしいよ"}
         if topic not in LANGUAGES[lang][1]:
             topic = LANGUAGES[lang][1][0]               # おまかせ（はじめの一歩）
-        return {"lesson": generate_lesson(lang, level, topic), "topic": topic}
+        key = f"プログラミング|{lang}|{level}|{topic}"
+        try:
+            lesson = generate_lesson(lang, level, topic)
+        except RuntimeError:                            # AI が 使えない：前に 作った レッスンで 始める
+            lesson = ai_pool.pick(key, ok=lambda o: isinstance(o, dict) and o.get("quiz"))
+            if not lesson:
+                raise
+            return {"lesson": lesson, "topic": topic, "note": "AIが いま 混んで いるので、前に 作った レッスンで 練習するよ"}
+        ai_pool.save(key, lesson)
+        return {"lesson": lesson, "topic": topic}
     if t == "log":                                      # クイズがおわった：記録して、表彰状をつくる
         lang, level, topic = v.get("lang"), v.get("level"), v.get("topic") or ""
         rows = [(str(r[0]), str(r[1]), str(r[2]), bool(r[3])) for r in v.get("rows") or []][:QUIZ_Q]

@@ -1047,7 +1047,7 @@ V.settings = () => `<div class="title">設定</div>
   <div class="card">${D.sheets ? "✅ 保存先：データベース（毎日 バックアップ）" : "⚠️ いまは試し用の保存です（データベースに つながって いません）"}</div>
   <div class="card small muted">この 画面で「ホーム画面に 追加」すると、家計簿の アイコンが できます</div>
   <div class="card" id="kzPush"></div>
-  ${D.password ? `<button class="btn danger" data-a="logout">ログアウト</button>` : ""}`;
+  ${D.password ? `<div id="kzSec"></div><button class="btn danger" data-a="logout">ログアウト</button>` : ""}`;
 
 // ===== 描画 =====
 const appEl = document.getElementById("app"), scrollEl = document.getElementById("scroll");
@@ -1068,7 +1068,13 @@ function render(keepScroll) {
   const pushEl = document.getElementById("kzPush");          // 設定：スマホへの 通知（/static/push.js）
   if (pushEl && window.KZPUSH) KZPUSH.mount(pushEl, { app: "kakeibo", askName: true,
     topics: [["sub", "サブスクの 支払日の 前の日（朝8時）"], ["budget", "予算を こえた とき"], ["server", "サーバー（iMac）が 止まった・もどった とき"]] });
+  const secPh = document.getElementById("kzSec");             // 設定：ログイン中の 端末・パスワード（/static/kakei_sec.js）。
+  if (secPh && window.KZSEC) {                                // 描きなおしても 入力中の 欄が 消えない ように、同じ 部品を 入れなおす
+    if (!SEC_EL) { SEC_EL = document.createElement("div"); SEC_EL.className = "card"; KZSEC.mount(SEC_EL, { onGone: () => { TOKEN.clear(); try { localStorage.removeItem("kb_queue"); } catch (e) {} location.reload(); } }); }
+    secPh.replaceWith(SEC_EL);
+  }
 }
+let SEC_EL = null;
 function go(v) {
   if ((S.view === "home" || FOOT.some(f => f[1] === S.view)) && !FOOT.some(f => f[1] === v) && v !== "home") S.backView = S.view;   // どこから 来たか
   S.view = v; S.budEdit = false; S.catDraft = null; S.inDraft = null; S.calPick = null; render(); scrollEl.scrollTop = 0; }

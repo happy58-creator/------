@@ -15,8 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from . import config, push, realtime
-from .appauth import AppAuth
+from . import config, db, devices, push, realtime, security
+from .appauth import APPS, AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
 UI_DIR = KB_DIR / "ui"
@@ -47,8 +47,74 @@ def login(body: LoginIn, request: Request):
     return AUTH.login(body.password, request)
 
 
-def set_password(text):
+def set_password(text, keep=""):
+    """パスワードを かえる。keep（いま 使って いる 端末の 鍵）以外は ぜんぶ ログアウト（家計簿・買い物の 両方。通知の 宛先も）"""
     AUTH.set_password(text)
+    gone = devices.revoke_kakei_all(keep)
+    for a in APPS.values():
+        for k in gone:
+            a.sessions.pop(k, None)
+    return gone
+
+
+# ---- 端末と パスワード（家計簿・買い物で 共通。設定の 画面から） ----
+@router.get("/api/kakeibo/devices")
+def list_devices(request: Request):
+    key = AUTH.need(request)
+    return AUTH.args(request, {"devices": devices.kakei_devices(key)})
+
+
+class RevokeIn(BaseModel):
+    id: str
+
+
+@router.post("/api/kakeibo/devices/revoke")
+def revoke_device(body: RevokeIn, request: Request):
+    key = AUTH.need(request)
+    gone = devices.revoke_kakei_device(body.id)
+    if not gone:
+        raise HTTPException(404, "その 端末は 見つかりませんでした")
+    for a in APPS.values():
+        for k in gone:
+            a.sessions.pop(k, None)
+    db.log("家計簿 端末の取り消し", body.id, ip=security.client_ip(request))
+    return AUTH.args(request, {"ok": True, "self": key in gone})
+
+
+@router.post("/api/kakeibo/devices/revoke-others")
+def revoke_others(request: Request):
+    key = AUTH.need(request)
+    gone = devices.revoke_kakei_all(key)
+    for a in APPS.values():
+        for k in gone:
+            a.sessions.pop(k, None)
+    db.log("家計簿 端末の取り消し", "この端末以外ぜんぶ", ip=security.client_ip(request))
+    return AUTH.args(request, {"ok": True, "n": len(gone)})
+
+
+class PasswordIn(BaseModel):
+    old: str
+    new: str
+
+
+@router.post("/api/kakeibo/password")
+def change_password(body: PasswordIn, request: Request):
+    key = AUTH.need(request)
+    ip = security.client_ip(request)
+    wait = AUTH.gate.wait("kakei-pw", ip)
+    if wait:
+        raise HTTPException(429, f"まちがいが 続いたので、{wait // 60 + 1}分ほど 待ってください")
+    if not AUTH.check_password(body.old):
+        AUTH.gate.fail("kakei-pw", ip)
+        raise HTTPException(403, "いまの パスワードが ちがいます")
+    AUTH.gate.ok("kakei-pw", ip)
+    if len(security.norm(body.new)) < 8:
+        raise HTTPException(400, "新しい パスワードは 8文字以上に してください")
+    if security.norm(body.new) == security.norm(body.old):
+        raise HTTPException(400, "いまと 同じ パスワードです")
+    set_password(body.new, keep=key)
+    db.log("家計簿 パスワード変更", "ほかの端末はログアウト", ip=ip)
+    return AUTH.args(request, {"ok": True})
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 import kzctx
 import sqlstore
 
-from . import apps, config, db, kaimono, kakeibo, kyouzai_pages, push, realtime, security
+from . import apps, config, db, devices, kaimono, kakeibo, kyouzai_pages, push, realtime, security
 from .pages import HOME_APPS, _app_meta, _head
 
 
@@ -80,7 +80,7 @@ BOOT = str(int(time.time()))             # 起動した 時刻（git pull → se
 
 
 def _ip(request):
-    return request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
+    return security.client_ip(request)
 
 
 def _set_cookie(resp, token, max_age):
@@ -154,16 +154,16 @@ class LoginIn(BaseModel):
 def login(body: LoginIn, request: Request):
     login_id = security.norm_login(body.login_id)
     ip = _ip(request)
-    wait = security.login_throttle.wait(f"id:{login_id}")
+    wait = security.login_gate.wait(f"id:{login_id}", ip)
     if wait:
         db.log("ログイン", "待ち中", ip=ip)
         raise HTTPException(429, f"まちがいが 続いたので、{wait // 60 + 1}分ほど 待ってから やりなおしてね。")
     fam = db.family_by_login(login_id) if login_id else None
     if not fam or fam["状態"] != "使用中" or not security.check_secret(fam["パスワード"], body.password):
-        security.login_throttle.fail(f"id:{login_id}")
+        security.login_gate.fail(f"id:{login_id}", ip)
         db.log("ログイン", "失敗", family_id=fam["家族ID"] if fam else "", ip=ip)
         raise HTTPException(401, "ログインID か パスワードが ちがうよ。")
-    security.login_throttle.ok(f"id:{login_id}")
+    security.login_gate.ok(f"id:{login_id}", ip)
     token, key = security.new_device_token()
     now = db.now()
     dev_id = db.new_id("d_")
@@ -228,6 +228,68 @@ def pick_profile(body: PickIn, request: Request, s: Session = Depends(need_login
 @app.delete("/api/profile")
 def leave_profile(s: Session = Depends(need_login)):
     s.family.set_device_profile(s.device["端末ID"], "")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# 端末と パスワード（大人だけ。設定の 画面から）
+# ---------------------------------------------------------------------------
+def need_adult(s: Session = Depends(need_profile)):
+    if s.profile["種類"] != "大人":
+        raise HTTPException(403, "おうちの人に たのんでね。")
+    return s
+
+
+@app.get("/api/devices")
+def list_devices(s: Session = Depends(need_adult)):
+    return {"devices": devices.family_devices(s.family.id, s.device["端末ID"])}
+
+
+class RevokeIn(BaseModel):
+    id: str
+
+
+@app.post("/api/devices/revoke")
+def revoke_device(body: RevokeIn, request: Request, s: Session = Depends(need_adult)):
+    if not devices.revoke_family_device(s.family.id, body.id):
+        raise HTTPException(404, "その 端末は 見つかりませんでした。")
+    db.log("端末の取り消し", body.id, family_id=s.family.id, profile_id=s.profile["利用者ID"], device_id=s.device["端末ID"], ip=_ip(request))
+    return {"ok": True, "self": body.id == s.device["端末ID"]}
+
+
+@app.post("/api/devices/revoke-others")
+def revoke_others(request: Request, s: Session = Depends(need_adult)):
+    devices.revoke_family_all(s.family.id, keep_device=s.device["端末ID"])
+    db.log("端末の取り消し", "この端末以外ぜんぶ", family_id=s.family.id, profile_id=s.profile["利用者ID"], device_id=s.device["端末ID"], ip=_ip(request))
+    return {"ok": True}
+
+
+class PasswordIn(BaseModel):
+    old: str
+    new: str
+
+
+@app.post("/api/password")
+def change_password(body: PasswordIn, request: Request, s: Session = Depends(need_adult)):
+    """家族の パスワードを かえる。いま 使って いる 端末 以外は ぜんぶ ログアウト（通知の 宛先も 消す）"""
+    ip = _ip(request)
+    key = f"pw:{s.family.id}"
+    wait = security.pin_throttle.wait(key)
+    if wait:
+        raise HTTPException(429, f"まちがいが 続いたので、{wait // 60 + 1}分ほど 待ってね。")
+    info = s.family.info()
+    if not security.check_secret(info["パスワード"], body.old):
+        security.pin_throttle.fail(key)
+        raise HTTPException(403, "いまの パスワードが ちがいます。")
+    security.pin_throttle.ok(key)
+    if len(security.norm(body.new)) < 8:
+        raise HTTPException(400, "新しい パスワードは 8文字以上に してください。")
+    if security.norm(body.new) == security.norm(body.old):
+        raise HTTPException(400, "いまと 同じ パスワードです。")
+    db.run(f"UPDATE {db.q('家族')} SET {db.q('パスワード')} = {db.ph()} WHERE {db.q('家族ID')} = {db.ph()}",
+           [security.hash_secret(body.new), s.family.id])
+    devices.revoke_family_all(s.family.id, keep_device=s.device["端末ID"])
+    db.log("パスワード変更", "ほかの端末はログアウト", family_id=s.family.id, profile_id=s.profile["利用者ID"], device_id=s.device["端末ID"], ip=ip)
     return {"ok": True}
 
 

@@ -142,7 +142,9 @@ def set_password(args):
     pw = _ask_secret(f"{info['家族名']} の 新しい パスワード（8文字以上）", lambda t: len(_n(t)) >= 8)
     db.run(f"UPDATE {db.q('家族')} SET {db.q('パスワード')} = {db.ph()} WHERE {db.q('家族ID')} = {db.ph()}",
            [security.hash_secret(pw), fam.id])
-    print("かえました。")
+    from . import devices
+    devices.revoke_family_all(fam.id)
+    print("かえました。ログイン中の 端末は ぜんぶ ログアウトしました（新しい パスワードで 入りなおしてね）。スマホの 通知も 設定しなおしてね。")
     return 0
 
 
@@ -167,8 +169,8 @@ def set_kakei_password(args):
     _connect()
     from . import kakeibo
     pw = _ask_secret("家計簿・買い物リストの 新しい パスワード（8文字以上）", lambda t: len(_n(t)) >= 8)
-    kakeibo.set_password(pw)
-    print("かえました。ログイン中の 端末は そのまま 使えます。")
+    n = len(kakeibo.set_password(pw))
+    print(f"かえました。ログイン中の 端末（{n}台）は ぜんぶ ログアウトしました。新しい パスワードで 入りなおしてね。")
     return 0
 
 

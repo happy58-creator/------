@@ -33,6 +33,7 @@ class Shared:
 
     def __init__(self):
         self.throttle = security.Throttle()
+        self.gate = security.LoginGate(self.throttle)
 
 
 SHARED = Shared()
@@ -46,6 +47,7 @@ class AppAuth:
         self.cookie = COOKIE
         self.color = color
         self.throttle = SHARED.throttle
+        self.gate = SHARED.gate
         self.sessions = {}                  # 端末ごと：{"done": 保存し終えた 操作の ID, "ocr", "ai"}
         APPS[app] = self
 
@@ -117,15 +119,15 @@ class AppAuth:
         return self.renew(request, JSONResponse(body))
 
     def login(self, password, request: Request):
-        wait = self.throttle.wait(self.app)
+        ip = security.client_ip(request)
+        wait = self.gate.wait(GROUP, ip)                 # 家計簿・買い物は 1つの アカウント（どちらで まちがえても 同じ 数え方）
         if wait:
             raise HTTPException(429, f"まちがいが 続いたので、{wait // 60 + 1}分ほど 待ってから やりなおしてください")
-        ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
         if not self.check_password(password):
-            self.throttle.fail(self.app)
+            self.gate.fail(GROUP, ip)
             db.log(f"{self.name}ログイン", "失敗", ip=ip)
             raise HTTPException(401, "パスワードが ちがいます")
-        self.throttle.ok(self.app)
+        self.gate.ok(GROUP, ip)
         token, key = security.new_device_token()
         now = db.now()
         db.insert("アプリの端末", {"鍵": key, "アプリ": GROUP, "端末名": security.norm(request.headers.get("user-agent", ""))[:200],
