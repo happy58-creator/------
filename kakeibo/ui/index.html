@@ -497,7 +497,17 @@ function applyOp(d, a) {
     case "delete_record": d.records = d.records.filter(r => r.ID !== a.rid); break;
     case "save_budgets": d.budgets = a.rows; break;
     case "save_table": d[{ 積立: "tsumi", 積立記録: "tlog", アイコン名: "inames" }[a.table]] = a.rows; break;
-    case "save_cats": d.cats = a.rows; break;
+    case "save_cats": {
+      d.cats = a.rows;
+      const ren = new Map((a.renames || []).map(x => [x["種類"] + "\t" + x.from, x.to]));   // 名前を かえた カテゴリ → 記録・予算も 新しい 名前
+      if (ren.size) {
+        const to = (k, c) => ren.get(k + "\t" + c);
+        d.records = d.records.map(r => to(r["種類"], r["カテゴリ"]) ? { ...r, カテゴリ: to(r["種類"], r["カテゴリ"]) } : r);
+        d.budgets = (d.budgets || []).map(r => to(EXP, r["カテゴリ"]) ? { ...r, カテゴリ: to(EXP, r["カテゴリ"]) } : r);
+        d.rmemo = (d.rmemo || []).map(r => to(EXP, r["カテゴリ"]) ? { ...r, カテゴリ: to(EXP, r["カテゴリ"]) } : r);
+      }
+      break;
+    }
     case "add_records": d.records = [...d.records, ...a.recs]; break;          // レシートから
     case "add_shop": if (a.store) d.stores = [...(d.stores || []), a.store]; if (a.branch) d.branches = [...(d.branches || []), a.branch]; break;
     case "update_records": {                                                    // 撮影入力の明細を直す
@@ -523,6 +533,9 @@ function act(a) {
     keepQueue(); rebuild(); showSync(); render(); return true;
   }
   a.id = uid();
+  // 表を 送る 操作には「画面が 見て いた 表」も 付ける（サーバーは 変えた 行だけ 当てる：家族が 同時に 変えた 行を 消さない）
+  const BASE = { save_budgets: () => D.budgets, save_cats: () => D.cats, save_table: () => D[{ 積立: "tsumi", 積立記録: "tlog", アイコン名: "inames" }[a.table]] };
+  if (BASE[a.type] && !a.base) a.base = (BASE[a.type]() || []).map(r => ({ ...r }));
   if (a.type === "add_record" && a.rec && !a.rec.ID) a.rec.ID = "r" + a.id;        // 2回 届いても 1件に なる ように
   QUEUE.push(a);
   keepQueue();
@@ -1002,7 +1015,10 @@ V.list = () => {
 };
 
 V.cats = () => {
-  if (!S.catDraft) S.catDraft = { [EXP]: cats(EXP).map(c => ({ ...c })), [INC]: cats(INC).map(c => ({ ...c })) };
+  if (!S.catDraft) {
+    S.catDraft = { [EXP]: cats(EXP).map(c => ({ ...c, _orig: c["名前"] })), [INC]: cats(INC).map(c => ({ ...c, _orig: c["名前"] })) };   // _orig：名前を かえたか わかる ように
+    S.catBase = (D.cats || []).map(r => ({ ...r }));                        // 直し はじめた ときの 表（家族の 同時の 変更と まぜる ため）
+  }
   const rows = S.catDraft[S.ck];
   return `<div class="title">カテゴリー</div>
   <div class="seg"><button class="${S.ck === EXP ? "on" : ""}" data-a="ck" data-v="${EXP}">支出</button><button class="${S.ck === INC ? "on" : ""}" data-a="ck" data-v="${INC}">収入</button></div>
@@ -1274,7 +1290,12 @@ document.addEventListener("click", e => {
       const rows = [];
       for (const k of [EXP, INC]) for (const c of S.catDraft[k]) if (String(c["名前"]).trim()) rows.push({ 種類: k, 名前: c["名前"].trim(), アイコン: "i:" + iconKey(c) });
       if (!rows.some(r => r["種類"] === EXP) || !rows.some(r => r["種類"] === INC)) { toast("支出と収入に1つずつは必要です"); return; }
-      act({ type: "save_cats", rows }); S.catDraft = null; toast("カテゴリーを保存しました"); render(true); break;
+      const renames = [];
+      for (const k of [EXP, INC]) for (const c of S.catDraft[k]) {
+        const to = String(c["名前"]).trim();
+        if (c._orig && to && to !== c._orig) renames.push({ 種類: k, from: c._orig, to });
+      }
+      act({ type: "save_cats", rows, renames, base: S.catBase }); S.catDraft = null; toast("カテゴリーを保存しました"); render(true); break;
     }
     case "logout": TOKEN.clear(); SL.value({ queue: QUEUE, logout: uid() }); try { localStorage.removeItem("kb_queue"); } catch (e) {} break;
   }
@@ -1326,7 +1347,8 @@ window.addEventListener("message", e => {
   const done = new Set(args.done || []);
   QUEUE = QUEUE.filter(a => !done.has(a.id));
   keepQueue();
-  if (args.error && QUEUE.length) { if (SYNC_ERR !== args.error) toast(`⚠️ ${args.error}。もう一度 送れます`); SYNC_ERR = args.error; } else SYNC_ERR = "";
+  if (args.error && args.error.startsWith("保存できない 値")) { toast(`⚠️ ${args.error}`); SYNC_ERR = ""; }   // 捨てた 操作（送り直しても だめ）
+  else if (args.error && QUEUE.length) { if (SYNC_ERR !== args.error) toast(`⚠️ ${args.error}。もう一度 送れます`); SYNC_ERR = args.error; } else SYNC_ERR = "";
   showSync();
   rebuild();
   if (QUEUE.length && !OFFLINE && !window.__resent) { window.__resent = true; SL.value({ queue: QUEUE }); }   // 前に 開いた ときに 送れなかった 分

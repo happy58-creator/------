@@ -427,3 +427,39 @@ def test_records_are_split_by_family(env):
     fam_id = env["db"].family_by_login("nogami")["家族ID"]
     with kzctx.using(kzctx.Ctx(name="たろう", family=fam_id, profile=env["kid"])):
         assert sorted(r["回数"] for r in kzctx.family_rows(history.read_history("連打"))) == [5, 11]
+
+
+def test_kakeibo_row_level_saves(kb):
+    """家族が 同時に 直しても、ほかの 人の 変更が 消えない（変えた 行だけ 当てる）・カテゴリの 名前を かえると 記録も"""
+    c, _ = kb
+    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})
+    post = lambda *ops: c.post("/api/kakeibo/state", json={"queue": list(ops)}).json()
+    t = lambda i, n, m: {"ID": i, "名前": n, "目安": m}
+    r = post({"id": "a1", "type": "save_table", "table": "積立", "rows": [t("t1", "旅行", "1000")], "base": []})
+    base = r["data"]["tsumi"]
+    # 2つの スマホが 同じ 表から それぞれ 直す
+    post({"id": "a2", "type": "save_table", "table": "積立", "rows": base + [t("t2", "車", "2000")], "base": base})
+    r = post({"id": "a3", "type": "save_table", "table": "積立", "rows": [t("t1", "旅行", "5000")], "base": base})
+    got = {x["ID"]: x for x in r["data"]["tsumi"]}
+    assert set(got) == {"t1", "t2"} and got["t1"]["目安"] == "5000"       # 車も 残る
+    # 予算：ほかの 人が 足した カテゴリの 予算は 消さない
+    post({"id": "b1", "type": "save_budgets", "rows": [{"カテゴリ": "食費", "予算": 30000}], "base": []})
+    r = post({"id": "b2", "type": "save_budgets", "rows": [{"カテゴリ": "日用品", "予算": 5000}], "base": []})
+    assert {x["カテゴリ"] for x in r["data"]["budgets"]} == {"食費", "日用品"}
+    # カテゴリの 名前を かえる → 記録・予算も
+    post({"id": "c1", "type": "add_record", "rec": {"ID": "r1", "日付": "2026-12-16", "種類": "支出", "金額": "800", "カテゴリ": "食費", "メモ": ""}})
+    cats = c.get("/api/kakeibo/state").json()["data"]["cats"]
+    rows = [{**x, "名前": "食べ物"} if x["名前"] == "食費" else x for x in cats]
+    r = post({"id": "c2", "type": "save_cats", "rows": rows, "base": cats, "renames": [{"種類": "支出", "from": "食費", "to": "食べ物"}]})
+    assert "error" not in r, r.get("error")
+    names = [x["名前"] for x in r["data"]["cats"]]
+    assert "食べ物" in names and "食費" not in names and len(names) == len(cats)
+    assert r["data"]["records"][0]["カテゴリ"] == "食べ物"
+    assert "食べ物" in {x["カテゴリ"] for x in r["data"]["budgets"]}
+    # へんな 値は 入れない（金額が 数でない）
+    r = post({"id": "d1", "type": "add_record", "rec": {"ID": "r2", "日付": "2026-12-16", "種類": "支出", "金額": "abc", "カテゴリ": "食べ物"}})
+    assert r.get("error") and len(r["data"]["records"]) == 1
+    # 記録を 直す・消すは 1行ずつ
+    rec = {**r["data"]["records"][0], "金額": "900"}
+    r = post({"id": "e1", "type": "update_records", "rows": [rec, {**rec, "ID": "gone"}], "add": [], "del": []})
+    assert [x["金額"] for x in r["data"]["records"]] == ["900"]

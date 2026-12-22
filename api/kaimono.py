@@ -79,6 +79,19 @@ def patch(table, rows, a):
     return out
 
 
+def _write_patch(table, before, after):
+    """変わった 行だけ 書く（表を まるごと 書きかえない：速く、同時に 書いた ほかの 行を こわさない）"""
+    k = key_col(table)
+    keys = [str(r.get(k, "")) for r in before]
+    if "" in keys or len(set(keys)) != len(keys):          # キーの ない 行・同じ キーが ある 表は 今まで どおり 表ごと
+        store.save(table, after)
+        return
+    old = {str(r.get(k)): r for r in before}
+    new = {str(r.get(k)): r for r in after}
+    store.drop_rows(table, k, [x for x in old if x not in new])
+    store.put_rows(table, k, [r for x, r in new.items() if old.get(x) != r])
+
+
 def _log_change(a, rows):
     """何を かえたかを サーバーの ログに 残す（品が 消えた などの とき、あとで 何が あったか わかる ように）"""
     try:
@@ -128,7 +141,7 @@ def post_state(val: dict, request: Request):
                     if a["table"] == "買い物":                                      # 新しく 足された 品（ほかの スマホに 通知）
                         have = {str(r.get("ID")) for r in rows}
                         added += [str(r.get("品名") or "") for r in a.get("add") or [] if isinstance(r, dict) and str(r.get("ID")) not in have]
-                    store.save(a["table"], patch(a["table"], rows, a))
+                    _write_patch(a["table"], rows, patch(a["table"], rows, a))
                 elif a.get("type") == "save_table" and a.get("table") in TABLES:   # 表ごと 書きかえる（キーの ない 行が ある とき）
                     print(f"[買い物] {a['table']}：表ごと 書きかえ {len(store.load(a['table']))} 行 → {len(a.get('rows') or [])} 行", flush=True)
                     store.save(a["table"], [{c: r.get(c, "") for c in store.TABLES[a["table"]]} for r in a.get("rows") or []])

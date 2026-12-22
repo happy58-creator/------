@@ -118,3 +118,91 @@ def append(name, row):
         else:
             save(name, current + [row])
     return row
+
+
+# ---------------------------------------------------------------------------
+# 1行ずつの 保存（表を まるごと 書きかえない：家族が 同時に 変えても ほかの 行は そのまま・記録が ふえても 速い）
+# ---------------------------------------------------------------------------
+def put_rows(name, key_col, rows):
+    """キー列が 同じ 行は 書きかえ、なければ 足す（写しも 同じ ように）"""
+    rows = _clean(name, rows)
+    if not rows:
+        return
+    with _M["lock"]:
+        current = load(name)
+        if not using_sql():
+            idx = {r.get(key_col): i for i, r in enumerate(current)}
+            for r in rows:
+                if r[key_col] in idx:
+                    current[idx[r[key_col]]] = r
+                else:
+                    idx[r[key_col]] = len(current)
+                    current.append(r)
+            save(name, current)
+            return
+        for r in rows:
+            sqlstore.upsert(SQL_PREFIX + name, TABLES[name], key_col, r)
+        idx = {r.get(key_col): i for i, r in enumerate(current)}
+        for r in rows:
+            if r[key_col] in idx:
+                current[idx[r[key_col]]] = r
+            else:
+                idx[r[key_col]] = len(current)
+                current.append(r)
+        _keep(name, _clean(name, current))
+
+
+def drop_rows(name, key_col, keys):
+    """キー列の 値が keys の 行を 消す（写しも）"""
+    keys = {str(k) for k in keys if str(k)}
+    if not keys:
+        return
+    with _M["lock"]:
+        current = load(name)
+        if not using_sql():
+            save(name, [r for r in current if str(r.get(key_col)) not in keys])
+            return
+        sqlstore.delete(SQL_PREFIX + name, TABLES[name], key_col, keys)
+        _keep(name, _clean(name, [r for r in current if str(r.get(key_col)) not in keys]))
+
+
+def add_rows(name, rows):
+    """行を 足す（同じ ID の 行は 足さない）"""
+    rows = _clean(name, rows)
+    with _M["lock"]:
+        current = load(name)
+        if "ID" in TABLES[name]:
+            have = {r.get("ID") for r in current}
+            rows = [r for r in rows if not r.get("ID") or r["ID"] not in have]
+        if not rows:
+            return
+        if not using_sql():
+            save(name, current + rows)
+            return
+        sqlstore.insert(SQL_PREFIX + name, TABLES[name], rows)
+        _keep(name, _clean(name, current) + rows)
+
+
+def merge3(current, base, new, key):
+    """3方向で まぜる：画面が 見て いた 表（base）から 画面が 変えた ところ（new）だけを、いまの 表（current）に 当てる。
+    画面が さわって いない 行は いまの まま（ほかの 家族が その あいだに 足した・直した 行を 消さない）。並びは 画面の とおり"""
+    bk = {key(r): r for r in base}
+    ck = {key(r): r for r in current}
+    out, seen = [], set()
+    for r in new:
+        k = key(r)
+        if k in seen:
+            continue
+        if k in bk and all(str(r.get(c, "")) == str(bk[k].get(c, "")) for c in set(r) | set(bk[k])):
+            if k in ck:                     # 画面は 変えて いない → いまの 行（ほかの 人の 直しを 生かす）
+                out.append(ck[k])
+                seen.add(k)
+            continue                        # ほかの 人が 消した 行は もどさない
+        out.append(r)
+        seen.add(k)
+    for r in current:                       # 画面が 知らない 行（ほかの 人が 足した）は のこす
+        k = key(r)
+        if k not in seen and k not in bk:
+            out.append(r)
+            seen.add(k)
+    return out
