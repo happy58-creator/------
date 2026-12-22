@@ -115,16 +115,20 @@ def ai_comment(items, level, mode, th=False):
 
 
 # ---------------------------------------------------------------- 苦手・とめはねの記録
-TH_TAB, TH_COLS = "とめはね", ["キー", "名前", "字", "画", "日時"]     # 画：とめ・はねを まちがえた 画の番号（「3,5」）
+TH_TAB, TH_COLS = "とめはね", ["キー", "名前", "字", "画", "日時", "利用者ID"]     # 画：とめ・はねを まちがえた 画の番号（「3,5」）
 
 
 def th_marks(name):
     """{字: [まちがえた画の番号]}（その人の分）"""
-    out = {}
+    out, new = {}, {}
+    uid, fam, nm = kzctx.person_of(name)
     for r in datastore.read(TH_TAB, TH_COLS):
-        if kzctx.same_name(r.get("名前"), name) and r.get("画"):
-            out[r.get("字")] = [int(x) for x in str(r.get("画")).split(",") if x.strip().isdigit()]
-    return out
+        if not kzctx.owns(r, uid, fam, nm):
+            continue
+        marks = [int(x) for x in str(r.get("画") or "").split(",") if x.strip().isdigit()]
+        (new if uid and str(r.get("キー") or "").startswith(f"{uid}|") else out)[r.get("字")] = marks    # キーが 利用者IDの 行（新しい 書き方）を 先に
+    out.update(new)
+    return {k: v for k, v in out.items() if v}
 
 
 def th_update(name, results):
@@ -139,7 +143,8 @@ def th_update(name, results):
         before = set(old.get(ch, []))
         after = (before - ok) | fail
         if after != before:
-            datastore.put(TH_TAB, TH_COLS, "キー", {"キー": f"{name}|{ch}", "名前": name, "字": ch,
+            uid = kzctx.person_of(name)[0]
+            datastore.put(TH_TAB, TH_COLS, "キー", {"キー": f"{uid or name}|{ch}", "名前": name, "字": ch, "利用者ID": uid,
                                                    "画": ",".join(str(x) for x in sorted(after)), "日時": now})
 
 

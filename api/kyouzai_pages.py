@@ -101,7 +101,7 @@ def _ctx_for(s, query=None, client=""):
     if age is None and p["種類"] == "大人":
         age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
     c = kzctx.Ctx(name=p["元の名前"] or p["名前"], age=age, admin=_is_page_admin(s.family, p), state=state, query=query,
-                   client=client[:40], family=s.family.id)
+                   client=client[:40], family=s.family.id, profile=p["利用者ID"])
     return c, lock
 
 
@@ -207,9 +207,10 @@ def add_record(body: dict, request: Request):
     sheet = body.get("sheet")
     if sheet not in RECORD_SHEETS:
         raise HTTPException(400)
-    _, name = _me(request)
+    s, name = _me(request)
     fields = {k: v for k, v in (body.get("fields") or {}).items() if k in history.SHEETS[sheet]}
-    history.log_result(sheet, who=name, **fields)
+    with kzctx.using(kzctx.Ctx(name=name, family=s.family.id, profile=s.profile["利用者ID"])):     # 記録の 持ち主（家族ID・利用者ID）
+        history.log_result(sheet, who=name, **fields)
     return {"ok": True}
 
 
@@ -218,8 +219,10 @@ def my_records(sheet: str, request: Request):
     import history
     if sheet not in RECORD_SHEETS:
         raise HTTPException(400)
-    _, name = _me(request)
-    rows = [r for r in history.read_history(sheet) if kzctx.same_name(r.get("名前"), name)]
+    s, name = _me(request)
+    c = kzctx.Ctx(name=name, family=s.family.id, profile=(s.profile or {}).get("利用者ID", ""))
+    with kzctx.using(c):
+        rows = kzctx.mine(history.read_history(sheet))
     return {"rows": rows[-500:]}
 
 

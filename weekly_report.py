@@ -78,7 +78,7 @@ def facts_of(name, start, end):
     a, b = start.strftime("%Y-%m-%d"), (end + timedelta(days=1)).strftime("%Y-%m-%d")
     out, days = [], set()
     for sheet in SUBJECTS:
-        rows = [r for r in history.read_history(sheet) if kzctx.same_name(r.get("名前"), name) and a <= str(r.get("日時")) < b]
+        rows = [r for r in kzctx.mine(history.read_history(sheet), name) if a <= str(r.get("日時")) < b]
         if not rows:
             continue
         days |= {str(r.get("日時"))[:10] for r in rows}

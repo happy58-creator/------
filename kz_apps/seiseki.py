@@ -14,7 +14,7 @@ import voice_store
 
 ss = kzctx.SS
 ADMIN_ONLY = {"ログイン", "入力チェック"}   # ログインの記録・ふざけた入力の記録は管理者だけ
-HIDDEN = {"詳細", "正誤"}                    # 長いので表には出さない（詳細は PDF で見る）
+HIDDEN = {"詳細", "正誤", "家族ID", "利用者ID"}                    # 長いので表には出さない（詳細は PDF で見る）
 
 
 def _who():
@@ -35,7 +35,7 @@ def rows_of(sheet):
             rows = []
         hit = cache[sheet] = (time.time(), rows)
     rows = hit[1]
-    return rows if admin else [r for r in rows if kzctx.same_name(r.get("名前"), me)]
+    return kzctx.family_rows(rows) if admin else kzctx.mine(rows)     # 管理者でも 自分の 家族の 記録だけ
 
 
 # 表ごとの 見せ方：labels＝1行の 説明に 使う 列（さいしょの 列で しぼりこめる）、score＝点の 列、result＝勝ち負けの 列
@@ -78,7 +78,7 @@ def summary(name):
     since = (date.today() - timedelta(days=83)).isoformat()
     days, out = {}, []
     for sheet in sheets:
-        rows = sorted((r for r in rows_of(sheet) if not name or kzctx.same_name(r.get("名前"), name)), key=lambda r: str(r.get("日時", "")))
+        rows = sorted(kzctx.mine(rows_of(sheet), name) if name else rows_of(sheet), key=lambda r: str(r.get("日時", "")))
         if not rows:
             continue
         v = VIEW.get(sheet, {})
@@ -118,10 +118,14 @@ def people():
     admin, me, sheets = _who()
     if not admin:
         return [me]
-    try:
-        names = [str(u.get("名前")) for u in (auth._load_users() or []) if str(u.get("名前") or "").strip() and not auth.is_guest_row(u)]
-    except Exception:
-        names = []
+    ppl = kzctx.family_people()                     # 自分の 家族の 人だけ（別の 家族の 子は 出さない）
+    if ppl:
+        names = [p["names"][0] for p in ppl if p.get("names")]
+    else:
+        try:
+            names = [str(u.get("名前")) for u in (auth._load_users() or []) if str(u.get("名前") or "").strip() and not auth.is_guest_row(u)]
+        except Exception:
+            names = []
     # 同じ 人の 名前（すき間・全角半角だけ ちがう もの）は 1人に まとめる（自分の 書き方を 先に）
     out = {kzctx.name_key(me): me}
     for n in names:
@@ -165,7 +169,8 @@ def handle(v):
         data = voice_store.load(key)
         if not data:
             return {"error": "この録音は もう残っていないよ（新しい10回と、鍵をかけた回だけ残ります）"}
-        if not admin and not kzctx.same_name(data["name"], me):
+        fam_names = [n for p in kzctx.family_people() for n in p.get("names") or []]
+        if (not admin and not kzctx.same_name(data["name"], me)) or (admin and fam_names and not any(kzctx.same_name(data["name"], n) for n in fam_names)):
             return {"error": "この録音は 聞けないよ"}
         if t == "voice":
             return {"key": key, **data}

@@ -9,11 +9,12 @@ import re
 import time
 
 import history
+import kzctx
 import sqlstore
 import story_logic
 
 SHEET = "ストーリー保存"
-HEADER = ["名前", "データ", "更新日時"]
+HEADER = ["名前", "データ", "更新日時", "利用者ID"]       # 利用者ID：セーブの 持ち主（名前が 同じ 別の 家族の 人と まざらない）
 LOCAL_DIR = history.LOCAL_DIR / "story"
 
 
@@ -35,7 +36,13 @@ def _local_path(user_id):
 
 def _row_of(user_id):
     """この人の セーブの 行（名前の すき間・全角半角の ちがいは 同じ 人。同じ 人の 行が いくつか あれば 新しい ほう）"""
-    rows = [r for r in sqlstore.rows(SHEET, HEADER) if story_logic._same_name(r["名前"], user_id)]
+    uid = kzctx.person_of(user_id)[0]
+    every = sqlstore.rows(SHEET, HEADER)
+    if uid:                                   # 利用者IDの ある 行（新しい 書き方）
+        own = sorted((r for r in every if r.get("利用者ID") == uid), key=lambda r: str(r.get("更新日時") or ""))
+        if own:
+            return own[-1]
+    rows = [r for r in every if not r.get("利用者ID") and story_logic._same_name(r["名前"], user_id)]     # 前の 行（名前だけ）
     exact = [r for r in rows if r["名前"] == user_id]
     rows = sorted(exact or rows, key=lambda r: str(r.get("更新日時") or ""))
     return rows[-1] if rows else None
@@ -65,8 +72,12 @@ def save_profile(user_id, data):
     text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     if sqlstore.enabled():
+        uid = kzctx.person_of(user_id)[0]
+        if uid:                          # 持ち主の 利用者IDで 1行（前の 名前だけの 行は そのまま のこる が、もう 読まない）
+            sqlstore.upsert(SHEET, HEADER, "利用者ID", {"名前": user_id, "データ": text, "更新日時": stamp, "利用者ID": uid})
+            return
         row = _row_of(user_id)          # 前の セーブが ちがう すき間の 名前で あれば、その 行に 上書き（行を ふやさない）
-        sqlstore.upsert(SHEET, HEADER, "名前", {"名前": row["名前"] if row else user_id, "データ": text, "更新日時": stamp})
+        sqlstore.upsert(SHEET, HEADER, "名前", {"名前": row["名前"] if row else user_id, "データ": text, "更新日時": stamp, "利用者ID": ""})
         return
     book = history._spreadsheet()
     if book is not None:

@@ -61,9 +61,13 @@ const nfOf = q => NF_OF_Q[q.id] || NF_OF_CAT[q.cat] || 4;
 // ---- 保存（この端末） ----
 const LS_KEY = "fe_v1";
 function loadLocal() { try { return JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch (e) { return {}; } }
-const local = Object.assign({ stats: {}, flags: {}, known: {}, sessions: [], exam: null, examDate: "", unsent: [],
-  days: [], cardSrs: {}, why: {}, whyN: {}, reported: {}, today: null, syncT: {}, trace: {} }, loadLocal());   // days：勉強した日・cardSrs：用語の復習・why：まちがえた理由・today：今日の10問
-function persist() { try { localStorage.setItem(LS_KEY, JSON.stringify(local)); } catch (e) { } }
+// 記録は 人ごとに 分けて 端末に 置く（きょうだいで 同じ 端末を 使っても まざらない）。だれか わかるまでは 前の 置き場所
+const BLANK = () => ({ stats: {}, flags: {}, known: {}, sessions: [], exam: null, examDate: "", unsent: [],
+  days: [], cardSrs: {}, why: {}, whyN: {}, reported: {}, today: null, syncT: {}, trace: {} });
+const nk = u => String(u || "").normalize("NFKC").replace(/\s+/g, "");
+const keyOf = u => u ? `${LS_KEY}:${nk(u)}` : LS_KEY;
+const local = Object.assign(BLANK(), loadLocal());
+function persist() { try { localStorage.setItem(keyOf(local.owner), JSON.stringify(local)); } catch (e) { } }
 
 // ---- 小道具 ----
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -96,6 +100,15 @@ const app = createApp({
       tr: null,             // トレース練習：{ id, ans:{"行-列": 値}, fin, checked, start, focus }
     });
     const L = reactive(local);
+    // 使う 人が きまった／かわった：その 人の 記録に 入れかえる。前の（だれの とも 決まって いない）記録は、はじめに 開いた 人の ものに
+    function switchOwner(u) {
+      let data = null;
+      try { data = JSON.parse(localStorage.getItem(keyOf(u)) || "null"); } catch (e) { data = null; }
+      if (!data && !local.owner) { data = JSON.parse(JSON.stringify(local)); try { localStorage.removeItem(LS_KEY); } catch (e) { } }
+      for (const k of Object.keys(L)) delete L[k];
+      Object.assign(L, BLANK(), data || {}, { owner: u });
+      persist();
+    }
     // この画面は、教材のページの中の背の高い枠（iframe）。画面の真ん中に出すと見えないところに出てしまうので、
     // いま見えている場所（外側のページのスクロール位置）を調べて、そこに出す
     function visibleTop() {
@@ -529,6 +542,7 @@ const app = createApp({
     // ---- サーバーから ----
     KZ.ready(args => {
       S.user = args.user || "";
+      if (S.user && nk(local.owner) !== nk(S.user)) switchOwner(S.user);
       if (KZ.settle(args.acked, S.user)) toast("前に 保存できなかった 結果を 保存しています…");
       if (args.stats) S.server = args.stats;
       if (args.sessions) S.serverSessions = args.sessions;

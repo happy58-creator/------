@@ -18,8 +18,7 @@ def learned(subject):
             rows = history.read_history("学習")
         except Exception:
             rows = []
-        ss[key] = {str(r.get("単元")) for r in rows
-                                 if kzctx.same_name(r.get("名前"), me) and str(r.get("教科")) == subject}
+        ss[key] = {str(r.get("単元")) for r in kzctx.mine(rows, me) if str(r.get("教科")) == subject}
     return ss[key]
 
 

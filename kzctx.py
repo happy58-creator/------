@@ -21,7 +21,7 @@ _cur = contextvars.ContextVar("kz_ctx", default=None)
 class Ctx:
     """いま 使っている 人。state は 端末と 人ごとの 入れもの（たのみごとを またいで 残る）"""
 
-    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None, client="", family=""):
+    def __init__(self, name="", age=None, admin=False, guest=False, state=None, query=None, client="", family="", profile=""):
         self.name = name                    # 記録の「名前」（その人の 今までの 名前）
         self.age = age
         self.admin = bool(admin)
@@ -30,7 +30,8 @@ class Ctx:
         self.query = dict(query or {})      # 画面の URL の ?room=1234 など
         self.notices = []                   # 画面に 出す お知らせ [{"kind", "text"}]
         self.client = client                # 画面の 番号（常時接続で「自分が 変えた」 知らせを 見分ける）
-        self.family = family                # 家族ID（通知を 同じ 家族の 中だけに 送る）
+        self.family = family                # 家族ID（通知を 同じ 家族の 中だけに 送る・記録の 持ち主）
+        self.profile = profile              # 利用者ID（記録の 持ち主。名前が 同じ 別の 家族の 子と まざらない ように）
 
 
 @contextmanager
@@ -115,6 +116,76 @@ def same_name(a, b):
     """同じ 人の 名前か（すき間・全角半角の ちがいは 同じ と みる）"""
     ka = name_key(a)
     return bool(ka) and ka == name_key(b)
+
+
+# ---------------------------------------------------------------------------
+# 記録の 持ち主：家族ID ＋ 利用者ID で 分ける（名前だけ だと、別の 家族の 同じ 名前の 子と まざる）
+#   新しい 行には 家族ID・利用者ID を 入れる（history.log_result など）。
+#   前の 行（IDが ない）は、同じ 家族の 人の 名前と くらべる（scripts/backfill_owner_ids.py で IDを 入れられる）
+# ---------------------------------------------------------------------------
+people = None      # 家族の 人の 一覧を 返す 係 people(家族ID) -> [{"id": 利用者ID, "names": [名前, 元の名前]}]（api が 入れる）
+
+
+def family_people(family=None):
+    fam = ctx().family if family is None else family
+    if people is None or not fam:
+        return []
+    try:
+        return people(fam) or []
+    except Exception as e:
+        print(f"[記録] 家族の 人を 読めない：{type(e).__name__}: {e}", flush=True)
+        return []
+
+
+def person_of(name=None):
+    """その 名前の 人の (利用者ID, 家族ID, 名前)。名前を わたさない／自分の 名前 → 今 使って いる 人。
+    同じ 家族に いない 名前（オンライン対戦の 相手 など）→ ("", "", 名前)：持ち主は わからない"""
+    c = ctx()
+    if name is None or (c.profile and same_name(name, c.name)):
+        return c.profile, c.family, c.name
+    for p in family_people(c.family):
+        if any(same_name(name, n) for n in p.get("names") or []):
+            return p["id"], c.family, name
+    return "", "", name
+
+
+def owns(row, uid, family, name):
+    """記録の 行が その 人の ものか。利用者IDの ある 行は IDで くらべる。ない 行（前の 記録）は 家族と 名前で"""
+    rid = str(row.get("利用者ID") or "")
+    if rid and uid:
+        return rid == uid
+    rfam = str(row.get("家族ID") or "")
+    if rfam and family and rfam != family:
+        return False
+    return same_name(row.get("名前"), name)
+
+
+def mine(rows, name=None):
+    """行の 一覧から、その 人（わたさない ときは 今 使って いる 人）の 行だけ"""
+    uid, fam, nm = person_of(name)
+    return [r for r in rows if owns(r, uid, fam, nm)]
+
+
+def family_rows(rows, family=None):
+    """家族の 中の 人の 行だけ（管理者の 一覧用。別の 家族の 記録は 見せない）"""
+    fam = ctx().family if family is None else family
+    if not fam:
+        return list(rows)
+    ppl = family_people(fam)
+    ids = {p["id"] for p in ppl}
+    names = [n for p in ppl for n in p.get("names") or []]
+    out = []
+    for r in rows:
+        rfam, rid = str(r.get("家族ID") or ""), str(r.get("利用者ID") or "")
+        if rfam:
+            if rfam == fam:
+                out.append(r)
+        elif rid:
+            if rid in ids:
+                out.append(r)
+        elif any(same_name(r.get("名前"), n) for n in names):
+            out.append(r)
+    return out
 
 
 # 常時接続へ「変わった」を 知らせる 係（api/main.py が api.realtime.publish を 入れる。テストなどでは 何も しない）

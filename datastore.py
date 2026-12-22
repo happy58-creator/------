@@ -153,7 +153,7 @@ def my_history(sheet, name=None, days=None):
     """その人の 記録（新しい順）。days を渡すと その日数ぶんだけ"""
     import kzctx
     name = name or kzctx.player_name()
-    rows = [r for r in history.read_history(sheet) if kzctx.same_name(r.get("名前"), name)]
+    rows = kzctx.mine(history.read_history(sheet), name)
     if days:
         since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - days * 86400))
         rows = [r for r in rows if str(r.get("日時")) >= since]

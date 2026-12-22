@@ -32,6 +32,13 @@ SHEETS = {
     "基本情報": ["モード", "内容", "点数", "正解数", "問題数", "時間秒", "合否", "正誤"],          # 基本情報技術者（ITパスポートと同じ形）   # 正誤：1問ごとの正誤（JSON。履歴の表には出さない）
 }
 BASE_COLUMNS = ["日時", "名前"]
+# 記録の 持ち主（名前が 同じ 別の 家族の 子と まざらない ように）。列の いちばん 後ろに つく（前の 表・CSV と 形が あう）
+OWNER_COLUMNS = ["家族ID", "利用者ID"]
+
+
+def columns(sheet):
+    """その 表の 列（日時・名前 ＋ 表ごとの 列 ＋ 持ち主）"""
+    return BASE_COLUMNS + SHEETS[sheet] + OWNER_COLUMNS
 
 
 def _spreadsheet():
@@ -57,7 +64,7 @@ _checked_headers = set()
 def _worksheet(book, name):
     import gspread
 
-    header = BASE_COLUMNS + SHEETS[name]
+    header = columns(name)
     try:
         ws = book.worksheet(name)
     except gspread.WorksheetNotFound:
@@ -87,7 +94,7 @@ def _append_csv(name, row):
     with path.open("a", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         if is_new:
-            writer.writerow(BASE_COLUMNS + SHEETS[name])
+            writer.writerow(columns(name))
         writer.writerow(row)
 
 
@@ -96,11 +103,13 @@ def log_result(sheet, who=None, **fields):
 
     who を渡すと、その名前で記録する（ログイン失敗など、まだ名前が決まっていないとき用）。
     """
+    uid, fam, _nm = kzctx.person_of(who)
     row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or kzctx.player_name()]
     row += [fields.get(col, "") for col in SHEETS[sheet]]
+    row += [fam or "", uid or ""]
     if sqlstore.enabled():
         try:
-            sqlstore.insert(sheet, BASE_COLUMNS + SHEETS[sheet], [dict(zip(BASE_COLUMNS + SHEETS[sheet], row))])
+            sqlstore.insert(sheet, columns(sheet), [dict(zip(columns(sheet), row))])
             print(f"[記録] {sheet}：{row[1]}", flush=True)
             return "mysql"
         except Exception as e:
@@ -166,7 +175,7 @@ def read_history(sheet):
 def _read_raw(sheet):
     if sqlstore.enabled():
         try:
-            return sqlstore.records(sheet, BASE_COLUMNS + SHEETS[sheet])     # 数字は 数に（スプレッドシートの ときと 同じ）
+            return sqlstore.records(sheet, columns(sheet))     # 数字は 数に（スプレッドシートの ときと 同じ）
         except Exception as e:
             print(f"[history] {sheet} を MySQL から 読めない: {type(e).__name__}: {e}", flush=True)
             return []

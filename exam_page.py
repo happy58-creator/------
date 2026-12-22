@@ -147,15 +147,18 @@ def run(cfg, value=None):
     K = cfg["key"]
     if ss.get(f"{K}_rows_for") != me:       # この人の記録（ページを開いたときに1回だけ読む）
         try:
-            ss[f"{K}_rows"] = [r for r in history.read_history(cfg["sheet"]) if kzctx.same_name(r.get("名前"), me)]
+            ss[f"{K}_rows"] = kzctx.mine(history.read_history(cfg["sheet"]))
         except Exception:
             ss[f"{K}_rows"] = []
         ss[f"{K}_rows_for"] = me
-    memo_key = f"{me}|{K}"
+    uid = kzctx.person_of()[0]
+    memo_key = f"{uid or me}|{K}"            # 学習メモの キー：利用者ID（名前が 同じ 別の 家族の 人と まざらない）
+    old_key = f"{me}|{K}"                    # 前の キー（名前）。新しい キーが まだ ない ときだけ 読む
     if me and ss.get(f"{K}_memo_for") != me:  # 学習メモ（別の 端末で 付けた 記録）も ひらいたときに 1回だけ 読む
         memo = {}
         try:
-            row = next((r for r in datastore.read(MEMO_TAB, MEMO_COLS, fresh=True) if r.get("キー") == memo_key), None)
+            rows = datastore.read(MEMO_TAB, MEMO_COLS, fresh=True)
+            row = next((r for r in rows if r.get("キー") == memo_key), None) or next((r for r in rows if r.get("キー") == old_key), None)
             memo = json.loads(row.get("データ") or "{}") if row else {}
         except Exception as e:
             print(f"[学習メモ] 読みこみ: {type(e).__name__}: {e}", flush=True)

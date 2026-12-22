@@ -401,3 +401,29 @@ def test_name_spacing_same_person(env):
     story_profile.save_profile("のがみ　まさき", prof)
     rows = sqlstore.rows(story_profile.SHEET, story_profile.HEADER)
     assert [r["名前"] for r in rows] == ["のがみまさき"] and '"money":778' in rows[0]["データ"]
+
+
+def test_records_are_split_by_family(env):
+    """別の 家族に 同じ 名前の 子が いても、記録は まざらない（家族ID・利用者ID で 分ける）"""
+    other = env["db"].Family(env["db"].family_by_login("otouto")["家族ID"])
+    taro2 = other.add_profile("たろう", "子ども", birthday="2017-01-01")
+    from fastapi.testclient import TestClient
+    c1, c2 = env["c"], TestClient(env["main"].app, base_url="http://localhost")
+    c2.headers["x-kyouzai"] = "1"
+    login(c1)
+    c1.post("/api/profile", json={"profile_id": env["kid"]})
+    login(c2, pw="password-2", lid="otouto")
+    c2.post("/api/profile", json={"profile_id": taro2})
+    assert c1.post("/api/record", json={"sheet": "連打", "fields": {"回数": 11}}).json()["ok"]
+    assert c2.post("/api/record", json={"sheet": "連打", "fields": {"回数": 22}}).json()["ok"]
+    a = c1.get("/api/record", params={"sheet": "連打"}).json()["rows"]
+    b = c2.get("/api/record", params={"sheet": "連打"}).json()["rows"]
+    assert [r["回数"] for r in a] == [11] and [r["回数"] for r in b] == [22]
+    assert a[0]["利用者ID"] == env["kid"] and b[0]["利用者ID"] == taro2
+    # 前の 記録（ID なし・名前だけ）は 名前で 読める。でも 別の 家族の 子が 持ち主の 行は 読まない
+    import history, kzctx
+    history.sqlstore.insert("連打", history.columns("連打"), [{"日時": "2026-01-01 10:00:00", "名前": "たろう", "回数": 5}])
+    assert sorted(r["回数"] for r in c1.get("/api/record", params={"sheet": "連打"}).json()["rows"]) == [5, 11]
+    fam_id = env["db"].family_by_login("nogami")["家族ID"]
+    with kzctx.using(kzctx.Ctx(name="たろう", family=fam_id, profile=env["kid"])):
+        assert sorted(r["回数"] for r in kzctx.family_rows(history.read_history("連打"))) == [5, 11]

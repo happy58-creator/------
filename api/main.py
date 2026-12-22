@@ -36,6 +36,23 @@ app.include_router(push.router)          # スマホへの 通知（Web プッ�
 kzctx.notifier = push.on_event           # 教材の アプリ（オンライン対戦の 招待）の 通知
 
 
+_PEOPLE = {}
+
+
+def _family_people(family_id):
+    """記録の 持ち主を 名前から 引く ための 家族の 人の 一覧（休止中の 人も ふくむ：前の 記録の 持ち主）。30秒 とっておく"""
+    hit = _PEOPLE.get(family_id)
+    if hit and time.time() - hit[0] < 30:
+        return hit[1]
+    out = [{"id": p["利用者ID"], "names": [n for n in (p["名前"], p.get("元の名前")) if n]}
+           for p in db.Family(family_id).profiles(include_paused=True)]
+    _PEOPLE[family_id] = (time.time(), out)
+    return out
+
+
+kzctx.people = _family_people
+
+
 # ---------------------------------------------------------------------------
 # 書きかえる 操作は、画面の JavaScript から だけ 受け付ける（ほかの サイトからの なりすまし 防止）。
 # クッキーは SameSite=Lax。そのうえ 自前の ヘッダーを 必須に すると、ほかの サイトからは 送れない
@@ -220,14 +237,14 @@ def leave_profile(s: Session = Depends(need_login)):
 @app.get("/api/home")
 def home(s: Session = Depends(need_profile)):
     band, sections, items = apps.for_profile(s.profile)
-    return {"band": band, "sections": sections, "apps": items, "progress": progress(s.profile["元の名前"] or s.profile["名前"])}
+    return {"band": band, "sections": sections, "apps": items, "progress": progress(s.profile["元の名前"] or s.profile["名前"], uid=s.profile["利用者ID"], family=s.family.id)}
 
 
 # 「今日の がんばり」に 数える 記録（べんきょうの 表だけ。ゲームは 入れない）
 STUDY_SHEETS = ("計算", "国語", "タイピング", "漢字", "プログラミング", "英語", "スピーキング", "ITパスポート", "基本情報", "学習")
 
 
-def progress(name, today=None):
+def progress(name, today=None, uid="", family=""):
     """ホームの いちばん上：今日 べんきょうした 回数と、何日 続けて いるか（今日 まだ なら 昨日までの 分）"""
     from datetime import date, timedelta
     today = today or date.today()
@@ -236,15 +253,20 @@ def progress(name, today=None):
     if not sqlstore.enabled():
         return {"today": 0, "streak": 0}
     q = sqlstore._q
-    key = kzctx.name_key(name)               # 名前の すき間・全角半角の ちがいは 同じ 人
     for t in STUDY_SHEETS:
         try:
-            rows = sqlstore._run(f"SELECT {q('名前')}, SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} "
-                                 f"WHERE {q('日時')} >= {sqlstore._ph()} GROUP BY {q('名前')}, SUBSTR({q('日時')}, 1, 10)", [since], fetch=True)
+            if "利用者ID" in sqlstore.columns(t):         # 持ち主の 列が ある 表：利用者ID で（前の 行は 家族ID と 名前で）
+                rows = sqlstore._run(f"SELECT {q('名前')}, {q('家族ID')}, {q('利用者ID')}, SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} "
+                                     f"WHERE {q('日時')} >= {sqlstore._ph()} GROUP BY {q('名前')}, {q('家族ID')}, {q('利用者ID')}, SUBSTR({q('日時')}, 1, 10)",
+                                     [since], fetch=True)
+            else:
+                rows = [(w, "", "", d, n) for w, d, n in sqlstore._run(
+                    f"SELECT {q('名前')}, SUBSTR({q('日時')}, 1, 10), COUNT(*) FROM {q(t)} "
+                    f"WHERE {q('日時')} >= {sqlstore._ph()} GROUP BY {q('名前')}, SUBSTR({q('日時')}, 1, 10)", [since], fetch=True)]
         except Exception:
             continue                       # まだ 表が ない
-        for who, d, n in rows:
-            if kzctx.name_key(who) != key:
+        for who, fam, rid, d, n in rows:
+            if not kzctx.owns({"名前": who, "家族ID": fam, "利用者ID": rid}, uid, family, name):
                 continue
             days.add(str(d))
             if str(d) == today.isoformat():
