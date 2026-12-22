@@ -256,3 +256,36 @@ def test_resent_record_for_other_person_is_ignored(kid):
     c = kid["c"]
     r = c.post("/api/a/calc", json={"value": {"type": "start", "grade": "小3", "course": "sansu", "unit": "__mix__", "nonce": "w1"}, "who": "ちがう人"})
     assert r.json()["args"]["reply"] is None and r.json()["who"]
+
+
+def test_story_save_failure_banner(kid, monkeypatch):
+    """セーブ できない ときは 消えない 帯と「もう一度 セーブ」。できたら 消える"""
+    import story_profile
+    c = kid["c"]
+
+    def walk(n, out):
+        out.append(n)
+        for ch in n.get("children", []):
+            walk(ch, out)
+        return out
+    keys = lambda t: [n.get("key") for n in walk(t, []) if n["t"] == "button"]
+    c.get("/api/w/story")
+    real = story_profile.save_profile
+
+    def broken(*a, **k):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(story_profile, "save_profile", broken)
+    c.post("/api/w/story", json={"click": "_story_quest"})
+    c.post("/api/w/story", json={"click": "_story_tap_q_main"})
+    c.post("/api/w/story", json={"click": "_story_mode_main_easy"})
+    t = c.post("/api/w/story", json={"click": "_story_go"}).json()["tree"]
+    comp = next(n for n in walk(t, []) if n["t"] == "component")
+    assert "_story_resave" not in keys(t)                   # 戦闘中は 出さない
+    rnd = comp["args"]["config"]["round"] if "config" in comp["args"] else comp["args"].get("round")
+    t = c.post("/api/w/story", json={"component": {"key": comp["key"], "value": {"round": rnd, "result": "quit", "used": {}}}}).json()["tree"]
+    assert "_story_resave" in keys(t)
+    t = c.post("/api/w/story", json={"click": "_story_resave"}).json()["tree"]
+    assert "_story_resave" in keys(t)                       # まだ だめ → 帯は のこる
+    monkeypatch.setattr(story_profile, "save_profile", real)
+    t = c.post("/api/w/story", json={"click": "_story_resave"}).json()["tree"]
+    assert "_story_resave" not in keys(t)

@@ -447,6 +447,10 @@
   /* 装備の確認 */
   #gearBtn { position:absolute; z-index:60; top:calc(max(8px, env(safe-area-inset-top)) + 68px); right:10px; pointer-events:auto;
     font:600 12px/1 sans-serif; color:var(--ink); background:rgba(0,0,0,.45); border:1px solid rgba(233,214,166,.45); border-radius:999px; padding:7px 11px; cursor:pointer; }
+  #sndBtn { position:absolute; z-index:60; top:calc(max(8px, env(safe-area-inset-top)) + 112px); right:10px; pointer-events:auto;
+    width:44px; height:44px; font:20px/1 sans-serif; background:rgba(0,0,0,.45); border:1px solid rgba(233,214,166,.45); border-radius:50%; cursor:pointer; }
+  #sndBtn.off { opacity:.55; }
+  #app.chanting #sndBtn, #app.tapping #sndBtn { visibility:hidden; }
   #gearSheet { position:absolute; z-index:75; left:0; right:0; bottom:0; transform:translateY(105%); transition:transform .25s ease-out;
     background:rgba(16,12,20,.97); border-top:1px solid rgba(233,214,166,.4); border-radius:18px 18px 0 0; max-height:78vh; max-height:78dvh;
     display:flex; flex-direction:column; padding:14px max(14px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom)); box-shadow:0 -10px 30px rgba(0,0,0,.6); }
@@ -664,6 +668,7 @@
   </div>
   <button id="quit" type="button">やめる</button>
   <button id="gearBtn" type="button">🛡️ 装備</button>
+  <button id="sndBtn" type="button" aria-label="音">🔊</button>
 
   <div class="hud bottom">
     <div id="party"></div>
@@ -785,6 +790,53 @@ window.addEventListener("message", (ev) => {
 });
 
 const $ = (id) => document.getElementById(id);
+// ---- 効果音（ファイルを 使わず その場で 作る 短い 音）と 振動。iPhone は 振動しないので 音で 手ごたえを 出す。
+//      🔊 ボタンで 消せる（この 端末で おぼえる）
+const SFX = (() => {
+  let ctx = null, on = true;
+  try { on = localStorage.getItem("story_sound") !== "0"; } catch (e) {}
+  const ac = () => { if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return null; ctx = new C(); } if (ctx.state === "suspended") ctx.resume(); return ctx; };
+  // 1つの 音：type（波の 形）、f0→f1（高さ）、len（秒）、vol、at（何秒 後から）
+  function tone(type, f0, f1, len, vol, at = 0) {
+    const c = ac(); if (!c) return;
+    const t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + len);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + len + 0.02);
+  }
+  function noise(len, vol, at = 0, hp = 800) {
+    const c = ac(); if (!c) return;
+    const t = c.currentTime + at, b = c.createBuffer(1, Math.ceil(c.sampleRate * len), c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    f.type = "highpass"; f.frequency.value = hp; g.gain.value = vol; src.buffer = b;
+    src.connect(f).connect(g).connect(c.destination); src.start(t);
+  }
+  const SOUNDS = {
+    tap: () => tone("square", 660, 520, 0.05, 0.05),
+    tick: () => tone("sine", 900, 900, 0.03, 0.03),
+    strike: () => { noise(0.12, 0.25, 0, 1200); tone("triangle", 220, 80, 0.15, 0.25); },
+    hurt: () => { tone("sawtooth", 160, 60, 0.22, 0.18); noise(0.1, 0.15, 0, 400); },
+    special: () => [523, 659, 784, 1047].forEach((f, i) => tone("triangle", f, f, 0.16, 0.12, i * 0.08)),
+    boom: () => { noise(0.6, 0.35, 0, 100); tone("sine", 90, 30, 0.6, 0.35); },
+    assist: () => [784, 988, 1319].forEach((f, i) => tone("sine", f, f * 1.01, 0.3, 0.1, i * 0.12)),
+    win: () => [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone("square", f, f, i === 5 ? 0.45 : 0.13, 0.07, i * 0.11)),
+    lose: () => [392, 330, 262, 196].forEach((f, i) => tone("triangle", f, f * 0.98, 0.28, 0.12, i * 0.2)),
+    chest: () => [880, 1175, 1568].forEach((f, i) => tone("sine", f, f, 0.18, 0.1, i * 0.07)),
+  };
+  function play(kind, vib) {
+    if (vib && navigator.vibrate) navigator.vibrate(vib);
+    if (!on || !SOUNDS[kind]) return;
+    try { SOUNDS[kind](); } catch (e) { /* 音が 出せない ときは 振動だけ */ }
+  }
+  function toggle() {
+    on = !on;
+    try { localStorage.setItem("story_sound", on ? "1" : "0"); } catch (e) {}
+    if (on) play("tick");
+    return on;
+  }
+  return { play, toggle, get on() { return on; } };
+})();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 function displayHp(hp) { return hp <= 0 ? 0 : Math.max(1, Math.round(hp)); }
@@ -1131,7 +1183,7 @@ async function attack() {
     $("combo").querySelector(".d").textContent = fmt(G.tapDamage) + " ダメージ";
     const img = curTarget();
     img.classList.add("hit"); clearTimeout(img._t); img._t = setTimeout(() => img.classList.remove("hit"), 60);
-    if (navigator.vibrate) navigator.vibrate(8);
+    SFX.play("tap", 8);
   };
   await new Promise((resolve) => {
     const tick = () => {
@@ -1162,7 +1214,7 @@ async function attack() {
     shake();
     const c = enemyCenter(); popAt(c.x, c.y, fmt(G.tapDamage), "big");
     hitEnemy(total); updateBars();
-    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+    SFX.play("strike", [30, 40, 60]);
     if (G.enemyHp > 1e-9) await procWeapons(G.tapDamage);
   }
   // 攻撃力アップ・陰・影・凍え・会心アップ・連打の時間アップ・ブレイブは、実際に攻撃した回数で減る（かわされた攻撃も数える）
@@ -1279,7 +1331,7 @@ async function grandSkill(s, src, who) {
   g.querySelector(".g-reading").textContent = sc.reading || "";
   g.querySelector(".g-sub").textContent = sc.sub || "";
   g.querySelector(".g-name").innerHTML = [...s.name].map((ch, i) => `<span style="--i:${i}">${esc(ch)}</span>`).join("");
-  if (navigator.vibrate) navigator.vibrate([60, 60, 60, 60, 120]);
+  SFX.play("special", [60, 60, 60, 60, 120]);
   // 1. 星が中心に集まり、金の魔法陣が描かれる
   for (let i = 0; i < 46; i++) {
     const st = document.createElement("div"); st.className = "g-star";
@@ -1320,7 +1372,7 @@ async function grandSkill(s, src, who) {
   g.classList.add("p3");
   await sleep(2100);
   // 4. 光の咆哮が画面を横切り、真っ白に
-  if (navigator.vibrate) navigator.vibrate([400]);
+  SFX.play("boom", [400]);
   g.classList.add("p4");
   await sleep(spirit ? 860 : 520);
   g.classList.add("whiteout");
@@ -1408,7 +1460,7 @@ async function astelAssist(kind) {
   sky.querySelector(".who").textContent = as.speaker || "アステル";
   sky.querySelector(".say").textContent = kind === "feather" ? "呼んでくれたのね。あとは、わたしに任せて" : "大丈夫？　あとは、わたしに任せて";
   sky.classList.remove("on"); void sky.offsetWidth; sky.classList.add("on");
-  if (navigator.vibrate) navigator.vibrate([80, 60, 80]);
+  SFX.play("assist", [80, 60, 80]);
   await sleep(4400);
   sky.classList.remove("on");
   $("stage").classList.remove("lookup"); $("fx").classList.remove("lookup");
@@ -1562,6 +1614,8 @@ function openGear() {
   $("gearSheet").classList.add("open");
 }
 $("gearBtn").onclick = () => { if (G && G.phase !== "tapping") openGear(); };
+$("sndBtn").onclick = (e) => { e.stopPropagation(); const on = SFX.toggle(); $("sndBtn").textContent = on ? "🔊" : "🔇"; $("sndBtn").classList.toggle("off", !on); };
+if (!SFX.on) { $("sndBtn").textContent = "🔇"; $("sndBtn").classList.add("off"); }
 $("gearClose").onclick = () => $("gearSheet").classList.remove("open");
 
 // ---------------------------------------------------------------------------
@@ -1768,7 +1822,7 @@ async function castSpell(sp) {
     ch.querySelector(".rate > div").style.width = p * 100 + "%";
     ch.querySelector(".rateNum").textContent = isAtk ? "約" + fmt(perTap * inside) : Math.round(p * 100) + "%";
     ring.classList.remove("pulse"); void ring.offsetWidth; ring.classList.add("pulse");
-    if (navigator.vibrate) navigator.vibrate(5);
+    SFX.play("tick", 5);
   };
   const t0 = performance.now();
   await new Promise((resolve) => {
@@ -1849,7 +1903,7 @@ async function resolveSpell(sp, rate) {
     if (elemMult > 1) popAt(c.x, c.y + 80, `${el.icon} 弱点！`, "proc");
     else if (elemMult < 1) popAt(c.x, c.y + 80, "いまひとつ…", "proc");
     hitEnemy(dmg); updateBars();
-    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+    SFX.play("strike", [30, 40, 60]);
   } else if (sp.kind === "heal" || sp.kind === "mana" || sp.kind === "full") {
     const before = G.allyHp, mpBefore = G.mp;
     const amount = sp.kind === "full" ? T.max_hp * rate : T.max_hp * sp.heal * k * rate * cm;
@@ -2038,7 +2092,7 @@ async function attackMulti(auto) {
     $("combo").querySelector(".c").textContent = G.tapHits;
     $("combo").querySelector(".d").textContent = fmt(G.tapDamage) + " ダメージ";
     const el = foeEl(i); el.classList.add("hit"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("hit"), 60);
-    if (navigator.vibrate && !auto) navigator.vibrate(8);
+    if (!auto) SFX.play("tap", 8);
   };
   if (auto) {                                   // オート：決まった回数を、時間いっぱいに散らしてタップ
     $("tapzone").onpointerdown = (ev) => ev.preventDefault();
@@ -2090,7 +2144,7 @@ async function attackMulti(auto) {
       if (G.enemyHp > 1e-9) await procWeapons(dmg);
       foeSave();
     }
-    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+    SFX.play("strike", [30, 40, 60]);
     foeLoad(G.foes[keep].dead ? keep : keep);
     foesDown();
     if (d3()) { const who = G.party ? G.mi : 0; setTimeout(() => W3D.lungeBack(who), 1050); }   // 敵の大写しを少し見せてから、いつもの画面へ
@@ -2819,7 +2873,7 @@ async function spellHit(sp, rate, cm, el, M, fx, aim) {
   if (fx) {
     await magicFx(sp, el);
     shake();
-    if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
+    SFX.play("strike", [30, 40, 60]);
   }
   const img = curTarget(); img.classList.remove("struck"); void img.offsetWidth; img.classList.add("struck");
   const c = enemyCenter(); popAt(c.x, c.y, fmt(dmg), "big");
@@ -3016,7 +3070,7 @@ async function foeAttack(i) {
     if (heavyNow) popAt(window.innerWidth / 2, window.innerHeight * 0.4, "💥 重い一撃！", "info");
     if (preStatus) newStatus = inflict(preStatus);
   }
-  if (navigator.vibrate) navigator.vibrate(90);
+  SFX.play("hurt", 90);
   foeSave(); updateBadges();
   if (newStatus && G.allyHp > 1e-9) {
     const st = G.cfg.status[newStatus];
@@ -3519,7 +3573,7 @@ async function enemyTurn() {
     // 3. 新しい状態異常（上で抽選した物）。同じ物は重ならず、残りターンが最初に戻る
     if (preStatus) newStatus = inflict(preStatus);
   }
-  if (navigator.vibrate) navigator.vibrate(90);
+  SFX.play("hurt", 90);
   if (!G.party && G.guardTurns > 0) G.guardTurns--;
   if (G.eBreak > 0) G.eBreak--;
   if (!G.party && G.ward > 0) G.ward--;
@@ -3572,7 +3626,7 @@ async function awaken() {
   bub.style.setProperty("--bubble", "#ff7a3a"); bub.textContent = "……グ、ググ……ォォォ……"; bub.style.display = "block";
   // 1. 地鳴り：だんだん強くゆれ、石が落ち、砂ぼこりが上がる
   $("stage").classList.add("quake"); $("fx").classList.add("quake");
-  if (navigator.vibrate) navigator.vibrate([200, 80, 260, 60, 400]);
+  SFX.play("boom", [200, 80, 260, 60, 400]);
   const dust = document.createElement("div"); dust.className = "dust"; $("app").appendChild(dust); setTimeout(() => dust.remove(), 3300);
   rocks(10, 1200);
   await sleep(1200);
@@ -3592,7 +3646,7 @@ async function awaken() {
   }
   await sleep(900);
   const crack = document.createElement("div"); crack.className = "crack"; $("app").appendChild(crack); setTimeout(() => crack.remove(), 1100);
-  if (navigator.vibrate) navigator.vibrate([500]);
+  SFX.play("boom", [500]);
   await sleep(700);
   $("stage").classList.remove("quake", "hard"); $("fx").classList.remove("quake", "hard");
   if (old) old.remove();
@@ -3638,7 +3692,7 @@ async function specialScene(name, src, focus, color) {
   const nm = sp.querySelector(".name"); nm.style.animation = "none"; void nm.offsetWidth; nm.style.animation = "";
   nm.style.textShadow = color ? `0 0 10px ${color}, 0 0 26px ${color}, 0 0 44px rgba(0,0,0,.6), 0 3px 0 #000` : "";   // 味方の技は、その人の色で光らせる
   sp.style.display = "block";
-  if (navigator.vibrate) navigator.vibrate([120, 60, 300]);
+  SFX.play("special", [120, 60, 300]);
   await sleep(2200);
   sp.style.display = "none";
 }
@@ -3692,6 +3746,7 @@ async function finish(result) {
   if (result === "lose") $("allyIcon").classList.add("down");
   const elapsed = performance.now() - G.startAt;
   if (result === "win" && G.cfg.end_line) { fxEl("dim", {}); await banner("？？？", G.cfg.end_line, 2800, "lose"); }
+  SFX.play(result === "win" ? "win" : result === "lose" ? "lose" : "tick");
   if (result === "win") await banner("撃破！", `${G.turn}ターン ／ ${G.hits}ヒット`, 0, "win");
   else if (result === "escape") await banner("にげた！", "先へ進もう", 0, "");
   else if (result === "lose") await banner("やられた…", `敵の残りHP ${displayHp(G.enemyHp).toLocaleString()}`, 0, "lose");

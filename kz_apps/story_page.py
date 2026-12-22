@@ -43,10 +43,28 @@ ui.state.setdefault("story_round", 0)
 # 保存と記録
 # ---------------------------------------------------------------------------
 def save():
+    """セーブ。できなかったら 消えない 帯を 出す（「もう一度 保存」が 押せる。できるまで 出しつづける）"""
     try:
         story_profile.save_profile(USER, ui.state.story_profile)
+        ui.state.story_save_err = ""
+        return True
     except Exception as e:
-        ui.toast(f"セーブできなかったよ：{e}", icon="⚠️")
+        print(f"[ストーリー] セーブ できない：{type(e).__name__}: {e}", flush=True)
+        ui.state.story_save_err = str(e)[:120] or type(e).__name__
+        return False
+
+
+def save_banner():
+    """セーブ できて いない ときの 帯（どの 画面でも いちばん上。戦闘中は 出さない）"""
+    if not ui.state.get("story_save_err") or ui.state.story_view == "battle":
+        return
+    with ui.container(key="story_saveerr"):
+        ui.markdown("<div class='st-saveerr'>⚠️ <b>まだ セーブ できて いないよ</b><span>このまま 進めると、ここまでの 進み具合が 消えるかも。"
+                    "下の ボタンを 押してね（つながらない ときは 少し 待ってから）</span></div>", unsafe_allow_html=True)
+        if ui.button("💾 もう一度 セーブする", key="_story_resave", type="primary", width="stretch"):
+            if save():
+                ui.state.story_notice = "セーブ できたよ！"
+            ui.rerun()
 
 
 def log_run(summary, run_id):
@@ -385,7 +403,7 @@ def ally_panel_parts(lv, split=False):
                  "style='width:100%;aspect-ratio:1;border-radius:7px;object-fit:cover;display:block'>" for u in uids[:slots]]
         cells += ["<div style='aspect-ratio:1;border-radius:7px;border:1px dashed rgba(233,214,166,.4);display:flex;align-items:center;"
                   "justify-content:center;color:rgba(233,214,166,.6);font-size:16px;font-weight:700'>＋</div>"] * (slots - len(cells))
-        head = f"<div style='font-size:11px;color:#b9ab90;margin-top:5px;line-height:1.2'>{label}</div>" if label else ""
+        head = f"<div style='font-size:12.5px;color:#b9ab90;margin-top:5px;line-height:1.2'>{label}</div>" if label else ""
         return head + f"<div style='display:grid;grid-template-columns:repeat({slots},1fr);gap:3px;margin-top:2px'>{''.join(cells)}</div>"
     slots_html = icon_row(gear, story_data.MAX_GEAR_SLOTS, "🛡️ 装備") + icon_row(acc, story_data.MAX_ACCESSORY_SLOTS, "💍 アクセサリ")
     # 剣の属性は、キャラの絵の下のほうに小さく重ねて出す
@@ -515,7 +533,7 @@ def view_ally_picker():
                         ui.state.story_detail = lv
                         ui.state.story_detail_back = "ally_picker"
                         go("ally_detail")
-                col.markdown(f"<div style='text-align:center;font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;"
+                col.markdown(f"<div style='text-align:center;font-size:12.5px;line-height:1.3;white-space:nowrap;overflow:hidden;"
                              f"text-overflow:ellipsis'>{name}<br>"
                              f"{'Lv.' + str(L.ally_level(profile, lv)) if have else '&nbsp;'}</div>", unsafe_allow_html=True)
                 if have and col.button("えらぶ", key=f"_story_pick_{lv}", width="stretch",
@@ -1174,6 +1192,7 @@ def view_battle():
     outcome = result["result"]
     L.note_battle(profile, result)            # はじめての救援を受けたかなど（勝ち負けに関係なく）
     if outcome == "win":
+        run.pop("lost_here", None)
         L.apply_battle(profile, result)
         rewards = L.clear_stage(profile)
         save()
@@ -1193,6 +1212,7 @@ def view_battle():
         go("between")
     elif outcome == "lose":
         L.restore_checkpoint(profile, result.get("used"))   # 使ったアイテムは戻らない
+        run["lost_here"] = run.get("lost_here", 0) + 1     # この ステージで 何回 負けたか（つぎの 一手の ヒント）
         save()
         go("extra_lost" if run.get("extra") else "retry")
     else:                                      # やめる：ホームへ。次はこのステージの最初から
@@ -1205,6 +1225,17 @@ def view_battle():
 # ---------------------------------------------------------------------------
 # 負けたとき
 # ---------------------------------------------------------------------------
+def retry_hint(run, counts):
+    """負けた 直後に 出す「つぎの 一手」（1つだけ。何回 負けたかで かえる）"""
+    n = run.get("lost_here", 1)
+    if n >= 3:
+        return "なんども 負けるときは、ひとつ 下の 難易度で 育ててから 来るのも 手だよ（中断しても、ここまでの アビリティは もらえる）"
+    if n == 2:
+        return "ホームで 装備と アクセサリを 見直そう。ショップで 回復アイテムを 買ってから 来るのも いいよ"
+    if counts:
+        return "HPが 半分を 切ったら、リュックの アイテムを 使ってみよう。たおす 前に 使いきっても だいじょうぶ"
+    return "リュックが からっぽだよ。いったん ホームへ もどって、回復アイテムを 持ってから 来よう"
+
 def view_retry():
     run = profile["run"]
     enemy = L.run_enemy(run)
@@ -1213,6 +1244,7 @@ def view_retry():
     hp_bar(run["hp"], L.ally_stats(run["ally"], profile)["hp"])
     counts = L.bag_counts(run["bag"])
     ui.markdown("リュック：" + ("".join(item_icon(k, n) for k, n in counts.items()) or "からっぽ"), unsafe_allow_html=True)
+    ui.markdown(f"<div class='st-hint'>💡 <b>つぎの 一手</b><span>{retry_hint(run, counts)}</span></div>", unsafe_allow_html=True)
     col_retry, col_home = ui.columns(2)
     if col_retry.button("⚔️ もう一度たたかう", type="primary", width="stretch"):
         go_battle()
@@ -1606,6 +1638,20 @@ def learn_action(lv, book, replace):
     ui.rerun()
 
 
+save_banner()
+# 押しやすさ・読みやすさ：ボタンは 高さ 44px 以上、小さい 字も 12.5px 以上（ほかの CSS より あとに 書いて 上書き）
+ui.html("""<style>
+.st-key-story_head button, .st-key-story_menu button, .st-key-_story_head_back button { min-height: 44px !important; font-size: 14px !important; }
+.st-key-story_picker button, [class*="st-key-story_panel"] button, .st-key-story_shop_list button { min-height: 44px !important; font-size: 13px !important; }
+.pslot small, .pslot span, .qcard .qc-d, .shop-row .have { font-size: 12.5px !important; }
+.st-saveerr { background: #5a1d1d; border: 2px solid #ff8a7a; color: #fff; border-radius: 14px; padding: 10px 14px; margin: 0 0 8px; line-height: 1.5; }
+.st-saveerr b { display: block; font-size: 16px; }
+.st-saveerr span { font-size: 13.5px; opacity: .9; }
+.st-key-story_saveerr { position: sticky; top: 0; z-index: 50; }
+.st-hint { background: rgba(255,226,138,.12); border: 1px solid rgba(255,226,138,.45); border-radius: 12px; padding: 9px 12px; margin: 8px 0; line-height: 1.5; }
+.st-hint b { color: #ffe28a; margin-right: 6px; }
+.st-hint span { font-size: 14px; }
+</style>""")
 if ui.state.story_view != "home":         # 「トップにもどる」は ホームだけ（ほかの 画面は 左上の「‹ ホーム／‹ もどる」）
     ui.html("<style>a.kz-back{display:none!important}</style>")
 # 戦闘・持ち物（画面いっぱいの 部品）の 下に 白い すき間が 出ない ように
