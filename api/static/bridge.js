@@ -37,12 +37,15 @@
   function remember(args) {
     if (!window.caches || !args || !args.data) return;
     const body = JSON.stringify({ ...args, offline: undefined });
-    caches.open("kz-data").then((c) => c.put(API + "/state", new Response(body, { headers: { "content-type": "application/json" } }))).catch(() => {});
+    caches.open("kz-data").then((c) => c.put(API + "/state", new Response(body, { headers: { "content-type": "application/json", "x-kz-saved": String(Date.now()) } }))).catch(() => {});
   }
 
   async function call(method, body) {
     const res = await request(method, body);
-    if (res.status === 401) { location.replace(HOME); throw new Error("login"); }
+    if (res.status === 401) {                          // ログインが 切れた・取り消された：端末に 残した データも 消す
+      if (window.caches) caches.delete("kz-data").catch(() => {});
+      location.replace(HOME); throw new Error("login");
+    }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const args = await res.json();
     const off = res.headers.get("x-kz-offline") === "1";

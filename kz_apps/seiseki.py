@@ -169,8 +169,8 @@ def handle(v):
         data = voice_store.load(key)
         if not data:
             return {"error": "この録音は もう残っていないよ（新しい10回と、鍵をかけた回だけ残ります）"}
-        fam_names = [n for p in kzctx.family_people() for n in p.get("names") or []]
-        if (not admin and not kzctx.same_name(data["name"], me)) or (admin and fam_names and not any(kzctx.same_name(data["name"], n) for n in fam_names)):
+        # 聞けるのは、見られる スピーキングの 記録（自分の。管理者は 家族の。利用者IDで 分けて ある）に ついた 録音だけ
+        if key not in {rec_key(r) for r in rows_of("スピーキング")}:
             return {"error": "この録音は 聞けないよ"}
         if t == "voice":
             return {"key": key, **data}

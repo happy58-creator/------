@@ -7,7 +7,8 @@
 //   （保存した ものを 出す ときは x-kz-offline: 1 を 付ける。画面は それを 見て「オフライン」に する）
 // ・ほかの /api/ と 常時接続（/rt）は さわらない（ネットが ないと エラーの まま）
 // ・ログインの 画面（x-kz-nocache）は 保存しない
-const VER = "v3";
+const VER = "v4";
+const DATA_DAYS = 30;            // 家計簿の データを オフラインで 出すのは 保存して 30日まで（ログインの 長さと 同じ）
 const PAGES = "kz-pages-" + VER, DATA = "kz-data";
 const MAX_ITEMS = 500;
 const WAIT_PAGE = 5000, WAIT_DATA = 6000;
@@ -40,13 +41,22 @@ async function trim(cache) {
 async function keep(name, key, res) {
   if (!res || res.status !== 200 || res.type !== "basic" || res.headers.get("x-kz-nocache")) return;
   const c = await caches.open(name);
+  if (name === DATA) {                                     // いつ 保存したか（古すぎる データは オフラインでも 出さない）
+    const h = new Headers(res.headers); h.set("x-kz-saved", String(Date.now()));
+    res = new Response(await res.blob(), { status: 200, headers: h });
+  }
   await c.put(key, res);
   if (name === PAGES) await trim(c);
 }
 
 async function fromCache(name, req, nav) {
   const c = await caches.open(name);
-  return (await c.match(req)) || (nav ? await c.match(req, { ignoreSearch: true }) : undefined);
+  const hit = (await c.match(req)) || (nav ? await c.match(req, { ignoreSearch: true }) : undefined);
+  if (hit && name === DATA) {
+    const t = +hit.headers.get("x-kz-saved") || 0;
+    if (Date.now() - t > DATA_DAYS * 86400000) { await caches.delete(DATA); return undefined; }
+  }
+  return hit;
 }
 
 async function marked(res) {
@@ -99,6 +109,10 @@ self.addEventListener("fetch", (e) => {
     try {
       const res = await timeout(net, isData(u) ? WAIT_DATA : WAIT_PAGE);
       if (nav) await checkVersion(res);
+      if (name === DATA && res.status === 401) {          // ログインが 切れた・ほかの 端末から 取り消された → 端末の データも 消す
+        e.waitUntil(caches.delete(DATA).catch(() => {}));
+        return res;
+      }
       e.waitUntil(keep(name, req, res.clone()).catch(() => {}));
       return res;
     } catch (err) {
