@@ -8,7 +8,7 @@
 
 - 名前が 1人の 利用者に だけ あう 行 → その 人の 家族ID・利用者ID を 入れる
 - 2人 いじょうに あう（別の 家族に 同じ 名前）・だれにも あわない 行 → かえない（一覧に 出す）
-- ストーリーの セーブ・漢字の とめはね にも 利用者ID を 入れる。学習メモ（資格の 教材）は キーを「利用者ID|教材」に
+- ストーリーの セーブ・漢字の とめはね にも 利用者ID を 入れる。学習メモ（資格の 教材）・週レポート・みらいすごろくの セーブは キーを 利用者IDに
 """
 import sys
 from collections import Counter
@@ -59,29 +59,49 @@ def fill(table, cols, ppl, apply, family=True, report=None):
     return done
 
 
-def memo_keys(ppl, apply, report):
-    """学習メモ：キー「名前|教材」→「利用者ID|教材」（新しい キーが もう ある ときは かえない）"""
-    import exam_page
-    tab, cols = exam_page.MEMO_TAB, exam_page.MEMO_COLS
+def rekey(tab, cols, key_col, split, join, ppl, apply, report):
+    """キーに 名前が 入って いる 表：名前の 部分を 利用者IDに（新しい キーが もう ある ときは かえない）。
+    split(キー) → (名前, のこり)、join(利用者ID, のこり) → 新しい キー"""
     if tab not in sqlstore.tables():
         return 0
     rows = sqlstore.rows(tab, cols)
-    keys = {r["キー"] for r in rows}
+    keys = {str(r[key_col]) for r in rows}
     done = 0
     for r in rows:
-        name, _, kind = str(r.get("キー") or "").rpartition("|")
-        o = owner(name, ppl)
-        if not name or o in (None, "many"):
+        old = str(r.get(key_col) or "")
+        name, rest = split(old)
+        if not name:
             continue
-        new = f"{o[1]}|{kind}"
-        if new == r["キー"] or new in keys:
+        o = owner(name, ppl)
+        if o in (None, "many"):
+            if o == "many":
+                report[(tab, name, "同じ 名前が 何人も いる")] += 1
+            continue
+        new = join(o[1], rest)
+        if new == old or new in keys:
             continue
         if apply:
             q, ph = sqlstore._q, sqlstore._ph()
-            sqlstore._run(f"UPDATE {q(tab)} SET {q('キー')} = {ph} WHERE {q('キー')} = {ph}", [new, r["キー"]])
+            sqlstore._run(f"UPDATE {q(tab)} SET {q(key_col)} = {ph} WHERE {q(key_col)} = {ph}", [new, old])
         keys.add(new)
         done += 1
     return done
+
+
+def memo_keys(ppl, apply, report):
+    """学習メモ「名前|教材」・週レポート「名前|週のはじめ」→「利用者ID|…」、みらいすごろくの セーブ「名前(@版)」→「id:利用者ID(@版)」"""
+    import exam_page
+    import online
+    import weekly_report
+    bar = lambda k: (k.rpartition("|")[0], k.rpartition("|")[2])
+    n = rekey(exam_page.MEMO_TAB, exam_page.MEMO_COLS, "キー", bar, lambda u, r: f"{u}|{r}", ppl, apply, report)
+    n2 = rekey(weekly_report.TAB, weekly_report.COLS, "キー", bar, lambda u, r: f"{u}|{r}", ppl, apply, report)
+    life = lambda k: ("", "") if k.startswith("id:") else (k.partition("@")[0], k.partition("@")[2])
+    n3 = rekey(online.SAVE_TAB, online.SAVE_COLS, "名前", life, lambda u, r: f"id:{u}" + (f"@{r}" if r else ""), ppl, apply, report)
+    for label, c in (("学習メモ", n), ("週レポート", n2), ("みらいすごろくの セーブ", n3)):
+        if c:
+            print(f"{label}：{c}行 の キーを 利用者IDに {'した' if apply else 'する'}")
+    return n + n2 + n3
 
 
 def main(apply=False):
@@ -107,9 +127,7 @@ def main(apply=False):
             if n:
                 print(f"{tab}：{n}行 に 利用者IDを 入れ{'た' if apply else 'る'}")
             total += n
-    n = memo_keys(ppl, apply, report)
-    if n:
-        print(f"学習メモ：{n}行 の キーを 利用者IDに {'した' if apply else 'する'}")
+    total += memo_keys(ppl, apply, report)
     for (tab, who, why), c in sorted(report.items()):
         print(f"  かえない：{tab}「{who}」{c}行（{why}）")
     print(("書きかえました" if apply else "見る だけ（--apply で 書きかえ）") + f"：{total}行")
