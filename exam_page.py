@@ -158,7 +158,9 @@ def run(cfg, value=None):
         memo = {}
         try:
             rows = datastore.read(MEMO_TAB, MEMO_COLS, fresh=True)
-            row = next((r for r in rows if r.get("キー") == memo_key), None) or next((r for r in rows if r.get("キー") == old_key), None)
+            row = next((r for r in rows if r.get("キー") == memo_key), None)
+            if not row and kzctx.name_is_unique(me):     # 前の キー（名前）は、ほかの 家族に 同じ 名前の 人が いない ときだけ
+                row = next((r for r in rows if r.get("キー") == old_key), None)
             memo = json.loads(row.get("データ") or "{}") if row else {}
         except Exception as e:
             print(f"[学習メモ] 読みこみ: {type(e).__name__}: {e}", flush=True)
@@ -195,7 +197,7 @@ def _take(cfg, val, ss, me, memo_key, done, acked):
             acked.append(val["nonce"])            # 送りなおし：もう 保存されている
             return
         where = history.log_result(cfg["sheet"], **fields)
-        if where in ("mysql", "sheets") or (where == "csv" and history.storage_label().startswith("このパソコン")):
+        if where in ("mysql", "sheets", "outbox") or (where == "csv" and history.storage_label().startswith("このパソコン")):   # outbox：サーバーに あずけた（あとで 自動で 入る）
             # 読みなおさずに、手元の記録にも足しておく
             ss[f"{K}_rows"] = rows + [{"日時": time.strftime("%Y-%m-%d %H:%M:%S"), "名前": me, **fields}]
             acked.append(val["nonce"])
@@ -205,7 +207,8 @@ def _take(cfg, val, ss, me, memo_key, done, acked):
         data = val.get("data")
         text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if isinstance(data, dict) else ""
         if me and text and len(text) <= MEMO_MAX:
-            datastore.put(MEMO_TAB, MEMO_COLS, "キー", {"キー": memo_key, "名前": me, "試験": cfg["exam"], "データ": text, "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
+            if not datastore.put(MEMO_TAB, MEMO_COLS, "キー", {"キー": memo_key, "名前": me, "試験": cfg["exam"], "データ": text, "日時": time.strftime("%Y-%m-%d %H:%M:%S")}):
+                return                            # 保存 できなかった（画面には 知らせて ある）
             ss[f"{K}_memo"] = {"at": (ss.get(f"{K}_memo") or {}).get("at"), "data": data}     # at は そのまま（画面で もう一度 まぜない）
         elif me and text:
             print(f"[学習メモ] 大きすぎるので 書かない（{len(text)}字）", flush=True)

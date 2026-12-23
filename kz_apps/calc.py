@@ -225,8 +225,8 @@ def handle(v):
         return {"notes": ai_notes(v.get("id"))}
     if t == "learned":
         uid = v.get("uid")
-        if uid in U.UNITS:
-            learn_log.mark(SUBJECT, v.get("grade", ""), uid, unit_name(uid))
+        if uid in U.UNITS and not learn_log.mark(SUBJECT, v.get("grade", ""), uid, unit_name(uid)):
+            return {"ok": False}
         return {"ok": True}
     if t == "example":
         uid = v.get("uid")

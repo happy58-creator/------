@@ -36,6 +36,9 @@ def normalize(text):
 
 
 def strip_units(t):
+    # 速さの 書き方：「時速60km」「分速 80m」「秒速5メートル」「時速60キロ」→ 数だけ
+    t = re.sub(r"^(時速|分速|秒速)", "", t)
+    t = re.sub(r"(キロメートル|キロ|メートル)$", "", t)
     for u in sorted(UNITS, key=len, reverse=True):
         if t.endswith(u):
             return t[: -len(u)]

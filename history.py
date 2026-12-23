@@ -194,14 +194,20 @@ def _flush():
 
 def log_once(sheet, token, **fields):
     """同じ token の結果は1回しか保存しない（再描画で二重に記録しないため）。"""
+    import opslog
     done = kzctx.state().setdefault("history_logged", set())
-    if token in done:
+    c = kzctx.ctx()
+    tid = f"{c.profile or kzctx.name_key(c.name)}|{token}"        # 人ごと。サーバーが 起動しなおしても おぼえて いる（データベース）
+    if token in done or opslog.seen("記録", tid):
         print(f"[記録] {sheet}：{token} は もう 記録ずみ", flush=True)
-        return None
+        done.add(token)
+        return "dup"
     done.add(token)
     where = log_result(sheet, **fields)
     if where is None:                       # 保存 できなかった → もう一度 送れば 記録できる ように（「記録ずみ」に しない）
         done.discard(token)
+    else:
+        opslog.mark("記録", tid)
     return where
 
 

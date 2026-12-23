@@ -10,11 +10,28 @@
   const SLOW = 6000;                                            // 常時接続 中の 見に くる 間かく（念のため）
   const API = "/api/a/" + KEY, Q = location.search;
   const sendQueue = [];
-  let busy = false, who = "";
+  let busy = false, who = "", fails = 0, retryT = 0, stuckEl = null;
+  // 3回 つづけて 送れない ときは 消えない 帯（「もう一度 送る」「読みなおす」）。記録は 端末に のこって いるので、読みなおしても 消えない
+  function stuck(on) {
+    if (!on) { if (stuckEl) { stuckEl.remove(); stuckEl = null; } return; }
+    if (stuckEl) { stuckEl.querySelector("b").textContent = `サーバーに とどかないよ（${fails}回）`; return; }
+    stuckEl = document.createElement("div");
+    stuckEl.style.cssText = "position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:99999;width:min(92vw,440px);background:#5a1d1d;color:#fff;" +
+      "border:2px solid #ff8a7a;border-radius:14px;padding:10px 12px;font:700 14px/1.5 sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3)";
+    stuckEl.innerHTML = `<b>サーバーに とどかないよ（${fails}回）</b><div style="font-weight:400;font-size:13px;opacity:.9">けっかや 答えは この 端末に のこして あるよ。つながったら 送りなおすね。</div>` +
+      `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button data-k="reload" style="min-height:40px;border:0;border-radius:10px;padding:0 12px;font:700 14px sans-serif">読みなおす</button>` +
+      `<button data-k="again" style="min-height:40px;border:0;border-radius:10px;padding:0 12px;font:700 14px sans-serif;background:#ffd166">もう一度 送る</button></div>`;
+    stuckEl.onclick = (e) => {
+      const k = e.target.dataset && e.target.dataset.k;
+      if (k === "reload") location.reload();
+      if (k === "again") { clearTimeout(retryT); flush(); }
+    };
+    document.body.appendChild(stuckEl);
+  }
 
   // ---- 送れなかった 記録（答え合わせ・おわった 結果）は この 端末に のこし、つぎに 開いた とき 同じ 人なら 送りなおす ----
   const OUT = "kz_out:" + KEY;
-  const isRecord = (v) => v && (["done", "check", "log"].includes(v.type) || (typeof v.id === "string" && "result" in v));
+  const isRecord = (v) => v && (["done", "check", "log", "typing_done", "code_done"].includes(v.type) || (typeof v.id === "string" && "result" in v));
   const outLoad = () => { try { return JSON.parse(localStorage.getItem(OUT) || "[]"); } catch (e) { return []; } };
   const outSave = (a) => { try { if (a.length) localStorage.setItem(OUT, JSON.stringify(a.slice(-20))); else localStorage.removeItem(OUT); } catch (e) {} };
   const outAdd = (v) => { if (isRecord(v) && v.nonce) outSave([...outLoad().filter((x) => x.v.nonce !== v.nonce), { v, who, at: Date.now() }]); };
@@ -102,11 +119,23 @@
       outDone(sent);
     } catch (e) {
       if (String(e.message) === "login") return;
-      notice("つながらなかったよ。つながったら もう一度 送るね");
+      const st = +(String(e.message).match(/^HTTP (\d+)/) || [])[1] || 0;
       busy = false;
-      setTimeout(flush, 4000);
+      if (st >= 400 && st < 500 && st !== 408 && st !== 429) {   // 何度 送っても 受けとって もらえない 操作 → 捨てて つぎへ（後ろを 止めない）
+        const bad = sendQueue.shift();
+        outDone(bad);
+        fails = 0; stuck(false);
+        notice("この 操作は サーバーが 受けとれなかったので、取りやめたよ");
+        flush();
+        return;
+      }
+      fails++;
+      if (fails >= 3) stuck(true); else notice("つながらなかったよ。つながったら もう一度 送るね");
+      clearTimeout(retryT);
+      retryT = setTimeout(flush, Math.min(30000, 4000 * fails));
       return;
     }
+    fails = 0; stuck(false);
     busy = false;
     flush();
   }

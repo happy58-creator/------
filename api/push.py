@@ -235,6 +235,14 @@ sent_log = []                      # テスト用（送った 知らせ。さい
 def _loop():
     while True:
         sub, msg = _q.get()
+        try:
+            _send(sub, msg)
+        except Exception as e:                       # 1つの 知らせで こけても、送る 係は 止めない
+            print(f"[通知] 送る 係で エラー：{type(e).__name__}: {e}", flush=True)
+
+
+def _send(sub, msg):
+    if True:
         code = send_one(sub, msg)
         sent_log.append((sub.get("名前"), msg, code))
         del sent_log[:-50]
@@ -249,9 +257,9 @@ def _loop():
 
 def queue_send(subs, title, body, url="/", tag=""):
     global _worker
-    if _worker is None:
+    if _worker is None or not _worker.is_alive():            # 止まって いたら 作りなおす
         with _lock:
-            if _worker is None:
+            if _worker is None or not _worker.is_alive():
                 _worker = threading.Thread(target=_loop, daemon=True, name="push")
                 _worker.start()
     for s in subs:

@@ -9,6 +9,7 @@ import importlib
 import json
 import re
 import threading
+import time
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Request
@@ -69,6 +70,7 @@ BACK_CSS = ('<style>.kz-back{display:inline-flex;align-items:center;gap:6px;marg
             'box-shadow:0 2px 8px rgba(84,43,105,.08)}.kz-back:active{transform:scale(.97)}</style>')           # 画面が サーバーを 見に くる 間かく（ミリ秒）
 
 _STATES = {}                      # (端末, 利用者) → session_state
+_USED = {}                        # (端末, 利用者) → さいごに 使った 時刻
 _LOCKS = {}
 _GLOBAL = threading.Lock()
 
@@ -91,12 +93,17 @@ def _ctx_for(s, query=None, client=""):
     with _GLOBAL:
         state = _STATES.setdefault(k, {})
         lock = _LOCKS.setdefault(k, threading.Lock())
+        now = time.time()
+        _USED[k] = now
+        if len(_USED) > 300:                 # 3日 使って いない 端末・人の 作業中の 中身は すてる（たまりつづけない ように）
+            for old in [x for x, t in _USED.items() if now - t > 3 * 86400]:
+                _USED.pop(old, None); _STATES.pop(old, None); _LOCKS.pop(old, None)
     p = s.profile
     age = None
     try:
-        y, m, d = (int(x) for x in p["誕生日"].split("-"))
+        y, m, d = (int(x) for x in str(p["誕生日"] or "").split("-"))
         age = apps.age_on(date(y, m, d))
-    except ValueError:
+    except (ValueError, TypeError):
         pass
     if age is None and p["種類"] == "大人":
         age = 20                     # 誕生日の ない 大人は 大人の 言葉・問題に（年齢が ないと 小学生 あつかいに なる）
@@ -181,6 +188,7 @@ def page(key, request: Request):
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
     d = PAGES[key][1]
     html = (WEB / d / "index.html").read_text(encoding="utf-8")
+    kbd = _kbd_note(key)
     inject = (f'<base href="/web/{d}/">\n{_head("kyouzai", title)}\n'
               + ('<script src="/static/rt.js"></script>\n' if key in RT else "")
               + f'<script src="/static/kz_bridge.js" data-key="{key}" data-poll="{POLL.get(key, 0)}" data-rt="{RT.get(key, "")}"></script>\n'
@@ -188,8 +196,20 @@ def page(key, request: Request):
               '<style>body{max-width:900px;margin:0 auto!important;padding:8px 8px 24px!important;box-sizing:border-box}</style>\n'
               + BACK_CSS + "\n" + _pdf_viewer())
     html = html.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n' + inject, 1)
-    html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + "\n" + BACK_BAR, html, count=1)
+    html = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + "\n" + BACK_BAR + kbd, html, count=1)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+
+def _kbd_note(key):
+    """キーボードが 前提の 教材：タッチだけの 端末（スマホ など）では 上に 帯を 出す（×で とじる）"""
+    if key not in apps.KEYBOARD:
+        return ""
+    return """
+<div id="kz-kbd" style="display:none;margin:6px 0 8px;padding:10px 12px;border-radius:12px;background:#efedff;border:1.5px solid #b9b2ff;color:#3b318f;font:700 14px/1.5 sans-serif;gap:8px;align-items:flex-start">
+<span style="flex:1">⌨️ この 教材は <b>キーボードで 入力</b>します。スマホの 画面だけでは ほとんど 進められません。パソコンや キーボードつきの タブレットで あそんでね。</span>
+<button type="button" aria-label="とじる" style="border:0;background:none;font:700 18px sans-serif;color:#3b318f;min-width:36px;min-height:36px" onclick="this.parentNode.remove()">×</button></div>
+<script>(function(){var m=window.matchMedia;if(m&&m("(pointer: coarse)").matches&&!m("(any-pointer: fine)").matches){var e=document.getElementById("kz-kbd");if(e){e.style.display="flex";}}})();</script>
+"""
 
 
 @router.get("/web/{d}/{name:path}")
@@ -214,10 +234,14 @@ def add_record(body: dict, request: Request):
     if sheet not in RECORD_SHEETS:
         raise HTTPException(400)
     s, name = _me(request)
+    if body.get("who") and body["who"] != s.profile["利用者ID"]:     # 送りなおしの 記録が ちがう 人の もの → 入れない
+        raise HTTPException(412, "ちがう 人の 記録です")
     fields = {k: v for k, v in (body.get("fields") or {}).items() if k in history.SHEETS[sheet]}
     with kzctx.using(kzctx.Ctx(name=name, family=s.family.id, profile=s.profile["利用者ID"])):     # 記録の 持ち主（家族ID・利用者ID）
-        history.log_result(sheet, who=name, **fields)
-    return {"ok": True}
+        where = history.log_result(sheet, who=name, **fields)
+    if where is None:                                   # 保存 できなかった ことを 画面に 知らせる（成功に 見せない）
+        raise HTTPException(503, "記録を 保存 できませんでした。少し あとで もう一度 ためしてね")
+    return {"ok": True, "where": where}
 
 
 @router.get("/api/record")

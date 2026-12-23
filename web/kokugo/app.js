@@ -211,7 +211,7 @@ createApp({
       Kit.ask({ type: "lquiz", lid: id }, r => { S.lqWait = ""; if (r.quiz) { S.lq[id] = r.quiz; S.lqAns[id] = {}; S.lqChecked[id] = false; } });
     }
     function markLearned(it) {
-      Kit.ask({ type: "learned", grade: S.grade, uid: it.uid, title: it.obj.title }, () => toast(it.kind === "work" ? "✓ 読んだ！ に しました" : "✓ 学んだ！ に しました"));
+      Kit.ask({ type: "learned", grade: S.grade, uid: it.uid, title: it.obj.title }, r => toast(r && r.ok === false ? "⚠️ 保存 できなかったよ。少し あとで もう一度 押してね" : it.kind === "work" ? "✓ 読んだ！ に しました" : "✓ 学んだ！ に しました"));
     }
     const workCourse = w => { let c = (C.value.workCourse || {})[S.grade]; if (c && w.kind === "kindai") c = school.value === "高" ? "gengo_bunka" : null; return c; };
     const isOrig = w => ["kobun", "waka", "kindai"].includes(w.kind);

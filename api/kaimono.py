@@ -5,6 +5,7 @@
 保存は 家計簿と 同じ kakeibo/kb_store.py（MySQL の「家計簿_買い物」「家計簿_店舗」などの 表。表の 名前は 今までと 同じ）。
 """
 import sys
+import re
 import threading
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import config, push, realtime
+import opslog  # noqa: E402
 from .appauth import AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
@@ -58,11 +60,31 @@ def key_col(table):
     return "ID" if "ID" in cols else cols[0]
 
 
+NUM_COLS = {"緯度", "経度", "並び", "値段", "量", "入数", "単価", "基準量", "税"}     # 数（空も よい）
+_NUM = re.compile(r"^-?\d+(\.\d+)?$")
+
+
+def clean_row(table, r, only_given=False):
+    """画面から 来た 行を 表の 形に（知らない 列は すてる・長すぎる 文字は 切る・数の 列は 数か 空）。家計簿と 同じ 考え方"""
+    if not isinstance(r, dict):
+        raise ValueError("行の 形が ちがいます")
+    out = {}
+    for c in store.TABLES[table]:
+        if only_given and c not in r:
+            continue
+        v = r.get(c, "")
+        v = "" if v is None or isinstance(v, (dict, list)) else str(v)[:(2000 if c in ("メモ", "コメント") else 300)]
+        if c in NUM_COLS and v.strip() and not _NUM.match(v.replace(",", "").strip()):
+            raise ValueError(f"{c}が 数では ありません（{v[:20]}）")
+        out[c] = v
+    return out
+
+
 def patch(table, rows, a):
     """いまの 表に、画面で 変えた 分だけを 当てる（家族が 同時に 変えても、オフラインで 変えても、ほかの 行・列は そのまま）。
     a = {add: [行], up: {キー: {列: 値}}, del: [キー]}。もう 消された 行への up は 何も しない。同じ キーの add は 上書き（2回 届いても 1行）"""
     cols, k = store.TABLES[table], key_col(table)
-    clean = lambda r: {c: "" if r.get(c) is None else str(r.get(c)) for c in cols if c in r}
+    clean = lambda r: clean_row(table, r, only_given=True)
     gone = {str(x) for x in a.get("del") or []}
     up = {str(key): clean(ch) for key, ch in (a.get("up") or {}).items() if isinstance(ch, dict)}
     out = [{**r, **up.get(str(r.get(k, "")), {})} for r in rows if str(r.get(k, "")) not in gone]
@@ -134,6 +156,9 @@ def post_state(val: dict, request: Request):
         for a in val.get("queue") or []:
             if not isinstance(a, dict) or a.get("id") in done:
                 continue
+            if opslog.seen("買い物", a.get("id")):          # 起動しなおす 前に もう 当てた 操作
+                done.append(a["id"])
+                continue
             try:
                 if a.get("type") == "patch" and a.get("table") in TABLES:         # 1行ずつの 変化（ふつうは こちら）
                     rows = store.load(a["table"])
@@ -144,12 +169,21 @@ def post_state(val: dict, request: Request):
                     _write_patch(a["table"], rows, patch(a["table"], rows, a))
                 elif a.get("type") == "save_table" and a.get("table") in TABLES:   # 表ごと 書きかえる（キーの ない 行が ある とき）
                     print(f"[買い物] {a['table']}：表ごと 書きかえ {len(store.load(a['table']))} 行 → {len(a.get('rows') or [])} 行", flush=True)
-                    store.save(a["table"], [{c: r.get(c, "") for c in store.TABLES[a["table"]]} for r in a.get("rows") or []])
+                    store.save(a["table"], [clean_row(a["table"], r) for r in a.get("rows") or [] if isinstance(r, dict)])
+                else:                                                               # 知らない 操作を「保存 できた」に しない
+                    raise ValueError(f"知らない 操作です（{a.get('type')} / {a.get('table')}）")
+            except opslog.BAD as e:                                                 # 形が へん → 捨てて 知らせる（後ろを 止めない）
+                print(f"[買い物] 入れられない 操作：{type(e).__name__}: {e}", flush=True)
+                error = f"保存できない 操作が ありました：{e}"
+                done.append(a["id"])
+                opslog.mark("買い物", a["id"])
+                continue
             except Exception as e:
                 print(f"[買い物] 保存できませんでした：{type(e).__name__}: {e}", flush=True)
                 error = f"保存できませんでした（{type(e).__name__}）"
                 break
             done.append(a["id"])
+            opslog.mark("買い物", a["id"])
             saved += 1
     if saved:                                    # ほかの 端末（家族の スマホ）に すぐ 知らせる
         realtime.publish("kb", by=request.headers.get("x-kz-client", ""))

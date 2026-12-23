@@ -20,7 +20,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 
 export type Profile = { id: string; name: string; icon: string; color: string; kind: string; pin: boolean };
 export type SessionInfo = { family: { name: string }; profile: Profile | null; roles: string[]; profiles: Profile[] };
-export type AppItem = { key: string; icon: string; title: string; desc: string; section: string; tag: string };
+export type AppItem = { key: string; icon: string; title: string; desc: string; section: string; tag: string; kbd?: string };
 export type HomeInfo = { band: "小" | "中" | "高"; sections: { key: string; title: string }[]; apps: AppItem[];
   progress?: { today: number; streak: number } };
 

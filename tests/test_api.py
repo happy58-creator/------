@@ -457,10 +457,12 @@ def test_records_are_split_by_family(env):
     b = c2.get("/api/record", params={"sheet": "連打"}).json()["rows"]
     assert [r["回数"] for r in a] == [11] and [r["回数"] for r in b] == [22]
     assert a[0]["利用者ID"] == env["kid"] and b[0]["利用者ID"] == taro2
-    # 前の 記録（ID なし・名前だけ）は 名前で 読める。でも 別の 家族の 子が 持ち主の 行は 読まない
+    # 前の 記録（ID なし・名前だけ）は、ほかの 家族に 同じ 名前の 人が いると だれの ものか わからない → どちらにも 見せない
+    # （scripts/backfill_owner_ids.py で 持ち主を つけて から 見える）
     import history, kzctx
     history.sqlstore.insert("連打", history.columns("連打"), [{"日時": "2026-01-01 10:00:00", "名前": "たろう", "回数": 5}])
-    assert sorted(r["回数"] for r in c1.get("/api/record", params={"sheet": "連打"}).json()["rows"]) == [5, 11]
+    assert sorted(r["回数"] for r in c1.get("/api/record", params={"sheet": "連打"}).json()["rows"]) == [11]
+    assert sorted(r["回数"] for r in c2.get("/api/record", params={"sheet": "連打"}).json()["rows"]) == [22]
     fam_id = env["db"].family_by_login("nogami")["家族ID"]
     with kzctx.using(kzctx.Ctx(name="たろう", family=fam_id, profile=env["kid"])):
         assert sorted(r["回数"] for r in kzctx.family_rows(history.read_history("連打"))) == [5, 11]
@@ -518,3 +520,19 @@ def test_kakei_password_change_logs_out_others(kb):
     me = next(d for d in c.get("/api/kakeibo/devices").json()["devices"] if not d["current"])
     assert c.post("/api/kakeibo/devices/revoke", json={"id": me["id"]}).json()["self"] is False
     assert other.get("/api/kakeibo/state").status_code == 401
+
+
+def test_kakeibo_resend_after_restart_is_not_doubled(kb):
+    """返事が とどかずに 同じ 操作が また 来ても（サーバーが 起動しなおした あとでも）2回 当てない。知らない 操作は エラーに"""
+    import opslog
+    c, kakeibo = kb
+    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})
+    op = {"id": "op-x1", "type": "add_record", "rec": {"日付": "2026-12-16", "種類": "支出", "金額": "300", "カテゴリ": "食費", "メモ": ""}}
+    c.post("/api/kakeibo/state", json={"queue": [op]})
+    kakeibo.AUTH.sessions.clear()                    # 起動しなおし（メモリの「済み」が 消える）
+    opslog._mem.clear()
+    c.post("/api/kakeibo/login", json={"password": "kakeibo-pass"})
+    r = c.post("/api/kakeibo/state", json={"queue": [op]}).json()
+    assert len(r["data"]["records"]) == 1 and "op-x1" in r["done"]
+    r = c.post("/api/kakeibo/state", json={"queue": [{"id": "op-x2", "type": "なにか"}, {**op, "id": "op-x3"}]}).json()
+    assert "知らない" in r["error"] and len(r["data"]["records"]) == 2       # 知らない 操作で 後ろが 止まらない

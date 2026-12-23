@@ -280,9 +280,9 @@ def handle(v):
         return {"notes": ai_explain.cached_explanations(f"jp-{v.get('run')}", "国語", K.GRADE_NAMES.get(grade, ""), items)}
     if t == "learned":
         uid = str(v.get("uid") or "")
-        if uid.startswith(("lec_", "work_")):
-            learn_log.mark(SUBJECT, grade, uid, str(v.get("title") or uid))
-        return {}
+        if uid.startswith(("lec_", "work_")) and not learn_log.mark(SUBJECT, grade, uid, str(v.get("title") or uid)):
+            return {"ok": False}
+        return {"ok": True}
     if t == "lquiz":
         lid = v.get("lid")
         return {"lid": lid, "quiz": KL.make_quiz(lid, random.Random())}

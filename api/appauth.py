@@ -140,6 +140,11 @@ class AppAuth:
     def logout(self, key):
         """ログアウトすると、家計簿・買い物の 両方から 出る"""
         db.run(f"UPDATE {db.q('アプリの端末')} SET {db.q('取り消し')} = 1 WHERE {db.q('鍵')} = {db.ph()}", [key])
+        try:                                                  # この 端末への 通知も 止める（ログアウトした スマホに とどかない ように）
+            from . import devices
+            devices._drop_push(("kakeibo", "kaimono"), devices=[key])
+        except Exception as e:
+            print(f"[ログアウト] 通知の 宛先を 消せない：{type(e).__name__}: {e}", flush=True)
         for a in APPS.values():
             a.sessions.pop(key, None)
         resp = JSONResponse({"logged_out": True})

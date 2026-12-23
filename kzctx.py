@@ -123,6 +123,19 @@ def same_name(a, b):
 #   新しい 行には 家族ID・利用者ID を 入れる（history.log_result など）。
 #   前の 行（IDが ない）は、同じ 家族の 人の 名前と くらべる（scripts/backfill_owner_ids.py で IDを 入れられる）
 # ---------------------------------------------------------------------------
+name_owners = None  # その 名前の 人が ぜんぶの 家族で 何人 いるか name_owners(名前) -> int（api が 入れる。ない ときは 1）
+
+
+def name_is_unique(name):
+    """名前だけの 前の 記録を その 人の ものと みて よいか（ほかの 家族に 同じ 名前の 人が いない）"""
+    if not name_key(name):
+        return False
+    try:
+        return (name_owners(name) if name_owners else 1) <= 1
+    except Exception:
+        return False
+
+
 people = None      # 家族の 人の 一覧を 返す 係 people(家族ID) -> [{"id": 利用者ID, "names": [名前, 元の名前]}]（api が 入れる）
 
 
@@ -155,9 +168,10 @@ def owns(row, uid, family, name):
     if rid and uid:
         return rid == uid
     rfam = str(row.get("家族ID") or "")
-    if rfam and family and rfam != family:
-        return False
-    return same_name(row.get("名前"), name)
+    if rfam or rid:                         # 持ち主の わかる 行：家族が 同じ ときだけ 名前で（見る 側の 家族が わからなければ 見せない）
+        return bool(family) and rfam == family and same_name(row.get("名前"), name)
+    # 家族も IDも ない 前の 記録：ほかの 家族に 同じ 名前の 人が いない ときだけ
+    return same_name(row.get("名前"), name) and name_is_unique(name)
 
 
 def mine(rows, name=None):

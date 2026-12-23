@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import config, db, devices, push, realtime, security
+import opslog  # noqa: E402
 from .appauth import APPS, AppAuth
 
 KB_DIR = config.ROOT / "kakeibo"
@@ -181,6 +182,9 @@ def _rename_cats(renames):
         return
     recs = [{**r, "カテゴリ": ren[(r["種類"], r["カテゴリ"])]} for r in store.load("記録") if (r["種類"], r["カテゴリ"]) in ren]
     store.put_rows("記録", "ID", recs)
+    subs = [{**r, "カテゴリ": exp_name} for r in store.load("サブスク")
+            for exp_name in [ren.get((calc.EXPENSE, r.get("カテゴリ")))] if exp_name]      # サブスクの カテゴリも（支出）
+    store.put_rows("サブスク", "ID", subs)
     exp = {f: t for (k, f), t in ren.items() if k == calc.EXPENSE}
     if exp:
         bud = store.load("予算")
@@ -260,6 +264,10 @@ def apply(a):
             raise BadInput("支出と 収入の カテゴリが 1つずつは いります")
         store.save("カテゴリ", merged)
         _rename_cats(a.get("renames"))
+    elif t == "save_table":
+        raise BadInput(f"この 表は ここでは 保存 できません（{a.get('table')}）")
+    else:                                                    # 知らない 操作を「保存 できた」に しない
+        raise BadInput(f"知らない 操作です（{t}）。アプリを 読みなおしてね")
 
 
 def last_units():
@@ -291,7 +299,10 @@ def read_ocr(req):
         shops = [n for r in store.load("店舗") for n in [r.get("店名", "")] + re.split(r"[、,，・/\s]+", r.get("別名", "")) if n]
     except Exception:
         shops = []
-    return {"id": req.get("id"), **ocr.read_receipts(req.get("images") or [], cats, names, shops)}
+    images = req.get("images") or []
+    if len(images) > 10:                                   # だまって 切らない
+        return {"id": req.get("id"), "error": f"写真が 多すぎます（{len(images)}枚）。10枚までに して もう一度 送ってね"}
+    return {"id": req.get("id"), **ocr.read_receipts(images, cats, names, shops)}
 
 
 def data():
@@ -341,25 +352,30 @@ def post_state(val: dict, request: Request):
         done.append(req["id"])
         s["ocr"] = read_ocr(req)
     saved = 0
-    adding = any(isinstance(a, dict) and a.get("id") not in done and a.get("type") in ADDS for a in val.get("queue") or [])
+    queue = [a for a in val.get("queue") or [] if isinstance(a, dict) and a.get("id") not in done]
+    for a in queue:                              # サーバーが 起動しなおす 前に もう 当てた 操作（返事が とどかなかった 分）
+        if opslog.seen("家計簿", a["id"]):
+            done.append(a["id"])
+    queue = [a for a in queue if a["id"] not in done]
+    adding = any(a.get("type") in ADDS for a in queue)
     month = date.today().isoformat()[:7]
     before = _spent(month) if adding else None
     with _LOCK:
-        for a in val.get("queue") or []:
-            if not isinstance(a, dict) or a.get("id") in done:
-                continue
+        for a in queue:
             try:
                 apply(a)
-            except BadInput as e:                                                  # 値が へん → その 操作は 捨てて 知らせる（つぎの 操作が つまらない ように）
-                print(f"[家計簿] 入れられない 値：{e}", flush=True)
-                error = f"保存できない 値が ありました：{e}"
+            except (BadInput, *opslog.BAD) as e:                                   # 値や 形が へん → その 操作は 捨てて 知らせる（つぎの 操作が つまらない ように）
+                print(f"[家計簿] 入れられない 操作 {a.get('type')}：{type(e).__name__}: {e}", flush=True)
+                error = f"保存できない 値が ありました：{e if isinstance(e, BadInput) else '形が ちがう 操作（' + str(a.get('type')) + '）'}"
                 done.append(a["id"])
+                opslog.mark("家計簿", a["id"])
                 continue
             except Exception as e:                                                 # 保存 できなかった ときは 知らせる（操作は 捨てない）
                 print(f"[家計簿] 保存できませんでした：{type(e).__name__}: {e}", flush=True)
                 error = f"保存できませんでした（{type(e).__name__}）"
                 break
             done.append(a["id"])
+            opslog.mark("家計簿", a["id"])
             saved += 1
     if saved:                                    # ほかの 端末（家族の スマホ）に すぐ 知らせる
         realtime.publish("kb", by=request.headers.get("x-kz-client", ""))

@@ -68,17 +68,26 @@ def read(tab, cols, fresh=False):
             vals = ws.get_all_values()
             head = vals[0] if vals else cols
             rows = [dict(zip(head, v)) for v in vals[1:] if any(v)]
-    except Exception as e:
+    except Exception as e:                  # 読めない：前に 読んだ 分を 返す。空を おぼえない（「空に 見える」が 続かない ように）
         print(f"[datastore] {tab} を 読めない: {type(e).__name__}: {e}", flush=True)
-        rows = hit[1] if hit else []
+        _warn(f"データを 読めなかったよ（{tab}）。少し あとで 読みなおしてね")
+        return hit[1] if hit else []
     _cache[tab] = (time.time(), rows)
     return rows
+
+
+def _warn(msg):
+    try:
+        import kzctx
+        kzctx.toast(msg, "warning")
+    except Exception:
+        pass
 
 
 def append(tab, cols, rows):
     rows = [r for r in rows if r]
     if not rows:
-        return
+        return True
     try:
         if sqlstore.enabled():
             sqlstore.insert(tab, cols, rows)
@@ -94,8 +103,11 @@ def append(tab, cols, rows):
         hit = _cache.get(tab)
         if hit:
             _cache[tab] = (hit[0], hit[1] + rows)
+        return True
     except Exception as e:
         print(f"[datastore] {tab} に 書けない: {type(e).__name__}: {e}", flush=True)
+        _warn(f"保存 できなかったよ（{tab}）。少し あとで もう一度 ためしてね")
+        return False
 
 
 def put(tab, cols, key_col, row):
@@ -121,8 +133,11 @@ def put(tab, cols, key_col, row):
             else:
                 ws.append_row(line, value_input_option="RAW")
         _cache.pop(tab, None)
+        return True
     except Exception as e:
         print(f"[datastore] {tab} に 書けない: {type(e).__name__}: {e}", flush=True)
+        _warn(f"保存 できなかったよ（{tab}）。少し あとで もう一度 ためしてね")
+        return False
 
 
 def delete(tab, cols, key_col, keys):
@@ -145,8 +160,11 @@ def delete(tab, cols, key_col, keys):
             for n in sorted((i + 1 for i, k in enumerate(col) if i and k in keys), reverse=True):
                 ws.delete_rows(n)
         _cache.pop(tab, None)
+        return True
     except Exception as e:
         print(f"[datastore] {tab} から 消せない: {type(e).__name__}: {e}", flush=True)
+        _warn(f"消せなかったよ（{tab}）。少し あとで もう一度 ためしてね")
+        return False
 
 
 def my_history(sheet, name=None, days=None):

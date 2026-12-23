@@ -118,6 +118,7 @@ async function logout() {
           <span v-else-if="a.tag" class="tag">{{ a.tag }}</span>
           <h3>{{ a.title }}</h3>
           <p>{{ a.desc }}</p>
+          <p v-if="a.kbd" class="kbd">{{ a.kbd }}</p>
         </a>
       </div>
     </template>
@@ -207,6 +208,7 @@ h2.sec { margin-top: .2rem; }
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .tag { position: absolute; top: .7rem; right: .7rem; font-size: .72rem; font-weight: 800; padding: .1rem .5rem; border-radius: 99px; background: #ffe9d6; color: #b4531f; }
+.kbd { margin: .45rem 0 0; font-size: .8rem; font-weight: 800; color: #4a3fb0; background: #efedff; border-radius: .6rem; padding: .3rem .55rem; }
 .tag.ai { background: #e6e3ff; color: #4a3fb0; display: inline-flex; gap: .2em; align-items: center; }
 .settings { display: flex; flex-direction: column; gap: .8rem; max-width: 30rem; margin: 0 auto; }
 .who { display: flex; align-items: center; gap: 1rem; font-size: 1.15rem; }

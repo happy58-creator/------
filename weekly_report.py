@@ -122,10 +122,14 @@ def make(name, offset=0, remake=False):
     """{"week": "11/23〜11/29", "facts": [...], "days": n, "report": {...} or None, "made": 日時}"""
     start, end = week_range(offset)
     label = f"{start.month}/{start.day}〜{end.month}/{end.day}"
-    key = f"{name}|{start.isoformat()}"
+    uid = kzctx.person_of(name)[0]
+    key = f"{uid or name}|{start.isoformat()}"             # 利用者IDで（ほかの 家族の 同じ 名前の 子と まざらない）
+    old_key = f"{name}|{start.isoformat()}"                # 前の キー（名前）：ほかの 家族に 同じ 名前の 人が いない ときだけ 読む
     facts, days = facts_of(name, start, end)
     res = {"week": label, "facts": facts, "days": len(days), "report": None, "made": ""}
-    old = next((r for r in datastore.read(TAB, COLS, fresh=True) if r.get("キー") == key), None)
+    rows = datastore.read(TAB, COLS, fresh=True)
+    old = next((r for r in rows if r.get("キー") == key), None) or (
+        next((r for r in rows if r.get("キー") == old_key), None) if uid and kzctx.name_is_unique(name) else None)
     if old and not remake:
         try:
             res["report"], res["made"] = json.loads(old.get("レポート") or ""), old.get("日時", "")

@@ -42,6 +42,8 @@ def _row_of(user_id):
         own = sorted((r for r in every if r.get("利用者ID") == uid), key=lambda r: str(r.get("更新日時") or ""))
         if own:
             return own[-1]
+    if not kzctx.name_is_unique(user_id):     # ほかの 家族に 同じ 名前の 人が いる：名前だけの 前の 行は 使わない（まちがえて 読まない）
+        return None
     rows = [r for r in every if not r.get("利用者ID") and story_logic._same_name(r["名前"], user_id)]     # 前の 行（名前だけ）
     exact = [r for r in rows if r["名前"] == user_id]
     rows = sorted(exact or rows, key=lambda r: str(r.get("更新日時") or ""))

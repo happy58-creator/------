@@ -228,7 +228,7 @@ createApp({
       ask({ type: "example", uid: u }, r => { S.exWait = ""; if (r.ex) S.examples[u] = { ...r.ex, open: true }; });
     }
     function markLearned(it) {
-      ask({ type: "learned", uid: it[3], grade: it[1] }, () => toast("✓ 学んだ！ に しました"));
+      ask({ type: "learned", uid: it[3], grade: it[1] }, r => toast(r && r.ok === false ? "⚠️ 保存 できなかったよ。少し あとで もう一度 押してね" : "✓ 学んだ！ に しました"));
     }
     const showEx = reactive({});
 

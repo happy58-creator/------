@@ -1018,7 +1018,9 @@ document.addEventListener("change", e => {
   const t = e.target;
   if (t.dataset.ed === "sibs" && ED) { ED.sibs = t.checked; return; }
   if (t.dataset.r === "file" && t.files && t.files.length) {
-    const files = [...t.files].slice(0, MAX_SHOTS - R.shots.length);
+    const room = Math.max(0, MAX_SHOTS - R.shots.length);
+    const files = [...t.files].slice(0, room);
+    if (t.files.length > room) toast(`写真は${MAX_SHOTS}枚までなので、${t.files.length - room}枚は 入れませんでした（読みとったあと、のこりを もう一度 えらんでね）`);
     Promise.all(files.map(f => fileToShot(f).catch(() => null))).then(list => {
       list.filter(Boolean).forEach(s => R.shots.push(s));
       if (list.some(x => !x)) toast("読めない写真がありました");

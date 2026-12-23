@@ -51,6 +51,24 @@ def _family_people(family_id):
 
 
 kzctx.people = _family_people
+_OWNERS = {}
+
+
+def _name_owners(name):
+    """その 名前（元の名前も）の 人が ぜんぶの 家族で 何人 いるか（名前だけの 前の 記録を だれの ものと みるか）。60秒 とっておく"""
+    key = kzctx.name_key(name)
+    hit = _OWNERS.get("_all")
+    if not hit or time.time() - hit[0] > 60:
+        rows = db.select("利用者", "1 = 1", [])
+        cnt = {}
+        for p in rows:
+            for k in {kzctx.name_key(n) for n in (p["名前"], p.get("元の名前")) if n}:
+                cnt[k] = cnt.get(k, 0) + 1
+        hit = _OWNERS["_all"] = (time.time(), cnt)
+    return hit[1].get(key, 0)
+
+
+kzctx.name_owners = _name_owners
 
 
 # ---------------------------------------------------------------------------
@@ -181,6 +199,10 @@ def logout(request: Request):
     s = _session(request)
     if s:
         db.run(f"UPDATE {db.q('端末')} SET {db.q('取り消し')} = 1 WHERE {db.q('端末ID')} = {db.ph()}", [s.device["端末ID"]])
+        try:                                                  # この 端末への 通知も 止める
+            devices._drop_push(("kyouzai",), family=s.family.id, devices=[s.device["鍵"]])
+        except Exception as e:
+            print(f"[ログアウト] 通知の 宛先を 消せない：{type(e).__name__}: {e}", flush=True)
         db.log("ログアウト", "", family_id=s.family.id, device_id=s.device["端末ID"], ip=_ip(request))
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(config.COOKIE_NAME, path="/")

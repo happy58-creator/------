@@ -85,6 +85,11 @@ APPS = [
      "record", "", False, "history"),
 ]
 
+# キーボードで 入力する ことが 前提の 教材（ホームの カードと 教材の 画面に「キーボードが いります」と 出す）
+KEYBOARD = {"typing", "programming"}
+KEYBOARD_NOTE = _b("⌨️ キーボードが いるよ（パソコンや キーボードつきの タブレットで あそんでね）",
+                   "⌨️ キーボードが 必要です（パソコンや キーボードつきタブレットで）")
+
 HOME_ICON = "home"
 BAND_INDEX = {"小": 0, "中": 1, "高": 2}
 SECTION_TITLES = {"study": _b("べんきょう", "学習"), "game": _b("ゲーム"), "record": _b("きろく", "記録")}
@@ -119,6 +124,7 @@ def for_profile(profile):
     for key, icon, title, desc, section, tag, adult_only, legacy in APPS:
         if adult_only and band == "小":
             continue
-        out.append({"key": key, "icon": icon, "title": title[i], "desc": desc[i], "section": section, "tag": tag})
+        out.append({"key": key, "icon": icon, "title": title[i], "desc": desc[i], "section": section, "tag": tag,
+                    "kbd": KEYBOARD_NOTE[i] if key in KEYBOARD else ""})
     sections = [{"key": k, "title": t[i]} for k, t in SECTION_TITLES.items() if any(a["section"] == k for a in out)]
     return band, sections, out
