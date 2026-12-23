@@ -211,7 +211,7 @@ def apply(a):
     elif t == "save_table" and a.get("table") in ("積立", "積立記録", "アイコン名"):
         store.save(a["table"], _merged(a["table"], [pick(a["table"], r) for r in a.get("rows") or []], a.get("base")))
     elif t == "add_sub":
-        store.append("サブスク", pick("サブスク", a["row"]))
+        store.add_rows("サブスク", [pick("サブスク", a["row"])])          # 同じ ID は 足さない（送りなおしでも 1つ）
     elif t == "update_sub":
         if any(s["ID"] == a["row"]["ID"] for s in store.load("サブスク")):
             store.put_rows("サブスク", "ID", [pick("サブスク", a["row"])])
@@ -221,9 +221,17 @@ def apply(a):
         subs = store.load("サブスク")
         s = next((x for x in subs if x["ID"] == a["sid"]), None)
         if s:
-            rec, nxt = calc.pay_sub(s, calc.to_date(s["次の支払日"]))
-            store.append("記録", {**rec, "ID": a.get("rid", "")})
-            store.put_rows("サブスク", "ID", [pick("サブスク", nxt)])
+            # 2回 送られても 1回分：記録は rid で 1つだけ。記録が もう あれば、次の支払日が まだ 進んで いない ときだけ 進める
+            rid = str(a.get("rid") or "")
+            done = next((r for r in store.load("記録") if rid and r["ID"] == rid), None)
+            due = calc.to_date(s["次の支払日"])
+            if done is None:
+                rec, nxt = calc.pay_sub(s, due)
+                store.add_rows("記録", [{**rec, "ID": rid}])
+                store.put_rows("サブスク", "ID", [pick("サブスク", nxt)])
+            elif due and calc.to_date(done["日付"]) and due <= calc.to_date(done["日付"]):
+                _rec, nxt = calc.pay_sub(s, due)
+                store.put_rows("サブスク", "ID", [pick("サブスク", nxt)])
     elif t == "add_records":
         store.add_rows("記録", [pick("記録", r) for r in a.get("recs") or []])
     elif t == "update_records":
@@ -241,7 +249,7 @@ def apply(a):
             if not any(r["ID"] == a["branch"]["ID"] for r in rows):
                 store.save("支店", rows + [pick("支店", a["branch"])])
     elif t == "add_price":
-        store.append("価格記録", pick("価格記録", a["row"]))
+        store.add_rows("価格記録", [pick("価格記録", a["row"])])
     elif t == "save_receipt_memo":
         rows = [pick("レシートの記憶", r) for r in a.get("rows") or [] if isinstance(r, dict) and r.get("キー")]
         store.put_rows("レシートの記憶", "キー", rows)

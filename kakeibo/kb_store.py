@@ -167,7 +167,13 @@ def drop_rows(name, key_col, keys):
 
 
 def add_rows(name, rows):
-    """行を 足す（同じ ID の 行は 足さない）"""
+    """行を 足す（同じ ID の 行は 足さない。ID・登録日時が 空なら append と 同じく 入れる）"""
+    rows = [dict(r) for r in rows]
+    for r in rows:
+        if "ID" in TABLES[name] and not r.get("ID"):
+            r["ID"] = uuid.uuid4().hex[:10]
+        if "登録日時" in TABLES[name] and not r.get("登録日時"):
+            r["登録日時"] = datetime.now().strftime("%Y-%m-%d %H:%M")
     rows = _clean(name, rows)
     with _M["lock"]:
         current = load(name)

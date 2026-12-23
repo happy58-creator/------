@@ -36,9 +36,12 @@ BASE_COLUMNS = ["日時", "名前"]
 OWNER_COLUMNS = ["家族ID", "利用者ID"]
 
 
+KEY_COLUMN = "記録キー"     # 同じ 結果を 2回 入れない ための しるし（記録と いっしょに 1回の 書きこみで 入る）
+
+
 def columns(sheet):
-    """その 表の 列（日時・名前 ＋ 表ごとの 列 ＋ 持ち主）"""
-    return BASE_COLUMNS + SHEETS[sheet] + OWNER_COLUMNS
+    """その 表の 列（日時・名前 ＋ 表ごとの 列 ＋ 持ち主 ＋ 記録キー）"""
+    return BASE_COLUMNS + SHEETS[sheet] + OWNER_COLUMNS + [KEY_COLUMN]
 
 
 def _spreadsheet():
@@ -98,7 +101,7 @@ def _append_csv(name, row):
         writer.writerow(row)
 
 
-def log_result(sheet, who=None, owner=None, **fields):
+def log_result(sheet, who=None, owner=None, _key="", **fields):
     """1回ぶんの結果を保存。保存先 "sheets" / "csv" を返す。ゲームは止めない。
 
     who を渡すと、その名前で記録する（ログイン失敗など、まだ名前が決まっていないとき用）。
@@ -108,7 +111,7 @@ def log_result(sheet, who=None, owner=None, **fields):
         uid, fam = owner[0], owner[1]
     row = [time.strftime("%Y-%m-%d %H:%M:%S"), who or kzctx.player_name()]
     row += [fields.get(col, "") for col in SHEETS[sheet]]
-    row += [fam or "", uid or ""]
+    row += [fam or "", uid or "", _key or ""]
     if sqlstore.enabled():
         try:
             sqlstore.insert(sheet, columns(sheet), [dict(zip(columns(sheet), row))])
@@ -194,21 +197,33 @@ def _flush():
 
 def log_once(sheet, token, **fields):
     """同じ token の結果は1回しか保存しない（再描画で二重に記録しないため）。"""
-    import opslog
     done = kzctx.state().setdefault("history_logged", set())
     c = kzctx.ctx()
-    tid = f"{c.profile or kzctx.name_key(c.name)}|{token}"        # 人ごと。サーバーが 起動しなおしても おぼえて いる（データベース）
-    if token in done or opslog.seen("記録", tid):
+    tid = f"{c.profile or kzctx.name_key(c.name)}|{token}"[:190]   # 人ごと。記録の 行に いっしょに 書くので、起動しなおしても・とちゅうで 落ちても 2回 入らない
+    if token in done or _logged(sheet, tid):
         print(f"[記録] {sheet}：{token} は もう 記録ずみ", flush=True)
         done.add(token)
         return "dup"
     done.add(token)
-    where = log_result(sheet, **fields)
+    where = log_result(sheet, _key=tid, **fields)
     if where is None:                       # 保存 できなかった → もう一度 送れば 記録できる ように（「記録ずみ」に しない）
         done.discard(token)
-    else:
-        opslog.mark("記録", tid)
     return where
+
+
+def _logged(sheet, tid):
+    """その 記録キーの 行が もう ある（データベース か、あずけた ファイルの 中）"""
+    try:
+        if sqlstore.enabled() and sqlstore.find(sheet, columns(sheet), KEY_COLUMN, [tid]):
+            return True
+    except Exception as e:
+        print(f"[history] 記録キーを 調べられない：{type(e).__name__}: {e}", flush=True)
+    try:
+        if OUTBOX.exists() and tid in OUTBOX.read_text(encoding="utf-8"):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 _DT_YMD = re.compile(r"^\s*(\d{4})[/.\-年](\d{1,2})[/.\-月](\d{1,2})日?(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?")

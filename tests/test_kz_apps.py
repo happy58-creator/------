@@ -289,3 +289,28 @@ def test_story_save_failure_banner(kid, monkeypatch):
     monkeypatch.setattr(story_profile, "save_profile", real)
     t = c.post("/api/w/story", json={"click": "_story_resave"}).json()["tree"]
     assert "_story_resave" not in keys(t)
+
+
+def test_log_once_survives_restart(kid):
+    """同じ 結果が 起動しなおしの あとに もう一度 とどいても、記録は 1つ（記録キーを 行と いっしょに 書く）"""
+    import history
+    import kzctx
+    for _ in range(2):                                  # 2回目は 作業中の 中身（メモリ）が 空＝起動しなおし
+        with kzctx.using(kzctx.Ctx(name="たろう", state={}, family="f1", profile="p1")):
+            history.log_once("計算", "calc-123", コース="x", 計算="y", 点数=10, 正解数=1)
+    assert len([r for r in rows_of(kid, "計算") if r[4] == "y"]) == 1
+
+
+def test_online_save_is_per_person(monkeypatch):
+    """みらいすごろくの セーブは 利用者IDで。同じ 名前の 前の セーブは、ほかの 家族に 同じ 名前の 人が いる と 読まない"""
+    import kzctx
+    import online
+    s = {"who": {"たろう": ("p1", "f1")}, "saves": {"たろう": {"phase": 1}}}
+    room = {"game": "life"}
+    assert online._skey(s, room, "たろう") == "id:p1"
+    monkeypatch.setattr(kzctx, "name_owners", lambda n: 1)
+    assert online._get_save(s, room, "たろう") == {"phase": 1}
+    monkeypatch.setattr(kzctx, "name_owners", lambda n: 2)
+    assert online._get_save(s, room, "たろう") is None
+    s["saves"]["id:p1"] = {"phase": 2}
+    assert online._get_save(s, room, "たろう") == {"phase": 2}

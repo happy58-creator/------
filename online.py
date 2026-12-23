@@ -101,9 +101,21 @@ def _saves(s):
     return s["saves"]
 
 
-def _skey(room, name):
-    """セーブの キー（現代版は 名前だけ。ほかの 版（戦国 など）は 名前@ゲーム）"""
-    return name if room["game"] == "life" else f"{name}@{room['game']}"
+def _skey(s, room, name, legacy=False):
+    """セーブの キー：「id:利用者ID」（ほかの 家族の 同じ 名前の 人と まざらない）。ほかの 版（戦国 など）は 後ろに @ゲーム。
+    legacy：前の キー（名前だけ）"""
+    uid = "" if legacy else (s.get("who", {}).get(name) or ("",))[0]
+    base = f"id:{uid}" if uid else name
+    return base if room["game"] == "life" else f"{base}@{room['game']}"
+
+
+def _get_save(s, room, name):
+    """その 人の セーブ。新しい キーに なければ、前の キー（名前）を ほかの 家族に 同じ 名前の 人が いない ときだけ 読む"""
+    saves = _saves(s)
+    sv = saves.get(_skey(s, room, name))
+    if sv is None and _skey(s, room, name) != _skey(s, room, name, legacy=True) and kzctx.name_is_unique(name):
+        sv = saves.get(_skey(s, room, name, legacy=True))
+    return sv
 
 
 def _phase(room):
@@ -125,7 +137,7 @@ def _fill_setup(s, room):
     if ph == 1:
         return
     for p in _humans(room):
-        sv = _saves(s).get(_skey(room, p))
+        sv = _get_save(s, room, p)
         if p not in setup and sv and int(sv.get("phase") or 0) == ph - 1:
             setup[p] = {"mode": "save", "data": sv}
 
@@ -182,7 +194,7 @@ def _public(room, me):
         "mine": (sec.get("in") or {}).get(me),       # 自分が 出した 手（自分には 見せて よい）
         "now": now, "started": room.get("started"), "prev": room.get("prev") or [], "chars": room.get("chars") or {},
         "setup": room.get("setup") or {},
-        "lifesave": _saves(s).get(_skey(room, me)) if GAMES[room["game"]].get("setup") else None,
+        "lifesave": _get_save(s, room, me) if GAMES[room["game"]].get("setup") else None,
         "watchers": [w for w in room.get("watchers") or [] if w not in room["players"]],
         "watching": me not in room["players"],
     }
@@ -394,7 +406,7 @@ def act(me, a):
             setup = room.setdefault("setup", {})
             ok_keys = ("edu", "type", "work", "fam", "ret")
             if a.get("mode") == "save":
-                sv = _saves(s).get(_skey(room, me))
+                sv = _get_save(s, room, me)
                 if not sv or int(sv.get("phase") or 0) != _phase(room) - 1:
                     return rid, "つかえる セーブが ありません"
                 setup[me] = {"mode": "save", "data": sv}
@@ -407,11 +419,11 @@ def act(me, a):
         if op == "lifesave" and GAMES[room["game"]].get("setup") and room["status"] in ("play", "end"):
             d = a.get("data")
             if isinstance(d, dict) and int(d.get("phase") or 0) in (1, 2, 3, 4) and len(json.dumps(d)) < 6000:
-                if _saves(s).get(_skey(room, me)) == d:     # 同じ セーブが もう 一度 とどいた（送りなおし）
+                if _saves(s).get(_skey(s, room, me)) == d:     # 同じ セーブが もう 一度 とどいた（送りなおし）
                     return rid, ""
-                _saves(s)[_skey(room, me)] = d
+                _saves(s)[_skey(s, room, me)] = d
                 try:
-                    datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": _skey(room, me), "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
+                    datastore.put(SAVE_TAB, SAVE_COLS, "名前", {"名前": _skey(s, room, me), "期": int(d["phase"]), "データ": json.dumps(d, ensure_ascii=False, separators=(",", ":")),
                                                                "日時": time.strftime("%Y-%m-%d %H:%M:%S")})
                 except Exception as e:
                     print(f"[オンライン] セーブ: {type(e).__name__}: {e}", flush=True)
@@ -449,7 +461,7 @@ def act(me, a):
             if room["status"] != "end" or not GAMES[room["game"]].get("setup") or _phase(room) >= 4:
                 return rid, ""
             ph = _phase(room) + 1
-            wait_for = [p for p in _humans(room) if int((_saves(s).get(_skey(room, p)) or {}).get("phase") or 0) != ph - 1]
+            wait_for = [p for p in _humans(room) if int((_get_save(s, room, p) or {}).get("phase") or 0) != ph - 1]
             if wait_for:
                 return rid, f"{'・'.join(wait_for)} さんの セーブを 待っています。少し してから もう一度 おしてね"
             room["opts"] = {**(room.get("opts") or {}), "phase": ph}

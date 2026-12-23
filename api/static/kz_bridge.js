@@ -52,16 +52,22 @@
   const origPost = window.postMessage.bind(window);
   const render = (args) => { if (args) origPost({ type: "kz:render", args }, location.origin); };
 
+  // 返事を 待つ 長さ：AI で 作る 問題は 1分 ちかく かかる ことが あるので 送るのは 100秒、読むのは 25秒。
+  // それを すぎたら つながらなかった ときと 同じ（帯・送りなおし）。とちゅうで「まって いるよ」を 出す
+  const LIMIT = { GET: 25000, POST: 100000 };
   function request(method, body, keepalive) {
     if (body) {
       body.q = Q;
       if (body.value && body.value.__who) { body.who = body.value.__who; body.value = { ...body.value }; delete body.value.__who; }
     }
+    const ctl = !keepalive && window.AbortController ? new AbortController() : null;
+    const tm = ctl ? setTimeout(() => ctl.abort(), LIMIT[method] || 30000) : 0;
+    const slow = !keepalive ? setTimeout(() => notice("サーバーの 返事を まって いるよ…"), 20000) : 0;
     return fetch(method === "GET" ? API + "?q=" + encodeURIComponent(Q) : API, {
-      method, credentials: "same-origin", keepalive: !!keepalive,
+      method, credentials: "same-origin", keepalive: !!keepalive, signal: ctl ? ctl.signal : undefined,
       headers: { "x-kyouzai": "1", "x-kz-client": window.KZRT ? KZRT.id : "", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-    });
+    }).finally(() => { clearTimeout(tm); clearTimeout(slow); });
   }
 
   async function call(method, body) {

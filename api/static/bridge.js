@@ -19,14 +19,18 @@
   const render = (args) => origPost({ type: "kz:render", args }, location.origin);
   const setOff = (flag) => { if (window.KZOFF) KZOFF.set(flag); };
 
+  // 返事を 待つ 長さ（レシートの 読みとりは 1分 ちかく かかる ことが ある）。すぎたら つながらない ときと 同じ（端末に のこして 送りなおす）
   function request(method, body, keepalive) {
+    const ctl = !keepalive && window.AbortController ? new AbortController() : null;
+    const tm = ctl ? setTimeout(() => ctl.abort(), method === "GET" ? 25000 : 120000) : 0;
     return fetch(API + "/state", {
       method,
       credentials: "same-origin",
       keepalive: !!keepalive,
+      signal: ctl ? ctl.signal : undefined,
       headers: { "x-kyouzai": "1", "x-kz-client": window.KZRT ? KZRT.id : "", ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-    });
+    }).finally(() => clearTimeout(tm));
   }
 
   // 最新の データを オフライン用に 残す（保存の 返事の ほうが 読みこみより 新しい ことが ある ので、ここでも 書く）
