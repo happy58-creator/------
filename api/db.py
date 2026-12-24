@@ -63,6 +63,15 @@ _TABLES = {
         ("使った家族ID", "VARCHAR(32) NOT NULL DEFAULT ''"),
         ("作成日時", "BIGINT NOT NULL"),
     ],
+    # Google での ログイン（設定の 画面から あとで 連携）。sub＝Google の 変わらない 利用者番号（メールは キーに しない）
+    "外部ログイン": [
+        ("プロバイダ", "VARCHAR(16) NOT NULL"),
+        ("sub", "VARCHAR(255) NOT NULL UNIQUE"),           # 同じ Google アカウントを 2つの 家族に つなげない
+        ("家族ID", "VARCHAR(32) NOT NULL"),
+        ("メール", "VARCHAR(255) NOT NULL DEFAULT ''"),     # 見せる・連絡の ため だけ
+        ("つないだ人", "VARCHAR(32) NOT NULL DEFAULT ''"),
+        ("作成日時", "BIGINT NOT NULL"),
+    ],
     # 家計簿・買い物（教材とは 別の アプリ）の ログイン。パスワードは アプリごと、家族アカウントとは 別
     "アプリのパスワード": [
         ("アプリ", "VARCHAR(16) NOT NULL PRIMARY KEY"),   # kakeibo / kaimono
@@ -88,7 +97,7 @@ _TABLES = {
         ("IP", "VARCHAR(64) NOT NULL DEFAULT ''"),
     ],
 }
-_INDEXES = [("利用者", "家族ID"), ("端末", "家族ID"), ("役割", "利用者ID"), ("操作の記録", "家族ID")]
+_INDEXES = [("利用者", "家族ID"), ("端末", "家族ID"), ("役割", "利用者ID"), ("操作の記録", "家族ID"), ("外部ログイン", "家族ID")]
 
 q = sqlstore._q
 ROLES = ("システム管理者", "家族の管理者")

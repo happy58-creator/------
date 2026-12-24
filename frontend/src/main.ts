@@ -9,6 +9,8 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: "/login", component: () => import("./views/Login.vue"), meta: { open: true } },
+    { path: "/register", component: () => import("./views/Register.vue"), meta: { open: true } },
+    { path: "/setup", component: () => import("./views/Setup.vue") },
     { path: "/who", component: () => import("./views/Who.vue"), meta: { noProfile: true } },
     { path: "/", component: () => import("./views/Home.vue") },
     { path: "/a/:key", component: () => import("./views/AppPage.vue") },

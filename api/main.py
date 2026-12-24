@@ -257,8 +257,9 @@ def leave_profile(s: Session = Depends(need_login)):
 # 端末と パスワード（大人だけ。設定の 画面から）
 # ---------------------------------------------------------------------------
 def need_adult(s: Session = Depends(need_profile)):
-    if s.profile["種類"] != "大人":
-        raise HTTPException(403, "おうちの人に たのんでね。")
+    """端末の 一覧・取り消し・家族の パスワード：家族の 管理者（大人）だけ"""
+    if s.profile["種類"] != "大人" or not (s.family.roles(s.profile["利用者ID"]) & {"家族の管理者", "システム管理者"}):
+        raise HTTPException(403, "家族の 管理者だけが できます。おうちの人に たのんでね。")
     return s
 
 
@@ -414,6 +415,12 @@ def service_worker():
 @app.get("/icons/{name}")
 def icon_file(name: str):
     return FileResponse(_static("icons", name), headers={"Cache-Control": "public, max-age=86400"})
+
+
+# 招待・新規登録・家族メンバー（api/accounts.py）。下の「どの パスでも 画面」より 先に 入れる
+from . import accounts, google_auth  # noqa: E402
+app.include_router(accounts.router)
+app.include_router(google_auth.router)
 
 
 @app.get("/{path:path}", include_in_schema=False)

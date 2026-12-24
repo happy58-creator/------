@@ -4,14 +4,20 @@ import { useRouter } from "vue-router";
 import Icon from "../Icon.vue";
 import { api, type HomeInfo } from "../api";
 import { avatarColor, state } from "../state";
+import Family from "./Family.vue";
 import Security from "./Security.vue";
 
 const router = useRouter();
 const home = ref<HomeInfo | null>(null);
 const error = ref("");
 const TAB_KEY = "kz-home-tab";
-const tab = ref(sessionStorageGet(TAB_KEY) || "study");
+// Google 連携から もどった とき：?tab=settings&g=知らせ
+const q0 = new URLSearchParams(location.search);
+const gNotice = q0.get("g") || "";
+const tab = ref(q0.get("tab") === "settings" ? "settings" : sessionStorageGet(TAB_KEY) || "study");
+if (q0.get("tab") || q0.get("g")) history.replaceState(null, "", location.pathname);
 const me = computed(() => state.session?.profile);
+const isAdmin = computed(() => me.value?.kind === "大人" && (state.session?.roles ?? []).some((r) => r === "家族の管理者" || r === "システム管理者"));
 
 function sessionStorageGet(k: string) {
   try { return sessionStorage.getItem(k); } catch { return null; }
@@ -136,9 +142,9 @@ async function logout() {
       </div>
       <button class="btn wide" @click="switchUser"><Icon n="users" />{{ by("ほかの 人に かわる", "利用者を切り替える") }}</button>
       <button class="btn wide" @click="logout"><Icon n="lock" />この 端末から ログアウト</button>
-      <p class="muted">名前・アイコン・PIN などの 設定は、これから ここに ふえます。</p>
     </div>
-    <Security v-if="me && tab === 'settings' && me.kind === '大人'" @gone="logout" />
+    <Family v-if="me && tab === 'settings' && me.kind === '大人'" :notice="gNotice" />
+    <Security v-if="me && tab === 'settings' && isAdmin" @gone="logout" />
   </main>
 
   <nav v-if="home" class="foot">

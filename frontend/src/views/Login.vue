@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Icon from "../Icon.vue";
 import { api, ApiError } from "../api";
@@ -9,8 +9,12 @@ const route = useRoute();
 const router = useRouter();
 const loginId = ref("");
 const password = ref("");
-const error = ref("");
+const error = ref(typeof route.query.g === "string" ? route.query.g : "");   // Google ログインから もどって きた ときの 知らせ
 const busy = ref(false);
+const google = ref(false);
+onMounted(async () => { google.value = (await api.googleEnabled().catch(() => ({ enabled: false }))).enabled; });
+// 同じ ブラウザの 中で Google へ（ホーム画面の アプリでも ログインが のこる）
+const googleLogin = () => { location.href = "/api/auth/google/start"; };
 
 async function submit() {
   if (busy.value) return;
@@ -46,10 +50,20 @@ async function submit() {
       </label>
       <button class="btn primary wide" :disabled="busy">{{ busy ? "たしかめています…" : "ログイン" }}</button>
       <p class="muted center">この 端末は 30日間 ログインした ままに なります。</p>
+      <template v-if="google">
+        <div class="or"><span>または</span></div>
+        <button type="button" class="btn wide" @click="googleLogin">Google で ログイン</button>
+        <p class="muted center">設定の 画面で Google を つないだ 家族だけ 使えます。</p>
+      </template>
     </form>
+    <p class="center reg"><RouterLink to="/register">招待コードを もらった 方の 新規登録は こちら</RouterLink></p>
   </main>
 </template>
 
 <style scoped>
 .narrow { max-width: 440px; padding-top: 2rem; }
+.reg { margin-top: 1.2rem; font-weight: 700; }
+.or { display: flex; align-items: center; gap: .6rem; color: var(--ink-soft); font-size: .85rem; margin: 1rem 0 .8rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.reg a { color: var(--purple-deep); }
 </style>
