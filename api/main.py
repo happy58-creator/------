@@ -417,6 +417,17 @@ def icon_file(name: str):
     return FileResponse(_static("icons", name), headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.get("/privacy", include_in_schema=False)
+def privacy_page():
+    """プライバシーポリシー（ログイン不要。Google の 同意画面から リンクする）"""
+    return FileResponse(config.ROOT / "api" / "static" / "legal" / "privacy.html", media_type="text/html; charset=utf-8")
+
+
+@app.get("/terms", include_in_schema=False)
+def terms_page():
+    return FileResponse(config.ROOT / "api" / "static" / "legal" / "terms.html", media_type="text/html; charset=utf-8")
+
+
 # 招待・新規登録・家族メンバー（api/accounts.py）。下の「どの パスでも 画面」より 先に 入れる
 from . import accounts, google_auth  # noqa: E402
 app.include_router(accounts.router)

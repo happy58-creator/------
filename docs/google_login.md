@@ -5,18 +5,28 @@ ID・パスワードでの ログインは そのまま 残ります。
 
 ## 1. Google Cloud で やること（野上さん）
 
-1. <https://console.cloud.google.com/> を 開き、プロジェクトを 作る（例：`kyouzai`）
-2. 「API とサービス」→「OAuth 同意画面」
-   - User Type：**外部**
-   - アプリ名：きょうざい、サポートメール：自分の メール
-   - スコープ：`openid`・`email`・`profile` だけ（「機密」でない 基本の もの）
-   - テストユーザー：使う 人の Gmail を 足す（野上家・弟さんの 家の 大人）
-   - 公開ステータスは「テスト」の ままで よい（テストユーザー だけ 使える。100人まで）
-3. 「認証情報」→「認証情報を作成」→「OAuth クライアント ID」
-   - アプリケーションの種類：**ウェブ アプリケーション**
-   - 承認済みの リダイレクト URI：`https://（教材の ドメイン）/api/auth/google/callback`
-     （Tailscale Funnel の アドレス。末尾まで 1文字も ちがわない こと）
+新しい 画面（Google Auth Platform）での 場所です。
+
+1. <https://console.cloud.google.com/> で プロジェクトを 作る（例：`kyo-zai`）
+2. 左の「ブランディング」
+   - アプリ名：`きょうざい`、ユーザー サポートメール：自分の メール
+   - アプリの ロゴ：**空の まま**（入れると Google の 審査が いる）
+   - アプリケーションの ホームページ：`https://nogamiimac.tailb15bf3.ts.net/`
+   - プライバシー ポリシー：`https://nogamiimac.tailb15bf3.ts.net/privacy`
+   - 利用規約：`https://nogamiimac.tailb15bf3.ts.net/terms`
+   - 承認済みドメイン：`nogamiimac.tailb15bf3.ts.net`（入らない ときは 空でも よい）
+   - デベロッパーの 連絡先：自分の メール
+3. 左の「データアクセス」→「スコープを追加または削除」：`openid`・`userinfo.email`・`userinfo.profile`（基本の もの。なくても ログインは できる）
+4. 左の「対象」
+   - 「アプリを公開」で 本番に すると、テストユーザーの 登録なしで だれでも Google の 画面を 通れる
+     （教材に 入れるのは 設定の 画面で つないだ アカウント だけなので 安全）
+   - テスト中の ままなら、下の「テストユーザー」に 使う 人の Gmail を 足す（100人まで）
+5. 左の「クライアント」→「クライアントを作成」
+   - 種類：**ウェブ アプリケーション**
+   - 承認済みの リダイレクト URI：`https://nogamiimac.tailb15bf3.ts.net/api/auth/google/callback`（1文字も ちがわない こと）
    - 作ると「クライアント ID」と「クライアント シークレット」が 出る
+
+費用は かかりません（ログインの しくみは 無料。支払い情報の 登録も いらない）。
 
 ## 2. iMac に 入れる（野上さん）
 
@@ -25,7 +35,7 @@ ID・パスワードでの ログインは そのまま 残ります。
 ```toml
 GOOGLE_CLIENT_ID = "（クライアント ID）"
 GOOGLE_CLIENT_SECRET = "（クライアント シークレット）"
-KZ_PUBLIC_URL = "https://（教材の ドメイン）"
+KZ_PUBLIC_URL = "https://nogamiimac.tailb15bf3.ts.net"
 ```
 
 そのあと：
