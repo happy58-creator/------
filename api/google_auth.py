@@ -62,8 +62,13 @@ def exchange_code(st, code, verifier):
     import httpx
     r = httpx.post(TOKEN_URL, data={"code": code, "client_id": st["id"], "client_secret": st["secret"], "redirect_uri": st["redirect"],
                                     "grant_type": "authorization_code", "code_verifier": verifier}, timeout=15)
-    if r.status_code != 200:
-        raise ValueError(f"token {r.status_code}")
+    if r.status_code != 200:                          # Google の 理由（error・error_description）も 記録に 出す（秘密は ふくまれない）
+        try:
+            j = r.json()
+            why = f"{j.get('error', '')} {j.get('error_description', '')}".strip()
+        except ValueError:
+            why = r.text[:200]
+        raise ValueError(f"token {r.status_code} {why}")
     return r.json()
 
 
