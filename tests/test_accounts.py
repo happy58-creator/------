@@ -155,6 +155,7 @@ def test_member_management(acc):
     # 2家族目：管理者が 1人
     new = client(main)
     new.post("/api/register", json={**REG, "code": invite(c)})
+    new.post("/api/me/pin", json={"new": "4321"})
     me = new.get("/api/session").json()["profile"]["id"]
     assert new.post(f"/api/members/{me}/admin", json={"on": False}).status_code == 400
     assert new.post(f"/api/members/{me}/state", json={"active": False}).status_code == 400
@@ -236,6 +237,7 @@ def test_google_link_and_login(google):
     # べつの 家族には つなげない
     other = client(main)
     other.post("/api/register", json={**REG, "code": invite(c)})
+    other.post("/api/me/pin", json={"new": "4321"})
     r = run(other, "/api/auth/google/link")
     assert "ほかの 家族" in loc(r)
     # つながって いない Google では 入れない
@@ -268,3 +270,103 @@ def test_google_hidden_without_settings(acc):
     c = acc["c"]
     assert c.get("/api/auth/google/enabled").json()["enabled"] is False
     assert c.get("/api/auth/google/start", follow_redirects=False).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# 改善メモ（認証まわり）の 受け入れ確認
+# ---------------------------------------------------------------------------
+def test_sysadmin_profile_is_protected(acc):
+    """1. 家族の 管理者でも、システム管理者の PIN 再設定・停止・編集は できない。本人の PIN 変更は できる"""
+    c, main = acc["c"], acc["main"]
+    mom = c.post("/api/members", json={"name": "母", "kind": "大人", "pin": "1111"}).json()["member"]["id"]
+    c.post(f"/api/members/{mom}/admin", json={"on": True})
+    m = client(main)
+    login(m)
+    m.post("/api/profile", json={"profile_id": mom, "pin": "1111"})
+    dad = acc["dad"]
+    assert m.post(f"/api/members/{dad}/pin", json={"pin": "0000"}).status_code == 403
+    assert m.post(f"/api/members/{dad}/state", json={"active": False}).status_code == 403
+    assert m.patch(f"/api/members/{dad}", json={"name": "x"}).status_code == 403
+    assert c.post("/api/me/pin", json={"old": "1234", "new": "5678"}).status_code == 200
+    assert c.patch(f"/api/members/{dad}", json={"grade": "大人"}).status_code == 200            # 本人の 編集は できる
+
+
+def test_child_with_role_cannot_admin(acc):
+    """2. 子どもに まちがって 役割が 付いて いても、管理の 操作は できない"""
+    fam, main = acc["fam"], acc["main"]
+    fam.add_role(acc["kid"], "家族の管理者")
+    fam.add_role(acc["kid"], "システム管理者")
+    k = client(main)
+    login(k)
+    k.post("/api/profile", json={"profile_id": acc["kid"]})
+    assert k.post("/api/members", json={"name": "z", "kind": "子ども"}).status_code == 403
+    assert k.post("/api/invites", json={}).status_code == 403
+    assert k.get("/api/devices").status_code == 403
+
+
+def test_admin_without_pin_is_stopped(acc):
+    """3. PIN の ない 管理者は、管理の 操作が 止まる。PIN を 決めたら できる"""
+    c, main = acc["c"], acc["main"]
+    new = client(main)
+    assert new.post("/api/register", json={**REG, "code": invite(c)}).status_code == 200
+    assert new.get("/api/family").status_code == 200                                       # 見るのは よい（はじめの 設定）
+    assert new.post("/api/members", json={"name": "子", "kind": "子ども"}).status_code == 403
+    assert new.post("/api/password", json={"old": "password-9", "new": "password-99"}).status_code == 403
+    assert new.post("/api/family/login-id", json={"password": "password-9", "login_id": "abcde"}).status_code == 403
+    assert new.post("/api/me/pin", json={"new": "4321"}).status_code == 200
+    assert new.post("/api/members", json={"name": "子", "kind": "子ども"}).status_code == 200
+
+
+def test_google_callback_rechecks_admin(google):
+    """4. つなぐ とちゅうで 管理者で なくなったら、Google の 連携は できない"""
+    from urllib.parse import parse_qs, urlparse
+    c, fam = google["c"], google["fam"]
+    mom = c.post("/api/members", json={"name": "母", "kind": "大人", "pin": "1111"}).json()["member"]["id"]
+    c.post(f"/api/members/{mom}/admin", json={"on": True})
+    m = client(google["main"])
+    login(m)
+    m.post("/api/profile", json={"profile_id": mom, "pin": "1111"})
+    r = m.get("/api/auth/google/link", follow_redirects=False)
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    c.post(f"/api/members/{mom}/admin", json={"on": False})                               # とちゅうで はずされた
+    G = google["G"]
+    G.exchange_code.nonce = q["nonce"][0]
+    r = m.get("/api/auth/google/callback", params={"state": q["state"][0], "code": "ok-code"}, follow_redirects=False)
+    assert "管理者だけ" in loc(r)
+    assert c.get("/api/auth/google/status").json()["linked"] == []
+    _ = fam
+
+
+def test_register_not_blocked_by_others(acc):
+    """5. よその 場所での 登録の ためしが 続いても、正しい 招待の 登録は 止まらない"""
+    c, main = acc["c"], acc["main"]
+    bad = client(main)
+    for i in range(40):
+        bad.post("/api/register/check", json={"code": "nope"}, headers={"x-forwarded-for": f"203.0.113.{i}"})
+    good = client(main)
+    r = good.post("/api/register", json={**REG, "code": invite(c)}, headers={"x-forwarded-for": "198.51.100.5"})
+    assert r.status_code == 200, r.text
+
+
+def test_last_admin_survives_concurrent_demotes(acc):
+    """6. 2人の 管理者が 同時に おたがいを はずしても、0人には ならない"""
+    import threading
+    c, main, fam, db = acc["c"], acc["main"], acc["fam"], acc["db"]
+    # 父（システム管理者）を 数に 入れない 家族で ためす：新しい 家族に 管理者を 2人
+    a = client(main)
+    a.post("/api/register", json={**REG, "code": invite(c)})
+    a.post("/api/me/pin", json={"new": "4321"})
+    me = a.get("/api/session").json()["profile"]["id"]
+    b_id = a.post("/api/members", json={"name": "つま", "kind": "大人", "pin": "1357"}).json()["member"]["id"]
+    a.post(f"/api/members/{b_id}/admin", json={"on": True})
+    b = client(main)
+    login(b, pw="password-9", lid="otouto2")
+    b.post("/api/profile", json={"profile_id": b_id, "pin": "1357"})
+    out = []
+    t1 = threading.Thread(target=lambda: out.append(a.post(f"/api/members/{b_id}/admin", json={"on": False}).status_code))
+    t2 = threading.Thread(target=lambda: out.append(b.post(f"/api/members/{me}/admin", json={"on": False}).status_code))
+    t1.start(); t2.start(); t1.join(); t2.join()
+    fam2 = db.Family(db.family_by_login("otouto2")["家族ID"])
+    left = [p for p in fam2.profiles() if "家族の管理者" in fam2.roles(p["利用者ID"])]
+    assert len(left) >= 1 and sorted(out).count(200) <= 1
+    _ = fam

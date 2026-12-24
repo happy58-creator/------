@@ -31,6 +31,10 @@ router.beforeEach(async (to) => {
     throw e;
   }
   if (!state.session.profile && !to.meta.noProfile) return { path: "/who", query: to.fullPath !== "/" ? { next: to.fullPath } : {} };
+  // 家族の 管理者で PIN が まだ ない 大人は、まず はじめの 設定（PIN）へ。子どもや ほかの 人の 利用は 止めない
+  const p = state.session.profile;
+  const admin = state.session.roles.some((r) => r === "家族の管理者" || r === "システム管理者");
+  if (p && p.kind === "大人" && admin && !p.pin && to.path !== "/setup") return { path: "/setup" };
   return true;
 });
 

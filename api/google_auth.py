@@ -170,6 +170,11 @@ def callback(request: Request, state: str = "", code: str = "", error: str = "")
     rows = db.select("外部ログイン", f"{db.q('プロバイダ')} = 'google' AND {db.q('sub')} = {db.ph()}", [sub])
     if flow["mode"] == "link":
         fam = db.Family(flow["family"])
+        who = fam.profile(flow["profile"])                    # 今も この 家族の 管理者（PIN つきの 大人）か たしかめなおす
+        if not who or who["状態"] != "使用中" or who["種類"] != "大人" or not who["PIN"] \
+                or not (fam.roles(flow["profile"]) & {"家族の管理者", "システム管理者"}):
+            db.log("Google連携", "管理者では ない", family_id=fam.id, profile_id=flow["profile"], ip=ip)
+            return _back(where, "家族の 管理者だけが Google を つなげます")
         if rows:
             return _back(where, "この Google アカウントは もう つながって います" if rows[0]["家族ID"] == fam.id
                          else "この Google アカウントは ほかの 家族に つながって います")

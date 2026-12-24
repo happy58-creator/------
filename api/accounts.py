@@ -10,6 +10,7 @@
 import hmac
 import re
 import secrets
+import threading
 from datetime import date
 from typing import Optional
 
@@ -26,6 +27,7 @@ INVITE_DAYS = 7
 ADMIN = "家族の管理者"
 SYSADMIN = "システム管理者"
 LOGIN_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,31}$")      # 半角の 英小文字・数字・. _ -（3〜32文字）
+_ADMIN_LOCK = threading.Lock()                             # 管理者の 数が かわる 操作を 1つずつ（サーバーは 1つの プロセス）
 REVOKED = "-"                                              # 取り消した 招待の「使った家族ID」
 
 
@@ -33,17 +35,31 @@ def _roles(s):
     return s.family.roles(s.profile["利用者ID"]) if s.profile else set()
 
 
+def _need_pin(s):
+    """管理の 操作は、PIN を 決めた 大人だけ（PIN が ないと、端末を さわれる だれでも 操作 できて しまう）"""
+    if not s.profile["PIN"]:
+        raise HTTPException(403, "先に あなたの PIN を 決めてね（設定の 画面か はじめの 設定から）。")
+
+
 def need_sysadmin(s: Session = Depends(need_profile)):
-    if SYSADMIN not in _roles(s):
+    if s.profile["種類"] != "大人" or SYSADMIN not in _roles(s):     # 子どもに まちがって 役割が 付いて いても できない
         raise HTTPException(403, "システム管理者だけが できます。")
+    _need_pin(s)
     return s
 
 
 def need_family_admin(s: Session = Depends(need_profile)):
     r = _roles(s)
-    if ADMIN not in r and SYSADMIN not in r:
+    if s.profile["種類"] != "大人" or (ADMIN not in r and SYSADMIN not in r):
         raise HTTPException(403, "家族の 管理者だけが できます。おうちの人に たのんでね。")
+    _need_pin(s)
     return s
+
+
+def _not_sysadmin(s, pid, what):
+    """システム管理者の プロフィールは、本人 いがいは 変えられない（PIN を 決めなおして 入り、招待を 作る ことを ふせぐ）"""
+    if pid != s.profile["利用者ID"] and SYSADMIN in s.family.roles(pid):
+        raise HTTPException(403, f"システム管理者の {what}は 本人だけが 変えられます。")
 
 
 def _name(text, label, most=30):
@@ -172,12 +188,22 @@ def _find_invite(code):
     return found
 
 
+# 登録の まちがいの 数え方：場所（IP）ごとに 5回で 5分。全体は 500回で 15分（ほかの 人の ためしで 正しい 登録が 止まらない ように 大きめ）
+REG_ALL_FAILS, REG_ALL_LOCK = 500, 900
+
+
 def _gate(request):
     ip = _ip(request)
-    wait = security.login_gate.wait("register", ip)
+    t = security.login_throttle
+    wait = max(t.wait(f"register|ip:{ip}"), t.wait("register|all"))
     if wait:
         raise HTTPException(429, f"まちがいが 続いたので、{wait // 60 + 1}分ほど 待ってから やりなおしてね。")
     return ip
+
+
+def _reg_fail(ip):
+    security.login_throttle.fail(f"register|ip:{ip}")
+    security.login_throttle.fail("register|all", REG_ALL_FAILS, REG_ALL_LOCK)
 
 
 class CheckIn(BaseModel):
@@ -189,7 +215,7 @@ def check_invite(body: CheckIn, request: Request):
     ip = _gate(request)
     inv = _find_invite(body.code)
     if not inv:
-        security.login_gate.fail("register", ip)
+        _reg_fail(ip)
         raise HTTPException(404, "この 招待コードは 使えません（まちがい・期限切れ・使用済み）。")
     return {"ok": True, "expires": int(inv["有効期限"])}
 
@@ -211,7 +237,7 @@ def register(body: RegisterIn, request: Request):
     adult = _name(body.adult_name, "おうちの人の 名前")
     inv = _find_invite(body.code)
     if not inv:
-        security.login_gate.fail("register", ip)
+        _reg_fail(ip)
         db.log("新規登録", "コードが ちがう", ip=ip)
         raise HTTPException(404, "この 招待コードは 使えません（まちがい・期限切れ・使用済み）。")
     if db.family_by_login(login_id):
@@ -239,7 +265,7 @@ def register(body: RegisterIn, request: Request):
             raise HTTPException(409, "その ログインID は もう 使われて います。ほかの ID に してね。")
         print(f"[新規登録] 失敗：{type(e).__name__}: {e}", flush=True)
         raise HTTPException(500, "登録 できませんでした。少し あとで もう一度 ためしてね。")
-    security.login_gate.ok("register", ip)
+    security.login_throttle.ok(f"register|ip:{ip}")
     db.log("新規登録", "成功", family_id=fam.id, profile_id=pid, device_id=dev_id, ip=ip)
     resp = JSONResponse({"ok": True})
     _set_cookie(resp, token, config.DEVICE_DAYS * 86400)
@@ -331,6 +357,7 @@ def _update(fam, pid, **cols):
 @router.patch("/api/members/{pid}")
 def edit_member(pid: str, body: MemberEdit, request: Request, s: Session = Depends(need_family_admin)):
     p = _target(s, pid)
+    _not_sysadmin(s, pid, "名前や 誕生日")
     cols = {}
     if body.name is not None:
         name = _name(body.name, "名前")
@@ -356,15 +383,17 @@ class StateIn(BaseModel):
 @router.post("/api/members/{pid}/state")
 def member_state(pid: str, body: StateIn, request: Request, s: Session = Depends(need_family_admin)):
     p = _target(s, pid)
-    if not body.active:
-        if pid in _admins(s.family) and len(_admins(s.family)) <= 1:
-            raise HTTPException(400, "最後の 家族の 管理者は 停止 できません（先に ほかの 大人を 管理者に してね）。")
-        if pid == s.profile["利用者ID"]:
-            raise HTTPException(400, "自分は 停止 できません。ほかの 管理者に たのんでね。")
-    _update(s.family, pid, 状態="使用中" if body.active else "停止")
-    if not body.active:                                        # 停止した 人を 選んで いる 端末は「だれが使う？」へ
-        db.run(f"UPDATE {db.q('端末')} SET {db.q('利用者ID')} = '' WHERE {db.q('家族ID')} = {db.ph()} AND {db.q('利用者ID')} = {db.ph()}",
-               [s.family.id, pid])
+    _not_sysadmin(s, pid, "停止・再開")
+    with _ADMIN_LOCK, db.tx():                                 # 「最後の 管理者か」を 見て 変える まで ひと まとまり（同時に 押されても 0人に しない）
+        if not body.active:
+            if pid in _admins(s.family) and len(_admins(s.family)) <= 1:
+                raise HTTPException(400, "最後の 家族の 管理者は 停止 できません（先に ほかの 大人を 管理者に してね）。")
+            if pid == s.profile["利用者ID"]:
+                raise HTTPException(400, "自分は 停止 できません。ほかの 管理者に たのんでね。")
+        _update(s.family, pid, 状態="使用中" if body.active else "停止")
+        if not body.active:                                    # 停止した 人を 選んで いる 端末は「だれが使う？」へ
+            db.run(f"UPDATE {db.q('端末')} SET {db.q('利用者ID')} = '' WHERE {db.q('家族ID')} = {db.ph()} AND {db.q('利用者ID')} = {db.ph()}",
+                   [s.family.id, pid])
     db.log("メンバー" + ("再開" if body.active else "停止"), p["名前"][:20], family_id=s.family.id, profile_id=s.profile["利用者ID"], ip=_ip(request))
     return {"ok": True}
 
@@ -377,6 +406,7 @@ class PinIn(BaseModel):
 def reset_pin(pid: str, body: PinIn, request: Request, s: Session = Depends(need_family_admin)):
     """ほかの 人の PIN を 再設定（家族の 管理者）。大人は 空に できない、子どもは 空で PIN なし"""
     p = _target(s, pid)
+    _not_sysadmin(s, pid, "PIN ")
     if pid == s.profile["利用者ID"]:
         raise HTTPException(400, "自分の PIN は「自分の PIN を かえる」から（いまの PIN が いります）。")
     _update(s.family, pid, PIN=_pin(body.pin, p["種類"] == "大人"))
@@ -400,9 +430,10 @@ def set_admin(pid: str, body: AdminIn, request: Request, s: Session = Depends(ne
     else:
         if SYSADMIN in s.family.roles(pid):
             raise HTTPException(400, "システム管理者は ここでは はずせません。")
-        if pid in _admins(s.family) and len(_admins(s.family)) <= 1:
-            raise HTTPException(400, "最後の 家族の 管理者は はずせません。")
-        db.run(f"DELETE FROM {db.q('役割')} WHERE {db.q('利用者ID')} = {db.ph()} AND {db.q('役割')} = {db.ph()}", [pid, ADMIN])
+        with _ADMIN_LOCK, db.tx():
+            if pid in _admins(s.family) and len(_admins(s.family)) <= 1:
+                raise HTTPException(400, "最後の 家族の 管理者は はずせません。")
+            db.run(f"DELETE FROM {db.q('役割')} WHERE {db.q('利用者ID')} = {db.ph()} AND {db.q('役割')} = {db.ph()}", [pid, ADMIN])
     db.log("管理者" + ("にする" if body.on else "をはずす"), p["名前"][:20], family_id=s.family.id, profile_id=s.profile["利用者ID"], ip=_ip(request))
     return {"ok": True}
 

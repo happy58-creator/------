@@ -260,6 +260,8 @@ def need_adult(s: Session = Depends(need_profile)):
     """端末の 一覧・取り消し・家族の パスワード：家族の 管理者（大人）だけ"""
     if s.profile["種類"] != "大人" or not (s.family.roles(s.profile["利用者ID"]) & {"家族の管理者", "システム管理者"}):
         raise HTTPException(403, "家族の 管理者だけが できます。おうちの人に たのんでね。")
+    if not s.profile["PIN"]:
+        raise HTTPException(403, "先に あなたの PIN を 決めてね（設定の 画面か はじめの 設定から）。")
     return s
 
 
